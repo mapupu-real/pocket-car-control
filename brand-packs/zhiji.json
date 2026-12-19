@@ -1,0 +1,92 @@
+{
+  "schema": 2,
+  "id": "ZHIJI",
+  "name": "智己汽车",
+  "version": 1,
+  "minPhoneVersionCode": 186,
+  "officialVersionName": "3.3.0",
+  "packageName": "com.immotors.lapp",
+  "provider": "com.immotors.vehicle.widget.AppWidgetNormal",
+  "officialVersion": 261216142,
+  "certificate": "15109ff456060db7f035bdd6c8d22f785e7f062da4e823b2c6e4901559baae8a",
+  "layout": "vehicle_widget_normal",
+  "icon": {
+    "path": "zhiji/v1/icon.webp",
+    "sha256": "8e448fec5b7e66086590074e40cbfeb0b6b4b66a12f850c59c652fff2a67ead2"
+  },
+  "changeNotes": "新增智己汽车 5x2 中号车控小组件（AppWidgetNormal）试装适配：支持纯电续航、电量百分比、车辆昵称、维护状态及车锁、空调、寻车鸣笛三项远程车控（排除蓝牙钥匙），接入米家语音与快捷磁贴。",
+  "fields": {
+    "vehicleName": "nick_name",
+    "login": "rl_start_container",
+    "electric": "tv_lc",
+    "battery": "electricity",
+    "motion": "tv_car_status",
+    "time": "tv_refresh_time"
+  },
+  "controls": {
+    "profile": "icon_buttons",
+    "vehicleContainer": "rl_control_container",
+    "refresh": [
+      "ll_refresh",
+      "iv_refresh",
+      "tv_refresh_time",
+      "pb_refresh"
+    ],
+    "iconPrefix": "vehicle_widget_ic_",
+    "timePrecision": "minute",
+    "loading": [
+      "pb_refresh",
+      "progressBar"
+    ],
+    "slots": [
+      {
+        "container": "car_lock_container",
+        "icon": "image_vehicle_car_lock",
+        "activeIcon": "image_vehicle_car_lock_c",
+        "progress": "pb_car_lock_loading"
+      },
+      {
+        "container": "car_air_container",
+        "icon": "image_vehicle_car_air",
+        "activeIcon": "image_vehicle_car_air_c",
+        "progress": "pb_car_air_loading"
+      },
+      {
+        "container": "car_sound_container",
+        "icon": "image_vehicle_car_sound",
+        "activeIcon": "image_vehicle_car_sound_c",
+        "progress": "pb_car_sound_loading"
+      }
+    ],
+    "actions": [
+      {
+        "id": "lock",
+        "label": "车锁",
+        "unlock": [
+          "lock_n"
+        ],
+        "lock": [
+          "lock_c"
+        ]
+      },
+      {
+        "id": "climate",
+        "label": "空调",
+        "open": [
+          "air_n"
+        ],
+        "close": [
+          "air_c"
+        ]
+      },
+      {
+        "id": "find",
+        "label": "寻车",
+        "tap": [
+          "sound_n",
+          "sound_c"
+        ]
+      }
+    ]
+  }
+}

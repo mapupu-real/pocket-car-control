@@ -19,6 +19,8 @@
 - [沃尔沃 v1](volvo-v1.brandpack)
 - [荣威 v1](roewe-v1.brandpack)
 - [极越汽车 v2](jiyue-v2.brandpack)
+- [萤火虫 v1](firefly-v1.brandpack)
+- [智己汽车 v1](zhiji-v1.brandpack)
 
 旧的 `lixiang.brandpack`、`deepal-v2.brandpack`、`deepal-v3.brandpack`、`changan.brandpack` 仅用于旧版兼容和升级测试，不再进入官网推荐目录。页面和手机品牌资源中心均将上述外置适配包标注为「试用」：模拟卡片验证不能替代登录后的官方回读、实体穿戴通信和车主在安全环境下的实车确认。
 
@@ -154,3 +156,15 @@
 官方 App 3.4.1（202601210，`com.saicmotor.tocapp`），仅支持官方 4x2 中号小组件 `com.rm.module.widget.rw.MiddleAppWidget`（布局 `middle_app_widget`）。与上汽名爵 MG Live 共用同源的 4x2 布局结构与 view ID 体系，支持综合续航、油电双百分比、车辆名称与分钟精度更新时间，以及车锁、空调、后备箱、车窗、方向盘加热、闪灯鸣笛/寻车六项车控（自动隔离 `*_disable` / `*_unauth` 灰态及未授权图标），并接入米家语音（`ROEWE_EXTERNAL`）与快捷磁贴。官方 APK 额外提供的座椅加热、座椅通风、一键备车留待后续版本扩展。
 
 荣威官方 App 签名证书 SHA-256 为 `b9b77c274332f1b0ce15fdfbaa4d1c36ee773ed94458ec013d06b6ee94aae99c`。`MiddleAppWidget` 与 `SmallAppWidget` 均为 `exported=true`（配置页 `WidgetConfigureActivity` 为 `exported=false`，需通过系统配置页绑定）。APK 经 DexVMP/stub 加壳，登录后的点击回调（后台广播 vs 前台跳转）、刷新时间戳格式及实车动作待真机安全环境验证。
+
+## 萤火虫 v1
+
+官方 App 2.11.0（21100，`com.nio.fy`），支持官方 4x2 中号小组件 `com.nio.rb.app.widget.RbAppWidgetProvider2x4`（布局 `rb_aw_widget_layout_2x4`，与乐道同源）。请先在萤火虫 App 登录并绑定车辆，再在口袋车控添加 4x2 中号小组件；不要绑定 2x2 小号状态或车控组件。支持纯电续航、电量百分比、车名及分钟精度更新时间回读，四槽 `icon_buttons` 识别车锁、空调、后备箱、车窗、寻车、车辆守卫六项车控（排除直线召唤与一键备车），接入米家语音（`FIREFLY_EXTERNAL`）与快捷磁贴。
+
+萤火虫官方 App 签名证书 SHA-256 为 `6bc59b73394f7271b92ce3116723179283abdc393b2daa4878775abefd117cd9`（与乐道一致）。APK 经梆梆加固，登录后的真实回读、点击行为与实车响应待车主在安全环境下验证。
+
+## 智己汽车 v1
+
+官方 App 3.3.0（261216142，`com.immotors.lapp`），支持官方 5x2 中号小组件 `com.immotors.vehicle.widget.AppWidgetNormal`（布局 `vehicle_widget_normal`，初始占位布局 `vehicle_widget_init`）。支持纯电续航、电量百分比、车辆昵称、维护状态与分钟精度更新时间回读；双 `ImageButton` 切换槽位（`vehicle_widget_ic_*`）识别车锁、空调、寻车鸣笛三项远程车控（排除蓝牙钥匙），接入米家语音（`ZHIJI_EXTERNAL`）与快捷磁贴。
+
+智己汽车官方 App 签名证书 SHA-256 为 `15109ff456060db7f035bdd6c8d22f785e7f062da4e823b2c6e4901559baae8a`。APK 经梆梆加固，`lock_n`/`lock_c` 语义、真实回读、点击行为及实车响应待车主在安全环境下验证。
