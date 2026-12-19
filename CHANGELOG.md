@@ -1,5 +1,10 @@
 # pocket-car-control 更新日志
 
+## 腕上车控 0.6.10（134）
+
+- 修复红米手表等圆角矩形屏（`390×450`、`432×514` 等）完整版车图越界裁切问题：移除 `.square-car` / `.flat-car-rect` 硬编码负边距与超宽尺寸，改为容器内 `width: 100%; height: 100%; object-fit: contain;` 自适应等比缩放。
+- 增加矩形屏顶部及页头左侧安全内边距（`padding-top: 16px`、`.square-identity` 左侧 `8px`），避免大圆角表框下左上角标题贴边。
+
 ## 腕上车控 0.6.9（133）
 
 - 修复 Vela Lite 版打包遗漏 `quickapp.config.js` 的问题：启用 `optimizeCssAttr: false` 与 JS 压缩混淆，主页面脚本体积由约 `516 KB`（8,787 行）降至约 `157 KB`（1 行），改善旧设备启动黑屏或内存压力问题。
