@@ -27,3 +27,8 @@ foreach ($file in 'latest.json', 'updates/latest.json', 'installer/latest.json')
         throw "Brand pack leaked into application updates: $file"
     }
 }
+foreach ($copy in '车控安装助手', '口袋车控手机端', '普通版 RPK', 'Lite RPK', '穿戴版 APK', '品牌资源中心') {
+    if (!$html.Contains($copy)) {
+        throw "Mirror index.html is missing expected copy: $copy"
+    }
+}
