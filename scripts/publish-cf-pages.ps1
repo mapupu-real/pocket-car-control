@@ -240,7 +240,7 @@ $indexHtml = @"
     <ul>
       $(PackageLink $companionNames[2] '普通版 RPK' '适配最近发布的新款小米穿戴设备（手环 / 手表），性能充足、推荐优先安装。')
       $(PackageLink $companionNames[3] 'Lite RPK' '适配发布较早或性能/内存相对受限的旧款穿戴设备，精简界面与资源，运行更流畅。')
-      $(PackageLink $companionNames[1] '穿戴版 APK' '适配支持直接安装 APK 的智能手表（如 Wear OS / 小米 Watch 5 等安卓手表）。')
+      $(PackageLink $companionNames[1] '穿戴版 APK' '适配支持直接安装 APK 的智能手表（如小米 Watch 5、OPPO 手表、Wear OS 等安卓手表）。')
       $iconLink
     </ul>
   </div>
