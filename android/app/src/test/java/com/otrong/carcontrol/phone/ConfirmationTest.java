@@ -133,4 +133,26 @@ public final class ConfirmationTest {
                 "fp", "车锁", "", ControlDirection.UNLOCK, LynkWidgetIcons.Kind.CLOSED_LOCK, 0);
         assertEquals(LynkConfirmation.UNLOCK, ActionRouter.lynkConfirmationForTarget(lockUnlockTarget));
     }
+
+    @Test public void externalBrandsDefaultToConfirmationEnabledWhileBuiltInKeepsLegacyDefaults() throws Exception {
+        assertFalse(ConfirmationCoordinator.defaultWearable(BrandConfig.GALAXY, CarAction.FIND, null));
+        assertTrue(ConfirmationCoordinator.defaultWearable(BrandConfig.GALAXY, CarAction.LOCK, null));
+        assertFalse(ConfirmationCoordinator.defaultVoice(BrandConfig.GALAXY));
+        assertFalse(ConfirmationCoordinator.defaultVoice(BrandConfig.LYNKCO));
+
+        var dir = java.util.List.of("../../brand-packs", "../brand-packs", "brand-packs").stream()
+                .map(java.nio.file.Path::of).filter(java.nio.file.Files::isDirectory).findFirst().orElseThrow();
+        BrandConfig deepal = new BrandConfig(
+                BrandPackStore.verified(java.nio.file.Files.readAllBytes(dir.resolve("deepal-v4.brandpack"))));
+        assertTrue(deepal.externalControl());
+        assertTrue(ConfirmationCoordinator.defaultWearable(deepal, CarAction.FIND, null));
+        assertTrue(ConfirmationCoordinator.defaultWearable(deepal, CarAction.LOCK, null));
+        assertTrue(ConfirmationCoordinator.defaultVoice(deepal));
+
+        BrandConfig lixiang = new BrandConfig(
+                BrandPackStore.verified(java.nio.file.Files.readAllBytes(dir.resolve("lixiang-v3.brandpack"))));
+        assertTrue(lixiang.externalControl());
+        assertTrue(ConfirmationCoordinator.defaultWearable(lixiang, CarAction.FIND, null));
+        assertTrue(ConfirmationCoordinator.defaultVoice(lixiang));
+    }
 }

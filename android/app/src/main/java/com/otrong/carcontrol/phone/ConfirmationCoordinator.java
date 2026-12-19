@@ -93,10 +93,20 @@ final class ConfirmationCoordinator {
         return action == CarAction.FIND || (target != null && target.isLynkFind());
     }
 
+    static boolean defaultWearable(BrandConfig brand, CarAction action, BrandAdapter.Target target) {
+        if (brand != null && brand.externalControl()) return true;
+        return !isStatelessQuickAction(action, target);
+    }
+
+    static boolean defaultVoice(BrandConfig brand) {
+        return brand != null && brand.externalControl();
+    }
+
     Settings confirmationSettings(CarAction action, BrandAdapter.Target target) {
         String key = confirmationKey(action, target);
-        boolean defaultWearable = !isStatelessQuickAction(action, target);
-        return new Settings(prefs.getBoolean(key + ".wearable", defaultWearable), prefs.getBoolean(key + ".voice", false));
+        return new Settings(
+                prefs.getBoolean(key + ".wearable", defaultWearable(app.brand, action, target)),
+                prefs.getBoolean(key + ".voice", defaultVoice(app.brand)));
     }
 
     boolean saveConfirmationSettings(List<Change> changes) {
