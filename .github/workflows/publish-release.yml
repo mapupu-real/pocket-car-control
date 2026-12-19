@@ -157,6 +157,11 @@ jobs:
             }
           }
 
+          $jiyuePack = 'brand-packs/jiyue-v2.brandpack'
+          if ($env:CHANNEL -in @('phone', 'companion') -and (Test-Path -LiteralPath $jiyuePack -PathType Leaf)) {
+            Copy-Item -LiteralPath $jiyuePack -Destination $stage
+          }
+
           gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
             throw "GitHub Release $tag 已存在，请先递增版本号再发布。"

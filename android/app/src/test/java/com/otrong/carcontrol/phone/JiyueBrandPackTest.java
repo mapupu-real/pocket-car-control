@@ -14,13 +14,29 @@ import java.util.Set;
 import static org.junit.Assert.*;
 
 public final class JiyueBrandPackTest {
-    private static BrandPack rules() throws Exception {
-        Path dir = List.of("../../brand-packs", "../brand-packs", "brand-packs").stream()
+    private static Path brandPacks() {
+        return List.of("../../brand-packs", "../brand-packs", "brand-packs").stream()
                 .map(Path::of).filter(Files::isDirectory).findFirst().orElseThrow();
+    }
+
+    private static BrandPack rules() throws Exception {
+        Path dir = brandPacks();
         byte[] json = Files.readAllBytes(dir.resolve("jiyue.json"));
         var pack = BrandPack.parse(new JSONObject(new String(json, StandardCharsets.UTF_8)));
         assertEquals(pack.icon().sha256(), BrandIcons.sha256(Files.readAllBytes(dir.resolve("assets").resolve(pack.icon().path()))));
         return pack;
+    }
+
+    @Test public void validatesBrandCenterAssetsAndSignedPackWhenPresent() throws Exception {
+        Path dir = brandPacks();
+        byte[] preview = Files.readAllBytes(dir.resolve("assets/jiyue/v2/preview.webp"));
+        assertEquals("image/webp", BrandIcons.header(preview).mimeType());
+        Path signed = dir.resolve("jiyue-v2.brandpack");
+        if (Files.exists(signed)) {
+            var pack = BrandPackStore.verified(Files.readAllBytes(signed));
+            byte[] json = Files.readAllBytes(dir.resolve("jiyue.json"));
+            assertEquals(BrandPack.parse(new JSONObject(new String(json, StandardCharsets.UTF_8)), pack.payloadSha256()), pack);
+        }
     }
 
     private static VehicleStatus read(String km, String stamp, Set<String> visible) throws Exception {

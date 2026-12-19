@@ -13,6 +13,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $brands = @('lixiang', 'deepal', 'changan', 'gwm', 'nio', 'onvo', 'voyah', 'byd', 'chery', 'avatr', 'xpeng', 'mg', 'xiaomi', 'qiyuan', 'volvo', 'roewe')
+# The Jiyue rules can ship before the maintainer signs the first pack.
+if (($Key -and !$SkipSign) -or (Test-Path -LiteralPath (Join-Path $root 'brand-packs/jiyue-v2.brandpack') -PathType Leaf)) {
+    $brands += 'jiyue'
+}
 $catalogBrands = @()
 $date = if ($env:SOURCE_DATE_EPOCH) { [DateTimeOffset]::FromUnixTimeSeconds([long]$env:SOURCE_DATE_EPOCH) } else { [DateTimeOffset]::UtcNow }
 
