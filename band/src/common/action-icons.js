@@ -13,6 +13,7 @@ export function actionIcon(action, direction, lynkLabel, dedicatedUnlock = false
   if (action === 'unlock') return '/common/images/lock-open.png'
   if (action === 'climate_toggle') return '/common/images/climate.png'
   if (action === 'engine') return '/common/images/lynk-engine.png'
+  if (action === 'charge_port') return '/common/images/lynk-charge-port.png'
   if (action === 'sunroof') return '/common/images/lynk-sunroof.png'
   if (action.indexOf('lynk_') === 0) {
     const glyph = Object.prototype.hasOwnProperty.call(LYNK_ICONS, lynkLabel) ? LYNK_ICONS[lynkLabel] : 'settings'

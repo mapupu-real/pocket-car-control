@@ -99,7 +99,7 @@ public final class MiHomeVoiceTest {
             if (command.action != null) mapped.add(command.action);
         }
         EnumSet<CarAction> galaxy = EnumSet.allOf(CarAction.class);
-        galaxy.removeIf(action -> action.id.startsWith("lynk_") || action.id.startsWith("li_")
+        galaxy.removeIf(action -> action == CarAction.CHARGE_PORT || action.id.startsWith("lynk_") || action.id.startsWith("li_")
                 || action == CarAction.WINDOW_TOGGLE || action == CarAction.UNLOCK
                 || action == CarAction.CLIMATE_TOGGLE
                 || action == CarAction.ENGINE || action == CarAction.SUNROOF);

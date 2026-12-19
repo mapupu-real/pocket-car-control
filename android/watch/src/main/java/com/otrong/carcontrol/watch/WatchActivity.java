@@ -868,8 +868,8 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
         refreshBeforePrepare = WatchProtocol.refreshBeforePrepare(reply);
         replyAvailable.removeIf(this::unsupportedBrandAction);
         replyMapped.removeIf(this::unsupportedBrandAction);
-        if (replyMapped.size() > WatchProtocol.HOME_ACTIONS) {
-            replyMapped = new ArrayList<>(replyMapped.subList(0, WatchProtocol.HOME_ACTIONS));
+        if (replyMapped.size() > WatchProtocol.homeActions(brand)) {
+            replyMapped = new ArrayList<>(replyMapped.subList(0, WatchProtocol.homeActions(brand)));
         }
         boolean partialUpdate = controlPending && !firstReply && replyMapped.size() < mapped.size()
                 && mapped.containsAll(replyMapped);
@@ -1558,8 +1558,8 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
             applyVehicle(snapshot, true);
             modeLabel = "离线缓存";
             mapped = WatchProtocol.knownActions(snapshot.optJSONArray("mapped"));
-            if (mapped.size() > WatchProtocol.HOME_ACTIONS) {
-                mapped = new ArrayList<>(mapped.subList(0, WatchProtocol.HOME_ACTIONS));
+            if (mapped.size() > WatchProtocol.homeActions(brand)) {
+                mapped = new ArrayList<>(mapped.subList(0, WatchProtocol.homeActions(brand)));
             }
         } catch (JSONException ignored) {
         }
@@ -1779,7 +1779,7 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
         int labelRectSp;
         int tileHeight;
         if (compactSingleScreen) {
-            if (count == 4) {
+            if (count >= 4) {
                 orbSize = u(34, 32);
                 iconSize = u(26, 24);
                 label336 = 13;

@@ -62,7 +62,7 @@ final class WidgetIcons {
             Match exact = uniqueMatch(bitmapDrawable.getBitmap(), catalog);
             if (exact != null) return exact;
         }
-        if (config.controls != null && config.controls.isIconButtons()) {
+        if (allowsRenderedFallback(config)) {
             Catalog renderedCatalog = renderedCatalogs.get(resources);
             if (renderedCatalog == null || !renderedCatalog.version().equals(version) || renderedCatalog.density() != density) {
                 renderedCatalog = new Catalog(version, density, loadRenderedControls(resources));
@@ -72,6 +72,11 @@ final class WidgetIcons {
             return fallback != null && fallback.action() != null ? fallback : null;
         }
         return null;
+    }
+
+    static boolean allowsRenderedFallback(BrandConfig config) {
+        // Jiyue disabled PNGs share the active outlines. Require an exact bitmap match.
+        return config.controls != null && config.controls.isIconButtons() && !"JIYUE".equals(config.id);
     }
 
     static Match matchRenderedSample(Bitmap sample48, List<Map.Entry<Bitmap, Match>> entries) {

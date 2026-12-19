@@ -25,6 +25,7 @@ public final class VolvoBrandPackTest {
     @Test public void verifiesSignedVolvoPackMetadataSlotsVoiceAndSixActions() throws Exception {
         byte[] signed = Files.readAllBytes(brandPacksDir().resolve("volvo-v1.brandpack"));
         BrandPack pack = BrandPackStore.verified(signed);
+        assertTrue(WidgetIcons.allowsRenderedFallback(new BrandConfig(pack)));
         assertTrue(pack.hasVerifiedPayload());
         assertEquals("VOLVO", pack.id());
         assertEquals("沃尔沃", pack.name());

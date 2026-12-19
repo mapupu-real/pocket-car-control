@@ -1217,7 +1217,7 @@ public final class GarageApp extends Application {
             if (control.ready()) {
                 BrandAdapter.Target target = control.target();
                 if (entry.getKey() == CarAction.LOCK) response.put("lockState", target.lockState());
-                if (target.direction() != null) directions.put(id, target.direction().id);
+                if (control.wearDirection() != null) directions.put(id, control.wearDirection().id);
             }
             if (!notice.isEmpty()) continue;
             if (busy.contains(entry.getKey())) blocked.put(id, ActionRouter.ControlPause.FUNCTION.message);

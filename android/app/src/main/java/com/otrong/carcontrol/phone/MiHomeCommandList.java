@@ -77,11 +77,19 @@ final class MiHomeCommandList {
                 || command == MiHomeVoice.Command.WINDOW_TOGGLE || action.isSwitch())) {
             return "已配置 · 当前方向待确认";
         }
-        if (MiHomeVoice.directionBlock(brand.namespace, command, target.direction()).isEmpty()) return "已配置";
-        return target.direction() == null ? "已配置 · 当前方向待确认" : "已配置 · 当前方向不可用";
+        ControlDirection direction = control.wearDirection();
+        if (MiHomeVoice.directionBlock(brand.namespace, command, direction).isEmpty()) return "已配置";
+        return direction == null ? "已配置 · 当前方向待确认" : "已配置 · 当前方向不可用";
     }
 
     private static String label(BrandConfig brand, MiHomeVoice.Command command) {
+        if (BrandConfig.JIYUE_NAMESPACE.equals(brand.namespace)) return switch (command) {
+            case TRUNK -> "切换尾门";
+            case WINDOW_VENT -> "车窗透气";
+            case FIND -> "鸣笛寻车";
+            case CHARGE_PORT_OPEN -> "打开充电口盖";
+            default -> command.label;
+        };
         if (brand != BrandConfig.LYNKCO) return command.label;
         return switch (command) {
             case LOCK_TOGGLE -> "切换车锁（免标记，可上锁或解锁）";

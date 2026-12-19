@@ -46,6 +46,10 @@ $packages = [ordered]@{
 foreach ($pack in @('lixiang-v3.brandpack', 'deepal-v4.brandpack', 'changan-v2.brandpack', 'gwm-v1.brandpack', 'nio-v1.brandpack', 'onvo-v1.brandpack', 'voyah-v1.brandpack', 'byd-v1.brandpack', 'chery-v1.brandpack', 'avatr-v1.brandpack', 'xpeng-v1.brandpack', 'mg-v1.brandpack', 'xiaomi-v1.brandpack', 'qiyuan-v1.brandpack', 'volvo-v1.brandpack', 'roewe-v1.brandpack')) {
     $packages[$pack] = Join-Path $project "brand-packs/$pack"
 }
+$jiyuePack = Join-Path $project 'brand-packs/jiyue-v2.brandpack'
+if (Test-Path -LiteralPath $jiyuePack -PathType Leaf) {
+    $packages['jiyue-v2.brandpack'] = $jiyuePack
+}
 $checksums = foreach ($name in $packages.Keys) {
     $target = Join-Path $artifacts $name
     Copy-Item -LiteralPath $packages[$name] -Destination $target -Force

@@ -194,9 +194,9 @@
       <div class="{{ 'square-divider' + (themeDay ? ' square-divider-day' : '') }}"></div>
       <div class="{{ 'square-grid' + (layoutProfile === 'rect' ? ' flat-grid-rect' : '') + (flatSingleTall ? ' flat-grid-tall' : '') }}">
         <div class="{{ 'square-row' + (rowIndex > 0 ? ' square-row-lower' : '') }}" for="{{ (rowIndex, row) in singleControlRows }}" tid="id">
-          <div class="{{ 'square-tile' + (flatSingleTall ? ' flat-tile-tall' : '') + (row.tiles.length === 3 ? (flatSingleTall ? ' square-tile-trio flat-trio-tall' : ' square-tile-trio') : (row.tiles.length === 1 ? ' square-tile-single' : '')) + (themeDay ? ' square-tile-day' : '') + ($item.isActive ? (themeDay ? ' square-key-day' : ' square-key') : '') }}" for="{{ row.tiles }}" tid="id" @click="select($item.id)">
+          <div class="{{ 'square-tile' + (flatSingleTall ? ' flat-tile-tall' : '') + (row.tiles.length === 3 ? (singleControlRows.length > 1 ? ' square-tile-compact' : flatSingleTall ? ' square-tile-trio flat-trio-tall' : ' square-tile-trio') : (row.tiles.length === 1 ? ' square-tile-single' : '')) + (themeDay ? ' square-tile-day' : '') + ($item.isActive ? (themeDay ? ' square-key-day' : ' square-key') : '') }}" for="{{ row.tiles }}" tid="id" @click="select($item.id)">
             <image class="{{ $item.watchOrbIconStyle + ' square-tile-icon' }}" src="{{ $item.icon }}" @error="onControlIconError($item.id)"></image>
-            <div class="{{ 'square-tile-copy' + (row.tiles.length === 3 ? ' square-tile-copy-trio' : '') }}">
+            <div class="{{ 'square-tile-copy' + (row.tiles.length === 3 && singleControlRows.length === 1 ? ' square-tile-copy-trio' : '') }}">
               <text class="square-tile-label" style="color: {{ themeDay ? ($item.isLoading ? '#415b6c' : '#152c3c') : ($item.isLoading ? '#8ca1bc' : '#f2f7fa') }}">{{ $item.displayLabel }}</text>
               <text class="square-tile-hint" style="color: {{ themeDay ? '#415b6c' : '#a9bac8' }}" if="{{ $item.displayHint }}">{{ $item.displayHint }}</text>
             </div>
@@ -1924,6 +1924,9 @@ export default createGaragePage({ lite: false })
 .watch-cell-rect-short {
   height: 64px;
 }
+.watch-cell-five {
+  height: 48px;
+}
 .watch-orb-single {
   width: 42px;
   height: 42px;
@@ -2367,6 +2370,10 @@ export default createGaragePage({ lite: false })
 .square-tile-single {
   width: 100%;
   justify-content: center;
+}
+.square-tile-compact {
+  width: 97px;
+  padding: 0 2px;
 }
 .square-tile-trio {
   width: 97px;

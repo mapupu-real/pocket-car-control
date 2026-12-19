@@ -108,6 +108,24 @@ public final class WatchProtocolTest {
         assertTrue(WatchProtocol.blocksControl(null, null, "lynk_window"));
     }
 
+    @Test public void jiyueRetainsFiveControlsAndRequiresChargePortDirection() throws Exception {
+        var actions = java.util.List.of("lock", "trunk", "find", "charge_port", "window_vent");
+        assertEquals(actions, WatchProtocol.knownActions(new JSONArray(actions)));
+        assertEquals(5, WatchProtocol.homeActions("JIYUE"));
+        assertEquals(4, WatchProtocol.homeActions("CHERY"));
+        assertEquals(3, WatchProtocol.controlRowColumns(2, 5));
+        assertEquals(1, WatchProtocol.controlRowColumns(1, 5));
+        assertTrue(WatchProtocol.needsDirection("charge_port", false));
+        assertTrue(WatchProtocol.readControlDirections(new JSONObject().put("charge_port", "toggle"), "").isEmpty());
+        for (String direction : java.util.List.of("open", "close")) {
+            assertEquals(("open".equals(direction) ? "开" : "关") + "充电口",
+                    WatchProtocol.controlLabel("charge_port", direction));
+            assertEquals("lynk-charge-port.png", WatchProtocol.iconAsset("charge_port", direction));
+            assertEquals(direction, WatchProtocol.buildRequest("req1", "prepare", "charge_port", null,
+                    direction, "0.6.8").getString("controlDirection"));
+        }
+    }
+
     @Test public void controlGridUsesShapeAndAspectRatio() {
         assertEquals(2, WatchProtocol.controlColumns(true, 480, 480));
         assertEquals(2, WatchProtocol.controlColumns(false, 400, 400));

@@ -26,7 +26,9 @@ final class WatchProtocol {
     static final int PROTOCOL = 1;
     static final String COMPACT_EXECUTE_ACK = "compact_execute_ack";
     static final String CONTROL_ICONS_FEATURE = "control_icons";
-    static final int HOME_ACTIONS = 4;
+    static int homeActions(String brand) {
+        return "JIYUE".equals(brand) ? 5 : 4;
+    }
     static final String MIN_PHONE_APP = "0.1.14";
     private static final Pattern VERSION_PATTERN = Pattern.compile("^(\\d+)\\.(\\d+)\\.(\\d+)$");
 
@@ -46,6 +48,7 @@ final class WatchProtocol {
         ACTION_LABELS.put("purify", "净化");
         ACTION_LABELS.put("defrost", "除霜");
         ACTION_LABELS.put("engine", "发动机");
+        ACTION_LABELS.put("charge_port", "充电口盖");
         ACTION_LABELS.put("sunroof", "天窗");
         ACTION_LABELS.put("li_remote", "授权驾驶");
         SWITCH_LABELS.put("li_remote", "授权驾驶");
@@ -71,6 +74,7 @@ final class WatchProtocol {
         SWITCH_LABELS.put("purify", "净化");
         SWITCH_LABELS.put("defrost", "除霜");
         SWITCH_LABELS.put("engine", "发动机");
+        SWITCH_LABELS.put("charge_port", "充电口");
         SWITCH_LABELS.put("sunroof", "天窗");
         SWITCH_LABELS.put("sentry", "哨兵");
     }
@@ -83,7 +87,7 @@ final class WatchProtocol {
     }
 
     static int controlRowColumns(int columns, int actionCount) {
-        return columns == 2 && actionCount == 3 ? 3 : columns;
+        return columns == 2 && (actionCount == 3 || actionCount == 5) ? 3 : columns;
     }
 
     record WatchScale(boolean roundScreen, int diameterPx, float density) {
@@ -378,6 +382,7 @@ final class WatchProtocol {
         if ("unlock".equals(action)) return "lock-open.png";
         if ("climate_toggle".equals(action)) return "climate.png";
         if ("engine".equals(action)) return "lynk-engine.png";
+        if ("charge_port".equals(action)) return "lynk-charge-port.png";
         if ("sunroof".equals(action)) return "lynk-sunroof.png";
         if (action.startsWith("lynk_")) return switch (lynkLabel) {
             case "车锁", "解锁" -> "lock.png";

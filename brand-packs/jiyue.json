@@ -1,0 +1,130 @@
+{
+  "schema": 2,
+  "id": "JIYUE",
+  "name": "极越汽车",
+  "version": 2,
+  "minPhoneVersionCode": 187,
+  "officialVersionName": "3.4.0",
+  "packageName": "com.jiduauto.app",
+  "provider": "com.jiduauto.feature.vehicleuse.homewidget.VehicleWidgetTwoAndFour",
+  "officialVersion": 30400,
+  "certificate": "ebd8a5b98cb3aa043483e50c4711926eec392aae19c553e2b2eeed009fbbec0d",
+  "layout": "view_vehicle_widget_two_and_four",
+  "icon": {
+    "path": "jiyue/v2/icon.webp",
+    "sha256": "438683e3b201747cdb804d1fcca98337ee5d22ca3101a9546b9a7967132ee670"
+  },
+  "changeNotes": "极越 07 中号卡片按实际图标识别车锁、尾门、鸣笛寻车、充电口盖和车窗透气。腕上显示全部五项需穿戴端 0.6.8 或更高版本。执行前请核对车辆、周围环境和操作方向。",
+  "fields": {
+    "login": "rl_login",
+    "electric": "tv_mileage",
+    "electricBars": [
+      "mileage_progress_green",
+      "mileage_progress_normal",
+      "mileage_progress_yellow",
+      "mileage_progress_red"
+    ],
+    "motion": "tv_toast",
+    "time": "tv_refresh_time"
+  },
+  "controls": {
+    "profile": "icon_buttons",
+    "vehicleContainer": "rl_normal",
+    "settings": "iv_setting",
+    "refresh": [
+      "iv_refresh",
+      "tv_refresh_time"
+    ],
+    "iconPrefix": "ic_",
+    "timePrecision": "minute",
+    "loading": [
+      "pb_refresh"
+    ],
+    "slots": [
+      {
+        "container": "cl_lock",
+        "icon": "iv_widget_btn_0",
+        "progress": "pb_widget_btn_0"
+      },
+      {
+        "container": "cl_air",
+        "icon": "iv_widget_btn_1",
+        "progress": "pb_widget_btn_1"
+      },
+      {
+        "container": "cl_back_door",
+        "icon": "iv_widget_btn_2",
+        "progress": "pb_widget_btn_2"
+      },
+      {
+        "container": "cl_whistle",
+        "icon": "iv_widget_btn_3",
+        "progress": "pb_widget_btn_3"
+      },
+      {
+        "container": "cl_windows",
+        "icon": "iv_widget_btn_4",
+        "progress": "pb_widget_btn_4"
+      }
+    ],
+    "actions": [
+      {
+        "id": "lock",
+        "label": "车锁",
+        "unlock": [
+          "btn_lock",
+          "btn_lock_night"
+        ],
+        "lock": [
+          "btn_unlock",
+          "btn_unlock_night"
+        ]
+      },
+      {
+        "id": "trunk",
+        "label": "尾门",
+        "open": [
+          "back_door_close",
+          "back_door_close_night"
+        ],
+        "close": [
+          "back_door_open",
+          "back_door_open_night"
+        ]
+      },
+      {
+        "id": "find",
+        "label": "鸣笛寻车",
+        "tap": [
+          "whistle",
+          "whistle_night"
+        ]
+      },
+      {
+        "id": "charge_port",
+        "label": "充电口盖",
+        "open": [
+          "widget_charge_close",
+          "widget_charge_close_night"
+        ],
+        "close": [
+          "widget_charge_open",
+          "widget_charge_open_night"
+        ]
+      },
+      {
+        "id": "window_vent",
+        "label": "车窗透气",
+        "open": [
+          "window_close",
+          "window_close_night"
+        ],
+        "close": [
+          "window_open",
+          "window_open_night"
+        ]
+      }
+    ],
+    "alternateLayout": "view_vehicle_widget_two_and_four_n"
+  }
+}

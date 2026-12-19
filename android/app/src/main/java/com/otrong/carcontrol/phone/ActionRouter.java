@@ -298,7 +298,7 @@ final class ActionRouter {
             if (toggle != null && !app.widgets.hasValidReading(control.target().cardId())) {
                 blocked = "当前卡片状态不可读，请先刷新领克车况";
             } else if (toggle == null) {
-                blocked = proposal.directionBlock(control.target().direction());
+                blocked = proposal.directionBlock(control.wearDirection());
             }
         }
         if (confirmations.currentMiHome() != null && confirmations.pendingMiHome() == null) confirmations.clearMiHome();
@@ -416,13 +416,18 @@ final class ActionRouter {
         return session.transport() == ModuleRegistry.Wear.VELA || session.transport() == ModuleRegistry.Wear.SPP;
     }
 
+    static boolean missingRequiredDirection(BandMessage request) {
+        return request.direction() == null && (request.action() == CarAction.LI_REMOTE
+                || request.action() == CarAction.CHARGE_PORT);
+    }
+
     void prepare(WearTransport.Session session, BandMessage request) {
         if (app.brand.controls == null) {
             prepareCurrent(session, request);
             return;
         }
         if (!legacyWear(session) || !app.link.isCurrent(session)) return;
-        if (!app.brand.id.equals(request.brand()) || request.action() == CarAction.LI_REMOTE && request.direction() == null) {
+        if (!app.brand.id.equals(request.brand()) || missingRequiredDirection(request)) {
             app.reply(session, request, "blocked", "请核对品牌和车控方向后重新选择");
             return;
         }

@@ -211,6 +211,7 @@ final class BrandConfig {
     Slot slot(String container) { return slotModels.stream().filter(slot -> slot.container().equals(container)).findFirst().orElse(null); }
     static List<BrandConfig> options() { return ModuleRegistry.BRAND_CONFIGS; }
 
+    static final String JIYUE_NAMESPACE = "JIYUE_EXTERNAL";
     static final String LI_AUTO_NAMESPACE = "LIXIANG_EXTERNAL";
     static final String DEEPAL_NAMESPACE = "DEEPAL_EXTERNAL";
     static final String CHANGAN_NAMESPACE = "CHANGAN_EXTERNAL";

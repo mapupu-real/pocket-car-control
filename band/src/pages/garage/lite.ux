@@ -1234,6 +1234,9 @@ export default createGaragePage({ lite: true })
 .watch-cell-rect-short {
   height: 64px;
 }
+.watch-cell-five {
+  height: 48px;
+}
 .watch-orb-single {
   width: 42px;
   height: 42px;

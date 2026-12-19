@@ -123,6 +123,15 @@
 
 官方 App 5.71.0（2609224，`cn.volvo.vcc`），支持官方 4×2「我的爱车状态」小组件 `cn.volvo.vcc.volvo_widgets.provider.CarAppWidgetMediumSizeProvider`（布局 `car_app_widget_card_size42`）；2×2 小号（`CarAppWidgetSmallSizeProvider`）、4×4 大号（`CarAppWidgetLargeSizeProvider`）与家充桩卡片（`MyWidgetProvider`）暂不作为默认绑定目标。支持车名（`carNameTv`）、油电双续航（`fuelDistanceTv` / `batteryDistanceTv`）、油电百分比（`fuelPercentTv` / `batteryPercentTv`）、车辆位置（`addressTv`）及更新时间（`updateTsTv`）回读，并在异常/未绑定层（`abnormalStateLayout`）可见时拦截车况。六槽 `icon_buttons`（`rcLockLayout`、`rcUnlockLayout`、`rcStartLayout`、`rcClimateLayout`、`rcAirPurifierLayout`、`rcMapLayout`）识别闭锁、解锁、发动机、空调、空气净化、车辆位置六项车控（充电口槽位 `rcChargeBtn` 暂未映射）。注意该版本 `AndroidManifest.xml` 中三个爱车小组件 Provider 声明了 `android:exported="false"`（由系统 `AppWidgetService` 托管派发），且 APK 经梆梆安全（`com.secneo.apkwrapper`）加固；真机系统枚举绑定、按钮点击 `PendingIntent` 行为、登录后的官方小组件真实回读、穿戴通信及实车动作仍待车主在安全环境下验证。官方签名证书 SHA-256 为 `79dac1c5424a1d74212b687f427997f49729000cdab636c1ea41b4b9ac2df73b`。
 
+## 极越汽车 v2（待签名）
+
+[极越 07 规则](jiyue.json) 适配极越 App 3.4.0（30400）的 4×2 组件 `VehicleWidgetTwoAndFour`，最低手机版本 0.6.19（187）。已提供规则源文件、图标和[脱敏预览图](assets/jiyue/v2/preview.webp)。发布前由维护者按下方签发步骤生成并提交 `brand-packs/jiyue-v2.brandpack`。签名包就绪后，品牌中心、手机及配套发布构建会自动收录。未签发时不展示下载入口。
+
+- 从已登录且有更新时间的卡片读取纯电续航和可见电量进度。进度条换算值尚未与车辆 SOC 独立核对。
+- 按实际图标识别车锁、尾门、鸣笛寻车、充电口盖和车窗透气。槽位容器名称可能与实际按钮不一致，灰态与未知图标不做近似匹配。
+- 米家手动场景使用 `JIYUE_EXTERNAL:` 前缀，后接 `TEST`、`LOCK`、`UNLOCK`、`FIND`、`TRUNK`、`TRUNK_OPEN`、`TRUNK_CLOSE`、`CHARGE_PORT_OPEN`、`CHARGE_PORT_CLOSE`、`WINDOW_VENT` 或 `WINDOW_CLOSE`。先用 `TEST` 验证通知接收。实际车控仍需手机确认。
+- 穿戴端 0.6.8（132）支持五项。旧版会忽略充电口盖。充电口盖的准备请求必须带开关方向，执行需要确认令牌。
+
 ## 暂缓接入品牌说明（埃安、极狐）
 
 - **埃安**（`com.gacne.www` 3.9.26 / 236）：全部三个 `AppWidgetProvider`（`MiddleAppWidget`、`NormalAppWidget`、`SmallAppWidget`）均声明 `android:exported="false"` 且无 `android:configure` 配置入口；其 4×2 车控区采用 `GridView`（`@id/gv_feature`）+ `RemoteViewsService`（`ActionButtonListService`）集合视图渲染，所有按钮复用同一子项 ID（`fl_btn_bg` / `iv_img`）并通过 `PendingIntentTemplate` 派发，不兼容第三方 `AppWidgetHost` 静态槽位指纹与点击绑定。
