@@ -193,4 +193,125 @@ public class WidgetSnapshotDumperTest {
                 names -> null,
                 now, java.time.ZoneId.of("Asia/Shanghai"), true));
     }
+
+    private static WidgetSnapshotDumper.Session newGenericSession() {
+        WidgetSnapshotDumper.EnvMeta env = new WidgetSnapshotDumper.EnvMeta(
+                "0.6.20", 188, 35, false, 480, 360, 160);
+        WidgetSnapshotDumper.TargetMeta target = new WidgetSnapshotDumper.TargetMeta(
+                "PROBE_SANDBOX", "UNLISTED", "com.example.vehicle",
+                100L, "1.0.0", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "com.example.vehicle.WidgetProvider", "", 250, 110, "widget_root");
+        return new WidgetSnapshotDumper.Session(env, target);
+    }
+
+    private static WidgetSnapshotDumper.FrameSnapshot makeFrame(
+            long revision, boolean rootClick, boolean childClick, boolean visibleGate,
+            String rawText, String iconDigest, String overlayVis) {
+        WidgetSnapshotDumper.IconSample icon = iconDigest == null ? null
+                : new WidgetSnapshotDumper.IconSample(iconDigest, "png_" + iconDigest);
+        return new WidgetSnapshotDumper.FrameSnapshot(
+                "live", "2026-12-19T02:00:00Z", "widget_root", revision, false, 1080, 480,
+                List.of(
+                        new WidgetSnapshotDumper.NodeSnapshot(
+                                "0", "LinearLayout", "root", "V", rootClick, true,
+                                new int[]{0, 0, 1000, 1000}, "", "", "", null, null, "", List.of()),
+                        new WidgetSnapshotDumper.NodeSnapshot(
+                                "0/0", "FrameLayout", "gate_view", visibleGate ? "V" : "G", false, true,
+                                new int[]{0, 0, 1000, 1000}, "", "", "", null, null, "", List.of("unavailable_gate")),
+                        new WidgetSnapshotDumper.NodeSnapshot(
+                                "0/1", "TextView", "status_text", "V", false, true,
+                                new int[]{40, 40, 300, 100},
+                                SnapshotRedactor.redactText(rawText), "",
+                                SnapshotRedactor.ephemeralValueDigest(rawText, new byte[]{1, 2, 3}),
+                                null, null, "", List.of()),
+                        new WidgetSnapshotDumper.NodeSnapshot(
+                                "0/2", "ImageView", "cmd_btn", "V", childClick, true,
+                                new int[]{40, 300, 120, 160}, "", "", "", null, icon, "", List.of("control_icon")),
+                        new WidgetSnapshotDumper.NodeSnapshot(
+                                "0/3", "FrameLayout", "confirm_layer", overlayVis, overlayVis.equals("V"), true,
+                                new int[]{0, 0, 1000, 1000}, "", "", "", null, null, "", List.of())
+                ),
+                false);
+    }
+
+    @Test
+    public void evaluatesGenericReadinessAndGuidanceWithoutBrandRules() {
+        WidgetSnapshotDumper.FrameSnapshot rev1RootOnlyClick = makeFrame(1L, true, false, false, "--", null, "G");
+        assertEquals(0, rev1RootOnlyClick.childClickableVisibleCount());
+        assertFalse(rev1RootOnlyClick.isReadyRealState());
+        assertEquals(WidgetSnapshotDumper.GuidanceStage.WAITING_REAL_STATE,
+                WidgetSnapshotDumper.evaluateGuidance(rev1RootOnlyClick, 1, false));
+        assertTrue(WidgetSnapshotDumper.statusBarText(rev1RootOnlyClick).contains("rev 1"));
+        assertTrue(WidgetSnapshotDumper.statusBarText(rev1RootOnlyClick).contains("子级可点 0"));
+        assertTrue(WidgetSnapshotDumper.guidanceMessage(rev1RootOnlyClick, 1, false).contains("骨架帧兜底"));
+
+        WidgetSnapshotDumper.FrameSnapshot rev2VisibleGate = makeFrame(2L, true, true, true, "未登录", "d1", "G");
+        assertTrue(rev2VisibleGate.hasVisibleUnavailableGate());
+        assertFalse(rev2VisibleGate.isReadyRealState());
+
+        WidgetSnapshotDumper.FrameSnapshot rev2Ready = makeFrame(2L, true, true, false, "已锁车", "d1", "G");
+        assertEquals(1, rev2Ready.childClickableVisibleCount());
+        assertFalse(rev2Ready.hasVisibleUnavailableGate());
+        assertTrue(rev2Ready.isReadyRealState());
+        assertEquals(1, rev2Ready.uniqueIconCount());
+        assertEquals(WidgetSnapshotDumper.GuidanceStage.READY_FOR_INTERACTION,
+                WidgetSnapshotDumper.evaluateGuidance(rev2Ready, 1, true));
+        assertTrue(WidgetSnapshotDumper.guidanceMessage(rev2Ready, 1, true).contains("手动点一下"));
+    }
+
+    @Test
+    public void autoCapturesFramesABCWithDebounceDeduplicationAndRedirectFlag() throws Exception {
+        WidgetSnapshotDumper.Session session = newGenericSession();
+        session.setAutoCaptureDebounceMs(600L);
+
+        // Initial skeleton updates keep fallback frame available without locking.
+        WidgetSnapshotDumper.FrameSnapshot skel1 = makeFrame(1L, true, false, false, "--", null, "G");
+        assertEquals(WidgetSnapshotDumper.AutoCaptureResult.UPDATED_SKELETON, session.autoIngestFrame(skel1, 1000L));
+        assertTrue(session.isSkeletonFallback());
+        assertFalse(session.isFrameALocked());
+        assertEquals(1, session.capturedFrameCount());
+        assertTrue(session.summaryLine().contains("骨架兜底"));
+
+        // First ready real state locks frame_a automatically.
+        WidgetSnapshotDumper.FrameSnapshot readyA = makeFrame(2L, true, true, false, "已锁车", "d1", "G");
+        assertEquals(WidgetSnapshotDumper.AutoCaptureResult.CAPTURED_FRAME_A, session.autoIngestFrame(readyA, 1200L));
+        assertTrue(session.isFrameALocked());
+        assertFalse(session.isSkeletonFallback());
+        assertEquals("frame_a", session.frameA().label());
+
+        // Within debounce window -> ignored even if changed.
+        WidgetSnapshotDumper.FrameSnapshot popupB = makeFrame(3L, true, true, false, "已锁车", "d1", "V");
+        assertEquals(WidgetSnapshotDumper.AutoCaptureResult.IGNORED_DEBOUNCE, session.autoIngestFrame(popupB, 1500L));
+
+        // After debounce, identical frame (only revision changed) -> deduplicated.
+        WidgetSnapshotDumper.FrameSnapshot sameRev = makeFrame(4L, true, true, false, "已锁车", "d1", "G");
+        assertEquals(WidgetSnapshotDumper.AutoCaptureResult.IGNORED_DUPLICATE, session.autoIngestFrame(sameRev, 2000L));
+
+        // Substantive visibility change (confirm layer shown) -> frame_b.
+        assertEquals(WidgetSnapshotDumper.AutoCaptureResult.CAPTURED_FRAME_B, session.autoIngestFrame(popupB, 2100L));
+        assertEquals("frame_b", session.frameB().label());
+
+        // Substantive icon & text change after debounce -> frame_c.
+        WidgetSnapshotDumper.FrameSnapshot afterConfirmC = makeFrame(5L, true, true, false, "已解锁", "d2", "G");
+        assertEquals(WidgetSnapshotDumper.AutoCaptureResult.CAPTURED_FRAME_C, session.autoIngestFrame(afterConfirmC, 2900L));
+        assertEquals("frame_c", session.frameC().label());
+        assertEquals(3, session.capturedFrameCount());
+        assertEquals(WidgetSnapshotDumper.GuidanceStage.CAPTURED_ALL_FRAMES,
+                WidgetSnapshotDumper.evaluateGuidance(afterConfirmC, session.capturedFrameCount(), true));
+
+        // Further updates do not overwrite frame_c once full.
+        WidgetSnapshotDumper.FrameSnapshot extraD = makeFrame(6L, true, true, false, "充电中", "d3", "G");
+        assertEquals(WidgetSnapshotDumper.AutoCaptureResult.FULL, session.autoIngestFrame(extraD, 4000L));
+        assertEquals("frame_c", session.frameC().label());
+
+        // Redirect toggle preserved alongside v1 schema fields.
+        session.setRedirectedToOfficialApp(true);
+        JSONObject root = new JSONObject(session.toJsonString(0));
+        assertEquals(WidgetSnapshotDumper.SCHEMA, root.getString("schema"));
+        assertTrue(root.getBoolean("redirectedToOfficialApp"));
+        assertEquals(3, root.getJSONArray("frames").length());
+        assertNotNull(root.getJSONObject("diff"));
+        assertNotNull(root.getJSONObject("diffBC"));
+        assertEquals(2, root.getJSONObject("icons").length());
+    }
 }

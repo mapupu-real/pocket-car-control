@@ -128,6 +128,99 @@ final class WidgetSnapshotDumper {
             }
             return count;
         }
+
+        int childClickableVisibleCount() {
+            int count = 0;
+            for (NodeSnapshot node : nodes) {
+                if (!"0".equals(node.path()) && "V".equals(node.visibility()) && node.clickable()) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        boolean hasVisibleUnavailableGate() {
+            for (NodeSnapshot node : nodes) {
+                if ("V".equals(node.visibility()) && node.hints().contains("unavailable_gate")) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        int uniqueIconCount() {
+            java.util.Set<String> keys = new java.util.HashSet<>();
+            for (NodeSnapshot node : nodes) {
+                if (node.icon() != null && !node.icon().digest16().isEmpty()) {
+                    String key = node.icon().png48Base64().isEmpty()
+                            ? node.icon().digest16()
+                            : node.icon().png48Base64();
+                    keys.add(key);
+                }
+            }
+            return keys.size();
+        }
+
+        boolean isReadyRealState() {
+            return revision >= 2L && childClickableVisibleCount() > 0 && !hasVisibleUnavailableGate();
+        }
+
+        FrameSnapshot withLabel(String newLabel) {
+            if (Objects.equals(this.label, newLabel)) return this;
+            return new FrameSnapshot(newLabel, capturedAtUtc, rootLayout, revision, nightMode,
+                    rootWidthPx, rootHeightPx, nodes, truncated);
+        }
+    }
+
+    enum GuidanceStage {
+        WAITING_REAL_STATE,
+        READY_FOR_INTERACTION,
+        CAPTURED_ALL_FRAMES
+    }
+
+    enum AutoCaptureResult {
+        IGNORED_DEBOUNCE,
+        IGNORED_DUPLICATE,
+        UPDATED_SKELETON,
+        CAPTURED_FRAME_A,
+        CAPTURED_FRAME_B,
+        CAPTURED_FRAME_C,
+        FULL
+    }
+
+    static final long DEFAULT_AUTO_CAPTURE_DEBOUNCE_MS = 600L;
+
+    static GuidanceStage evaluateGuidance(FrameSnapshot liveOrLatest, int capturedFrameCount, boolean frameALocked) {
+        if (frameALocked && capturedFrameCount >= 3) {
+            return GuidanceStage.CAPTURED_ALL_FRAMES;
+        }
+        if (frameALocked || (liveOrLatest != null && liveOrLatest.isReadyRealState())) {
+            return GuidanceStage.READY_FOR_INTERACTION;
+        }
+        return GuidanceStage.WAITING_REAL_STATE;
+    }
+
+    static String statusBarText(FrameSnapshot liveOrLatest) {
+        if (liveOrLatest == null) {
+            return "rev - · 子级可点 0 · 图标 0";
+        }
+        return "rev " + liveOrLatest.revision()
+                + " · 子级可点 " + liveOrLatest.childClickableVisibleCount()
+                + " · 图标 " + liveOrLatest.uniqueIconCount();
+    }
+
+    static String guidanceMessage(FrameSnapshot liveOrLatest, int capturedFrameCount, boolean frameALocked) {
+        GuidanceStage stage = evaluateGuidance(liveOrLatest, capturedFrameCount, frameALocked);
+        return switch (stage) {
+            case WAITING_REAL_STATE -> {
+                if (liveOrLatest == null) {
+                    yield "等待组件渲染：请先确认官方 App 已登录并绑定车辆，或点击组件刷新出真实车况。";
+                }
+                yield "当前仍停在初始或未就绪帧：请先确认官方 App 已登录并绑定车辆，或等待/点击组件刷新出真实车况（此时直接导出将作为骨架帧兜底）。";
+            }
+            case READY_FOR_INTERACTION -> "已进入真实态并自动锁定对比帧：可手动点一下组件上的车控或刷新按钮（如有组件内确认弹窗，弹出后再点确认），系统会自动记录对比帧。";
+            case CAPTURED_ALL_FRAMES -> "已自动采集全部 3 帧对比快照（frame_a / frame_b / frame_c），核对跳转开关后即可导出。";
+        };
     }
 
     record DiffSummary(boolean layoutChanged, List<String> valueChanged,
@@ -152,7 +245,8 @@ final class WidgetSnapshotDumper {
     }
 
     /**
-     * Stateful in-memory dual-frame capture session holding Frame A and optional Frame B.
+     * Stateful in-memory multi-frame capture session holding Frame A (or latest initial skeleton
+     * fallback), optional Frame B, optional Frame C, and foreground-redirect annotation.
      */
     static final class Session {
         private final byte[] sessionSalt = new byte[16];
@@ -160,6 +254,11 @@ final class WidgetSnapshotDumper {
         private final TargetMeta target;
         private FrameSnapshot frameA;
         private FrameSnapshot frameB;
+        private FrameSnapshot frameC;
+        private boolean frameALocked;
+        private boolean redirectedToOfficialApp;
+        private long lastAutoCaptureMs = -1L;
+        private long autoCaptureDebounceMs = DEFAULT_AUTO_CAPTURE_DEBOUNCE_MS;
 
         Session(EnvMeta env, TargetMeta target) {
             new SecureRandom().nextBytes(sessionSalt);
@@ -171,18 +270,100 @@ final class WidgetSnapshotDumper {
         TargetMeta target() { return target; }
         FrameSnapshot frameA() { return frameA; }
         FrameSnapshot frameB() { return frameB; }
+        FrameSnapshot frameC() { return frameC; }
+        boolean isFrameALocked() { return frameALocked; }
+        boolean isSkeletonFallback() { return frameA != null && !frameALocked; }
+        boolean redirectedToOfficialApp() { return redirectedToOfficialApp; }
+
+        void setRedirectedToOfficialApp(boolean redirected) {
+            this.redirectedToOfficialApp = redirected;
+        }
+
+        void setAutoCaptureDebounceMs(long debounceMs) {
+            this.autoCaptureDebounceMs = Math.max(0L, debounceMs);
+        }
+
+        int capturedFrameCount() {
+            int count = 0;
+            if (frameA != null) count++;
+            if (frameB != null) count++;
+            if (frameC != null) count++;
+            return count;
+        }
 
         void setFrameA(FrameSnapshot frame) {
-            this.frameA = Objects.requireNonNull(frame);
+            FrameSnapshot nonNull = Objects.requireNonNull(frame);
+            this.frameA = nonNull;
+            this.frameALocked = nonNull.isReadyRealState();
             this.frameB = null;
+            this.frameC = null;
+            this.lastAutoCaptureMs = -1L;
         }
 
         void setFrameB(FrameSnapshot frame) {
             if (this.frameA == null) {
-                this.frameA = Objects.requireNonNull(frame);
+                setFrameA(frame);
             } else {
                 this.frameB = Objects.requireNonNull(frame);
             }
+        }
+
+        void setFrameC(FrameSnapshot frame) {
+            if (this.frameA == null) {
+                setFrameA(frame);
+            } else if (this.frameB == null) {
+                this.frameB = Objects.requireNonNull(frame);
+            } else {
+                this.frameC = Objects.requireNonNull(frame);
+            }
+        }
+
+        void resetCapturedFrames() {
+            this.frameA = null;
+            this.frameB = null;
+            this.frameC = null;
+            this.frameALocked = false;
+            this.lastAutoCaptureMs = -1L;
+        }
+
+        /**
+         * Automatically captures {@code frame_a} on the first ready real state (keeping the latest
+         * initial frame as a skeleton fallback), then debounces and deduplicates subsequent
+         * substantive changes into {@code frame_b} and {@code frame_c}.
+         */
+        AutoCaptureResult autoIngestFrame(FrameSnapshot candidate, long nowMs) {
+            FrameSnapshot incoming = Objects.requireNonNull(candidate);
+            if (!frameALocked) {
+                if (incoming.isReadyRealState()) {
+                    this.frameA = incoming.withLabel("frame_a");
+                    this.frameALocked = true;
+                    this.frameB = null;
+                    this.frameC = null;
+                    this.lastAutoCaptureMs = nowMs;
+                    return AutoCaptureResult.CAPTURED_FRAME_A;
+                }
+                this.frameA = incoming.withLabel("frame_a");
+                return AutoCaptureResult.UPDATED_SKELETON;
+            }
+            if (frameB != null && frameC != null) {
+                return AutoCaptureResult.FULL;
+            }
+            if (lastAutoCaptureMs >= 0L && nowMs - lastAutoCaptureMs < autoCaptureDebounceMs) {
+                return AutoCaptureResult.IGNORED_DEBOUNCE;
+            }
+            FrameSnapshot anchor = frameB != null ? frameB : frameA;
+            DiffSummary delta = computeDiff(anchor, incoming);
+            if (delta.totalChanges() == 0) {
+                return AutoCaptureResult.IGNORED_DUPLICATE;
+            }
+            if (frameB == null) {
+                this.frameB = incoming.withLabel("frame_b");
+                this.lastAutoCaptureMs = nowMs;
+                return AutoCaptureResult.CAPTURED_FRAME_B;
+            }
+            this.frameC = incoming.withLabel("frame_c");
+            this.lastAutoCaptureMs = nowMs;
+            return AutoCaptureResult.CAPTURED_FRAME_C;
         }
 
         DiffSummary diff() {
@@ -192,13 +373,16 @@ final class WidgetSnapshotDumper {
 
         String summaryLine() {
             if (frameA == null) return "尚未采集快照帧";
-            String base = "帧 A：" + frameA.nodes().size() + " 节点 · "
-                    + frameA.clickableVisibleCount() + " 可点 · "
-                    + frameA.sampledIconCount() + " 图标";
-            if (frameB == null) return base + "（可选再采差分帧 B）";
+            String base = (frameALocked ? "帧 A：" : "帧 A（骨架兜底）：") + frameA.nodes().size() + " 节点 · "
+                    + frameA.childClickableVisibleCount() + " 子级可点 · "
+                    + frameA.uniqueIconCount() + " 图标";
+            if (frameB == null) return frameALocked ? base + "（等待触发帧 B）" : base;
             DiffSummary d = diff();
-            return base + " ｜ 帧 B：" + frameB.nodes().size() + " 节点 · 检出 "
+            String withB = base + " ｜ 帧 B：" + frameB.nodes().size() + " 节点 · 检出 "
                     + (d == null ? 0 : d.totalChanges()) + " 处差分变化";
+            if (frameC == null) return withB;
+            DiffSummary dBC = computeDiff(frameB, frameC);
+            return withB + " ｜ 帧 C：" + frameC.nodes().size() + " 节点（+" + dBC.totalChanges() + "）";
         }
 
         String toJsonString(int indentSpaces) {
@@ -221,11 +405,15 @@ final class WidgetSnapshotDumper {
             if (frameB != null) {
                 framesJson.put(serializeFrame(frameB, iconKeyToId, iconsDict));
             }
+            if (frameC != null) {
+                framesJson.put(serializeFrame(frameC, iconKeyToId, iconsDict));
+            }
 
             JSONObject out = new JSONObject()
                     .put("schema", SCHEMA)
                     .put("exportedAtUtc", UTC_SECOND.format(Instant.now()))
                     .put("privacyNotice", "所有非白名单文本、车牌、VIN、手机号、地址及车型大图均已在端侧本地脱敏剔除")
+                    .put("redirectedToOfficialApp", redirectedToOfficialApp)
                     .put("environment", env.toJson())
                     .put("target", target.toJson())
                     .put("icons", iconsDict)
@@ -234,6 +422,9 @@ final class WidgetSnapshotDumper {
             DiffSummary diff = diff();
             if (diff != null) {
                 out.put("diff", diff.toJson());
+            }
+            if (frameB != null && frameC != null) {
+                out.put("diffBC", computeDiff(frameB, frameC).toJson());
             }
             return out;
         }
