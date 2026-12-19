@@ -39,6 +39,7 @@ import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -94,7 +95,12 @@ final class WidgetProbeSandbox {
     private ProbeHostedView probeView;
     private boolean probeListening;
 
+    private static final long AUTO_CAPTURE_DEBOUNCE_MS = WidgetSnapshotDumper.DEFAULT_AUTO_CAPTURE_DEBOUNCE_MS;
+
     private WidgetSnapshotDumper.Session activeSession;
+    private WidgetSnapshotDumper.FrameSnapshot latestLiveFrame;
+    private boolean activeWorkstationSandboxMode = true;
+    private Runnable pendingAutoCapture;
     private String pendingExportPayload = "";
     private AlertDialog pickerDialog;
     private AlertDialog workstationDialog;
@@ -128,6 +134,7 @@ final class WidgetProbeSandbox {
                         activity.getPackageManager(), views.getPackage(), views.getLayoutId());
             }
             revision++;
+            scheduleAutoCapture(true);
             if (refreshWorkstationUi != null) {
                 main.post(refreshWorkstationUi);
             }
@@ -175,6 +182,7 @@ final class WidgetProbeSandbox {
     }
 
     void onDestroy() {
+        cancelPendingAutoCapture();
         dismissDialogs();
         if (probeListening && probeWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
             stopProbeListening();
@@ -284,11 +292,19 @@ final class WidgetProbeSandbox {
     }
 
     private void attachProbeView(int id, AppWidgetProviderInfo info) {
+        attachProbeView(id, info, false);
+    }
+
+    private void attachProbeView(int id, AppWidgetProviderInfo info, boolean forceRecreate) {
         startProbeListening();
         try {
             manager.updateAppWidgetOptions(id, probeWidgetOptions());
         } catch (RuntimeException ignored) {
             // Provider process may temporarily reject options update.
+        }
+        if (!forceRecreate && probeWidgetId == id && probeView != null) {
+            layoutProbeView();
+            return;
         }
         ProbeHostedView created = (ProbeHostedView) probeHost.createView(activity, id, info);
         created.setPadding(0, 0, 0, 0);
@@ -330,12 +346,14 @@ final class WidgetProbeSandbox {
     }
 
     private void clearProbeBindingState() {
+        cancelPendingAutoCapture();
         configureSession.clear();
         if (probeView != null && probeView.getParent() instanceof ViewGroup parent) {
             parent.removeView(probeView);
         }
         probeWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
         probeView = null;
+        latestLiveFrame = null;
         if (activeSession != null && "PROBE_SANDBOX".equals(activeSession.target().source())) {
             activeSession = null;
         }
@@ -535,9 +553,9 @@ final class WidgetProbeSandbox {
             activity.toast("沙盒小组件绑定未完成");
             return;
         }
-        attachProbeView(id, info);
+        attachProbeView(id, info, true);
         ensureProbeSessionInitialized();
-        captureIntoSession(true, true);
+        autoCaptureNow(true);
         if (autoLaunchConfigure && info.configure != null) {
             launchProbeConfigure(info);
         }
@@ -587,13 +605,11 @@ final class WidgetProbeSandbox {
         if (probeWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return;
         AppWidgetProviderInfo info = manager.getAppWidgetInfo(probeWidgetId);
         if (info == null) return;
-        attachProbeView(probeWidgetId, info);
+        attachProbeView(probeWidgetId, info, true);
         main.postDelayed(() -> {
             if (probeView != null) {
                 layoutProbeView();
-                if (activeSession != null) {
-                    captureIntoSession(true, true);
-                }
+                autoCaptureNow(true);
                 if (refreshWorkstationUi != null) refreshWorkstationUi.run();
             }
         }, 900L);
@@ -613,42 +629,69 @@ final class WidgetProbeSandbox {
             WidgetSnapshotDumper.TargetMeta target = WidgetSnapshotDumper.inspectTargetMeta(
                     activity, "PROBE_SANDBOX", "UNLISTED", pkg, provider, info);
             activeSession = new WidgetSnapshotDumper.Session(env, target);
-            captureIntoSession(true, true);
+            latestLiveFrame = null;
+            autoCaptureNow(true);
         }
     }
 
-    private void captureIntoSession(boolean sandboxMode, boolean asFrameA) {
-        if (activeSession == null) return;
-        String label = asFrameA ? "frame_a" : "frame_b";
-        WidgetSnapshotDumper.FrameSnapshot captured = null;
+    private WidgetSnapshotDumper.FrameSnapshot sampleCurrentFrame(boolean sandboxMode, String label) {
+        if (activeSession == null) return null;
         if (sandboxMode) {
-            if (probeView != null) {
-                layoutProbeView();
-                boolean night = (activity.getResources().getConfiguration().uiMode
-                        & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-                captured = WidgetSnapshotDumper.captureViewFrame(
-                        probeView, label, probeView.layout, probeView.revision, night, activeSession.sessionSalt());
+            if (probeView == null) return null;
+            layoutProbeView();
+            boolean night = (activity.getResources().getConfiguration().uiMode
+                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+            return WidgetSnapshotDumper.captureViewFrame(
+                    probeView, label, probeView.layout, probeView.revision, night, activeSession.sessionSalt());
+        }
+        if (app.widgets == null) return null;
+        GalaxyWidgets.Card card = app.widgets.primary();
+        if (card == null) return null;
+        return app.widgets.captureSnapshotFrame(card, label, activeSession.sessionSalt());
+    }
+
+    private void scheduleAutoCapture(boolean sandboxMode) {
+        if (activeSession == null || sandboxMode != activeWorkstationSandboxMode) return;
+        cancelPendingAutoCapture();
+        pendingAutoCapture = () -> {
+            pendingAutoCapture = null;
+            WidgetSnapshotDumper.AutoCaptureResult result = autoCaptureNow(sandboxMode);
+            if (result == WidgetSnapshotDumper.AutoCaptureResult.CAPTURED_FRAME_A) {
+                activity.toast("已自动锁定基准帧 frame_a");
+            } else if (result == WidgetSnapshotDumper.AutoCaptureResult.CAPTURED_FRAME_B) {
+                activity.toast("已自动记录对比帧 frame_b");
+            } else if (result == WidgetSnapshotDumper.AutoCaptureResult.CAPTURED_FRAME_C) {
+                activity.toast("已自动记录对比帧 frame_c");
             }
-        } else if (app.widgets != null) {
-            GalaxyWidgets.Card card = app.widgets.primary();
-            if (card != null) {
-                captured = app.widgets.captureSnapshotFrame(card, label, activeSession.sessionSalt());
+            if (refreshWorkstationUi != null) {
+                refreshWorkstationUi.run();
             }
+        };
+        main.postDelayed(pendingAutoCapture, AUTO_CAPTURE_DEBOUNCE_MS);
+    }
+
+    private void cancelPendingAutoCapture() {
+        if (pendingAutoCapture != null) {
+            main.removeCallbacks(pendingAutoCapture);
+            pendingAutoCapture = null;
         }
-        if (captured == null) {
-            activity.toast("当前没有可采样的小组件视图");
-            return;
-        }
-        if (asFrameA) {
-            activeSession.setFrameA(captured);
-        } else {
-            activeSession.setFrameB(captured);
-        }
+    }
+
+    private WidgetSnapshotDumper.AutoCaptureResult autoCaptureNow(boolean sandboxMode) {
+        if (activeSession == null) return null;
+        WidgetSnapshotDumper.FrameSnapshot captured = sampleCurrentFrame(sandboxMode, "frame_a");
+        if (captured == null) return null;
+        latestLiveFrame = captured;
+        return activeSession.autoIngestFrame(captured, SystemClock.elapsedRealtime());
     }
 
     private void showWorkstationDialog(boolean sandboxMode) {
         dismissDialogs();
         if (activeSession == null) return;
+        activeWorkstationSandboxMode = sandboxMode;
+        if (sandboxMode) {
+            startProbeListening();
+        }
 
         ThemeStyles.Palette palette = dialogs.palette();
         Context ctx = dialogs.context();
@@ -660,12 +703,36 @@ final class WidgetProbeSandbox {
         scroll.addView(body, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        TextView liveStatusBar = new TextView(ctx);
+        liveStatusBar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        liveStatusBar.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        liveStatusBar.setTextColor(palette.ink());
+        GradientDrawable statusBg = new GradientDrawable();
+        statusBg.setColor(palette.control());
+        statusBg.setCornerRadius(dp(10));
+        statusBg.setStroke(dp(1), palette.border());
+        liveStatusBar.setBackground(statusBg);
+        liveStatusBar.setPadding(dp(10), dp(8), dp(10), dp(8));
+        body.addView(liveStatusBar);
+
+        TextView guidanceBanner = new TextView(ctx);
+        guidanceBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        guidanceBanner.setTextColor(palette.accent());
+        guidanceBanner.setLineSpacing(dp(2), 1f);
+        LinearLayout.LayoutParams guidanceLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        guidanceLp.topMargin = dp(8);
+        body.addView(guidanceBanner, guidanceLp);
+
         TextView safetyNotice = new TextView(ctx);
         safetyNotice.setText("零隐私脱敏承诺：车牌、车架号(VIN)、手机号、昵称、定位地址与车型大图均已在本地抹除。下方为即将导出的完整 JSON 明文，请审阅确认后再复制或导出。");
-        safetyNotice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        safetyNotice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         safetyNotice.setTextColor(palette.muted());
         safetyNotice.setLineSpacing(dp(2), 1f);
-        body.addView(safetyNotice);
+        LinearLayout.LayoutParams safetyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        safetyLp.topMargin = dp(6);
+        body.addView(safetyNotice, safetyLp);
 
         if (sandboxMode && probeView != null) {
             TextView liveLabel = new TextView(ctx);
@@ -718,6 +785,16 @@ final class WidgetProbeSandbox {
         frameLp.topMargin = dp(4);
         body.addView(frameSummary, frameLp);
 
+        CheckBox redirectCheck = new CheckBox(ctx);
+        redirectCheck.setText("点击后跳转了官方 App 前台");
+        redirectCheck.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        redirectCheck.setTextColor(palette.ink());
+        redirectCheck.setChecked(activeSession.redirectedToOfficialApp());
+        LinearLayout.LayoutParams redirectLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        redirectLp.topMargin = dp(6);
+        body.addView(redirectCheck, redirectLp);
+
         HorizontalScrollView actionScroll = new HorizontalScrollView(ctx);
         actionScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout actionRow = new LinearLayout(ctx);
@@ -725,7 +802,7 @@ final class WidgetProbeSandbox {
         actionScroll.addView(actionRow);
         LinearLayout.LayoutParams actionScrollLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        actionScrollLp.topMargin = dp(10);
+        actionScrollLp.topMargin = dp(8);
         body.addView(actionScroll, actionScrollLp);
 
         TextView jsonPreview = new TextView(ctx);
@@ -745,11 +822,19 @@ final class WidgetProbeSandbox {
 
         Runnable syncUi = () -> {
             if (activeSession == null) return;
+            WidgetSnapshotDumper.FrameSnapshot live = latestLiveFrame != null
+                    ? latestLiveFrame
+                    : (activeSession.frameC() != null ? activeSession.frameC()
+                    : (activeSession.frameB() != null ? activeSession.frameB() : activeSession.frameA()));
+            liveStatusBar.setText(WidgetSnapshotDumper.statusBarText(live));
+            guidanceBanner.setText(WidgetSnapshotDumper.guidanceMessage(
+                    live, activeSession.capturedFrameCount(), activeSession.isFrameALocked()));
+
             WidgetSnapshotDumper.TargetMeta target = activeSession.target();
             String certShort = target.certificateSha256().length() >= 12
                     ? target.certificateSha256().substring(0, 12) + "…" : "未读取";
-            String layoutNow = activeSession.frameB() != null ? activeSession.frameB().rootLayout()
-                    : (activeSession.frameA() != null ? activeSession.frameA().rootLayout() : target.initialLayout());
+            String layoutNow = live != null && !live.rootLayout().isEmpty()
+                    ? live.rootLayout() : target.initialLayout();
             metaSummary.setText("目标包：" + target.packageName()
                     + " (" + (target.officialVersionName().isEmpty() ? "?" : target.officialVersionName())
                     + " / " + target.officialVersionCode() + ")\n"
@@ -760,20 +845,23 @@ final class WidgetProbeSandbox {
         };
         refreshWorkstationUi = syncUi;
 
-        addChipButton(actionRow, palette, "采基准帧 A", 0, () -> {
-            captureIntoSession(sandboxMode, true);
-            syncUi.run();
-            activity.toast("已更新基准帧 A");
+        redirectCheck.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (activeSession != null) {
+                activeSession.setRedirectedToOfficialApp(isChecked);
+                syncUi.run();
+            }
         });
-        addChipButton(actionRow, palette, "采差分帧 B", 8, () -> {
-            captureIntoSession(sandboxMode, false);
+
+        addChipButton(actionRow, palette, "重新自动抓帧", 0, () -> {
+            if (activeSession == null) return;
+            activeSession.resetCapturedFrames();
+            autoCaptureNow(sandboxMode);
             syncUi.run();
-            WidgetSnapshotDumper.DiffSummary d = activeSession == null ? null : activeSession.diff();
-            int changes = d == null ? 0 : d.totalChanges();
-            activity.toast("已采集差分帧 B（检出 " + changes + " 处变化）");
+            activity.toast("已重置抓帧记录，继续自动监听组件变化");
         });
         addChipButton(actionRow, palette, "复制 JSON", 8, () -> {
             if (activeSession == null) return;
+            ensureFallbackFrameBeforeExport(sandboxMode);
             copySnapshotToClipboard(activeSession.toJsonString(2));
         });
 
@@ -847,8 +935,23 @@ final class WidgetProbeSandbox {
         activity.toast("已复制脱敏快照 JSON");
     }
 
+    private void ensureFallbackFrameBeforeExport(boolean sandboxMode) {
+        if (activeSession == null) return;
+        if (activeSession.frameA() == null || activeSession.isSkeletonFallback()) {
+            WidgetSnapshotDumper.FrameSnapshot latest = sampleCurrentFrame(sandboxMode, "frame_a");
+            if (latest != null) {
+                latestLiveFrame = latest;
+                activeSession.autoIngestFrame(latest, SystemClock.elapsedRealtime());
+            }
+        }
+        if (activeSession.isSkeletonFallback()) {
+            activity.toast("当前仍停在初始帧，已作为骨架帧导出（不拦截）");
+        }
+    }
+
     private void exportSnapshotFile() {
         if (activeSession == null) return;
+        ensureFallbackFrameBeforeExport(activeWorkstationSandboxMode);
         String payload = activeSession.toJsonString(2);
         pendingExportPayload = payload;
         String pkg = activeSession.target().packageName();
