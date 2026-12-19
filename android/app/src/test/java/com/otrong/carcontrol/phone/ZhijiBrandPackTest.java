@@ -29,7 +29,7 @@ public final class ZhijiBrandPackTest {
         assertEquals("ZHIJI", pack.id());
         assertEquals("智己汽车", pack.name());
         assertEquals(1, pack.version());
-        assertEquals(186, pack.minPhoneVersionCode());
+        assertEquals(190, pack.minPhoneVersionCode());
         assertEquals("3.3.0", pack.officialVersionName());
         assertEquals("com.immotors.lapp", pack.packageName());
         assertEquals("com.immotors.vehicle.widget.AppWidgetNormal", pack.provider());

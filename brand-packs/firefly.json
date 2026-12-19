@@ -3,7 +3,7 @@
   "id": "FIREFLY",
   "name": "萤火虫",
   "version": 1,
-  "minPhoneVersionCode": 186,
+  "minPhoneVersionCode": 190,
   "officialVersionName": "2.11.0",
   "packageName": "com.nio.fy",
   "provider": "com.nio.rb.app.widget.RbAppWidgetProvider2x4",

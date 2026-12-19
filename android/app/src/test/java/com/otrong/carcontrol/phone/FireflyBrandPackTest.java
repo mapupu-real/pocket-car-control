@@ -29,7 +29,7 @@ public final class FireflyBrandPackTest {
         assertEquals("FIREFLY", pack.id());
         assertEquals("萤火虫", pack.name());
         assertEquals(1, pack.version());
-        assertEquals(186, pack.minPhoneVersionCode());
+        assertEquals(190, pack.minPhoneVersionCode());
         assertEquals("2.11.0", pack.officialVersionName());
         assertEquals("com.nio.fy", pack.packageName());
         assertEquals("com.nio.rb.app.widget.RbAppWidgetProvider2x4", pack.provider());
