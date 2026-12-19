@@ -23,6 +23,7 @@ const ACTIONS = [
   ['purify', '净化'],
   ['defrost', '除霜'],
   ['engine', '发动机'],
+  ['charge_port', '充电口盖'],
   ['sunroof', '天窗'],
   ['li_remote', '授权驾驶'],
   ['li_frunk', '前备厢'],
@@ -35,7 +36,8 @@ const ACTIONS = [
   ['lynk_unlock', '功能1'], ['lynk_window', '功能2'],
   ['lynk_kjck', '功能3'], ['lynk_ccqk', '功能4']
 ]
-const HOME_ACTIONS = 4
+const homeActions = brand => brand === 'JIYUE' ? 5 : 4
+const gridColumns = count => count === 3 || count === 5 ? 3 : 2
 const STATUS_INTERVAL_MS = 12000
 const CONNECT_WAIT_INTERVAL_MS = 400
 const CONTROL_STATUS_INTERVAL_MS = 1500
@@ -83,7 +85,7 @@ const REQUEST_FEATURES = {
   control_icon: 'control_icons'
 }
 const WINDOW_ACTIONS = ['window_vent', 'window_open']
-const SWITCH_LABELS = { li_remote: '授权驾驶', li_frunk: '前备厢', li_left: '左侧滑门', li_right: '右侧滑门', li_wheel: '方向盘加热', climate: '空调', heat: '升温', cool: '降温', purify: '净化', defrost: '除霜', engine: '发动机', sunroof: '天窗', sentry: '哨兵' }
+const SWITCH_LABELS = { li_remote: '授权驾驶', li_frunk: '前备厢', li_left: '左侧滑门', li_right: '右侧滑门', li_wheel: '方向盘加热', climate: '空调', heat: '升温', cool: '降温', purify: '净化', defrost: '除霜', engine: '发动机', charge_port: '充电口', sunroof: '天窗', sentry: '哨兵' }
 const DEFAULT_VEHICLE_NAME = '我的座驾'
 const BUILTIN_REQUIRED_STATUS = ['GALAXY', 'GEELY']
 const NO_ACTION = {
@@ -243,8 +245,9 @@ function blocksControl(action, labels, states) {
 function actionRows(ids, available, linked, controlPending, directions, profile = DEFAULT_LAYOUT,
   labels = {}, day = false, states = {}, shortRect = false, syncedIcons = null, lockUnlocked = false) {
   const columns = layoutConfig(profile).columns
+  const rowSize = columns === 1 ? 1 : gridColumns(ids.length)
   const watchSize = columns === 1 ? 'single'
-    : ids.length <= 1 ? 'hero' : ids.length === 2 ? 'pair' : ids.length === 3 ? 'trio' : 'grid'
+    : ids.length <= 1 ? 'hero' : ids.length === 2 ? 'pair' : rowSize === 3 ? 'trio' : 'grid'
   const watchTileClass = base => base + ' ' + base + '-' + watchSize
   const rect = profile === 'rect'
   const dedicatedUnlock = ids.indexOf('unlock') >= 0
@@ -292,7 +295,8 @@ function actionRows(ids, available, linked, controlPending, directions, profile 
         : '',
       watchOrbIconStyle: watchTileClass('watch-orb-icon') + (isAvailable ? '' : ' muted-icon'),
       watchCellStyle: watchTileClass('watch-cell') + (rect ? ' watch-cell-rect' : '')
-        + (shortRect ? ' watch-cell-rect-short' : ''),
+        + (shortRect ? ' watch-cell-rect-short' : '')
+        + (rect && ids.length === 5 ? ' watch-cell-five' : ''),
       watchCellStateStyle: day
         ? (isAvailable ? (isActive ? ' watch-cell-active-day' : ' watch-cell-ready-day') : ' watch-cell-paused-day')
         : (isAvailable ? (isActive ? ' watch-cell-active' : ' watch-cell-ready') : ' watch-cell-paused'),
@@ -302,23 +306,14 @@ function actionRows(ids, available, linked, controlPending, directions, profile 
   }
 
   const rows = []
-  if (columns === 1) {
-    for (let i = 0; i < ids.length; i += 1) {
-      rows.push({ id: ids[i], first: tile(ids[i], true), second: NO_ACTION, third: NO_ACTION })
-    }
-    return rows
-  }
-  if (ids.length === 3) {
-    rows.push({ id: ids[0], first: tile(ids[0], false), second: tile(ids[1], false), third: tile(ids[2], false) })
-    return rows
-  }
-  for (let i = 0; i < ids.length; i += 2) {
-    const second = ids[i + 1]
+  for (let i = 0; i < ids.length; i += rowSize) {
+    const second = rowSize >= 2 && ids[i + 1]
+    const third = rowSize === 3 && ids[i + 2]
     rows.push({
       id: ids[i],
       first: tile(ids[i], !second),
       second: second ? tile(second, false) : NO_ACTION,
-      third: NO_ACTION
+      third: third ? tile(third, false) : NO_ACTION
     })
   }
   return rows
@@ -453,7 +448,7 @@ export function createGaragePage(options = {}) {
       if (this.compatibilityNotice) return []
       if (this.layoutProfile === 'rect') {
         const tiles = this.displayRows.map(row => row.first)
-        const columns = tiles.length === 3 ? 3 : 2
+        const columns = gridColumns(tiles.length)
         const rows = []
         for (let index = 0; index < tiles.length; index += columns) {
           rows.push({ id: tiles[index].id, tiles: tiles.slice(index, index + columns) })
@@ -974,7 +969,7 @@ export function createGaragePage(options = {}) {
       this.showVehicle(snapshot)
       this.storedSnapshot = value
       this.modeLabel = '离线缓存'
-      this.mapped = knownActions(snapshot.mapped).slice(0, HOME_ACTIONS)
+      this.mapped = knownActions(snapshot.mapped).slice(0, homeActions(this.brand))
       if (this.brand === 'LYNKCO' && snapshot.controlStates) {
         this.controlStates = readControlStates(snapshot.controlStates, this.mapped)
         this.lynkControlLabels = readLynkControlLabels(this.brand, snapshot.controlLabels, this.mapped, this.controlStates)
@@ -2370,7 +2365,7 @@ export function createGaragePage(options = {}) {
       return (this.brand === 'LYNKCO') === id.startsWith('lynk_')
     })
     const available = forBrand(reply.available)
-    const mapped = (Array.isArray(reply.mapped) ? forBrand(reply.mapped) : available).slice(0, HOME_ACTIONS)
+    const mapped = (Array.isArray(reply.mapped) ? forBrand(reply.mapped) : available).slice(0, homeActions(this.brand))
     const partialUpdate = this.controlPending && !firstReply && mapped.length < this.mapped.length
       && mapped.every(action => this.mapped.indexOf(action) >= 0)
     if (!partialUpdate) this.mapped = mapped

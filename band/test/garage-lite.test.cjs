@@ -535,3 +535,47 @@ test('Chery external pack renders directional engine and sunroof switches in Lit
     ['sunroof', '关天窗', true, true]
   ])
 })
+
+test('Jiyue keeps the charge port and window and refuses missing direction', () => {
+  const mapped = ['lock', 'trunk', 'find', 'charge_port', 'window_vent']
+  for (const direction of ['open', 'close', undefined]) {
+    const link = startLite({ deviceInfo: { screenWidth: 212, screenHeight: 520, screenShape: 'pill-shaped' } })
+    assert.equal(link.page.layoutProfile, 'capsule')
+    link.hello({ brand: 'JIYUE', brandName: '极越汽车' })
+    const controls = { brand: 'JIYUE', brandControls: true, mapped, available: mapped,
+      controlDirections: { lock: 'unlock', window_vent: 'open', charge_port: direction } }
+    link.reply(controls)
+    const tiles = Array.from(link.page.displayRows).flatMap(row => [row.first, row.second, row.third]).filter(t => t && t.id)
+    assert.deepEqual(tiles.map(t => t.id), mapped)
+    const port = tiles[3]
+    assert.match(port.icon, /lynk-charge-port[.]png$/)
+    assert.equal(port.isActive, direction === 'close')
+    const before = link.sent.length
+    link.page.select(port.id)
+    if (!direction) {
+      assert.equal(link.sent.length, before)
+      continue
+    }
+    assert.equal(port.label, direction === 'open' ? '开充电口' : '关充电口')
+    const prepare = link.sent.at(-1).data
+    assert.equal(prepare.type, 'prepare')
+    assert.equal(prepare.brand, 'JIYUE')
+    assert.equal(prepare.controlDirection, direction)
+    link.reply({ ...controls, status: 'confirm', action: port.id, token: 'c'.repeat(36), message: port.label })
+    link.page.cancel()
+    assert.equal(link.sent.at(-1).data.type, 'cancel')
+    assert.equal(link.sent.some(item => item.data.type === 'execute'), false)
+  }
+})
+
+test('Lite keeps five offline slots only for Jiyue and cannot prepare from cached data', () => {
+  const mapped = ['lock', 'trunk', 'find', 'charge_port', 'window_vent']
+  for (const brand of ['JIYUE', 'CHERY']) {
+    const link = startLite({ alreadyOpen: false, stored: {
+      'vehicle-snapshot': JSON.stringify({ brand, mapped, electricKm: 88, updatedAt: 1795482900000 })
+    } })
+    assert.deepEqual(Array.from(link.page.mapped), brand === 'JIYUE' ? mapped : mapped.slice(0, 4))
+    link.page.select('charge_port')
+    assert.equal(link.sent.some(item => ['prepare', 'execute'].includes(item.data.type)), false)
+  }
+})

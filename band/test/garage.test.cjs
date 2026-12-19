@@ -541,7 +541,8 @@ test('lock tiles carry the displayed action into prepare with both new and legac
 
 for (const [action, shortName, fullName] of [
   ['climate', '空调', '空调'], ['purify', '净化', '净化'], ['heat', '升温', '极速升温'],
-  ['cool', '降温', '极速降温'], ['defrost', '除霜', '除霜'], ['sentry', '哨兵', '哨兵模式']
+  ['cool', '降温', '极速降温'], ['defrost', '除霜', '除霜'], ['sentry', '哨兵', '哨兵模式'],
+  ['charge_port', '充电口', '充电口盖']
 ]) {
   test(`${action} ties both tile labels and confirmation prompts to the requested direction`, () => {
     const link = start()
@@ -2745,4 +2746,47 @@ test('Chery external pack renders directional engine and sunroof switches with b
     ['climate', '关空调', true, true, '/common/images/climate.png'],
     ['sunroof', '关天窗', true, true, '/common/images/lynk-sunroof.png']
   ])
+})
+
+test('Jiyue uses three plus two controls on round and square screens without changing other brands', () => {
+  const mapped = ['lock', 'trunk', 'find', 'charge_port', 'window_vent']
+  for (const [screenShape, screenHeight] of [['rect', 400], ['rect', 480], ['rect', 396], ['circle', 400]]) {
+    for (const brand of ['JIYUE', 'CHERY']) {
+      const fixture = hapticsFixture(new Map([['circle-two-page', 'off'], ['rect-two-page', 'off']]))
+      fixture.native['@app-module/system.device'] = {
+        getInfo({ success }) { success({ screenWidth: screenHeight === 400 ? 400 : 336, screenHeight, screenShape }) }
+      }
+      const link = start(fixture)
+      link.hello({ brand })
+      link.reply({ brand, brandControls: true, mapped, available: mapped, vehicle: { electricKm: 88 } })
+      if (screenShape === 'rect') {
+        const tiles = shellElements(link, 'flatSingleShell').filter(node => node.classes.includes('square-tile'))
+        assert.equal(tiles.length, brand === 'JIYUE' ? 5 : 4)
+        assert.equal(tiles.filter(t => t.classes.includes('square-tile-compact')).length, brand === 'JIYUE' ? 3 : 0)
+        assert.ok(tiles.every(t => !t.classes.includes('square-tile-trio') && !t.classes.includes('flat-trio-tall')))
+      }
+      const rows = Array.from(link.page.singleControlRows, row => Array.from(row.tiles, tile => tile.id))
+      assert.deepEqual(rows, brand === 'JIYUE'
+        ? [mapped.slice(0, 3), mapped.slice(3)] : [mapped.slice(0, 2), mapped.slice(2, 4)])
+    }
+  }
+})
+
+test('Jiyue five controls fit the short rectangular two-page screen with settings', () => {
+  const fixture = hapticsFixture(new Map([['rect-two-page', 'on']]))
+  fixture.native['@app-module/system.device'] = {
+    getInfo({ success }) { success({ screenWidth: 336, screenHeight: 396, screenShape: 'rect' }) }
+  }
+  const link = start(fixture)
+  const mapped = ['lock', 'trunk', 'find', 'charge_port', 'window_vent']
+  link.hello({ brand: 'JIYUE' })
+  link.reply({ brand: 'JIYUE', brandControls: true, mapped, available: mapped, vehicle: { electricKm: 88 } })
+  assert.equal(link.page.useTwoPageShell, true)
+  const nodes = walk([link.render()])
+  assert.ok(nodes.some(n => n.classes.includes('watch-settings-pill-short')))
+  const cells = nodes.filter(n => n.classes.includes('watch-cell-five'))
+  assert.equal(cells.length, 5)
+  const ux = readFileSync(path.join(__dirname, '../src/pages/garage/index.ux'), 'utf8')
+  const height = Number(ux.match(/[.]watch-cell-five\s*\{\s*height:\s*(\d+)px/)[1])
+  assert.ok(28 + 32 + cells.length * (8 + height) + 44 <= 396)
 })

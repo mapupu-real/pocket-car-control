@@ -112,7 +112,16 @@ interface BrandAdapter {
         }
     }
 
-    record Control(Target target, String blockedReason, String slotState, String slotLabel) {
+    record Control(Target target, String blockedReason, String slotState, String slotLabel,
+                   ControlDirection displayDirection) {
+        Control(Target target, String blockedReason, String slotState, String slotLabel) {
+            this(target, blockedReason, slotState, slotLabel, target == null ? null : target.direction());
+        }
+
+        ControlDirection wearDirection() {
+            return ready() ? displayDirection : null;
+        }
+
         Control(Target target, String blockedReason) {
             this(target, blockedReason, "", "");
         }

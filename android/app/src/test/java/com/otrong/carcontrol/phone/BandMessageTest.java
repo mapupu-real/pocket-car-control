@@ -130,7 +130,8 @@ public final class BandMessageTest {
 
     @Test public void allBrandControlsHaveDistinctWireNames() throws Exception {
         CarAction[] actions = CarAction.values();
-assertEquals(25, actions.length);
+        assertEquals(26, actions.length);
+        assertEquals(actions.length, java.util.Arrays.stream(actions).map(a -> a.id).distinct().count());
         for (CarAction action : actions) {
             BandMessage message = decode(new JSONObject().put("v", 1).put("id", "test-123")
                     .put("type", "prepare").put("action", action.id));

@@ -906,7 +906,10 @@ class GalaxyWidgets implements BrandAdapter {
                     && (action == CarAction.LOCK || action.isWindow() || action.isSwitch()
                     || config.externalControl() && action == CarAction.TRUNK)
                     && direction == null;
-            live.put(action, new Control(target, blockedReason, unknown ? "unknown" : "", ""));
+            // Preserve the icon direction for display without changing the v1 trunk confirmation target.
+            ControlDirection display = "JIYUE".equals(config.id) && action == CarAction.TRUNK && button.match() != null
+                    ? button.match().direction() : direction;
+            live.put(action, new Control(target, blockedReason, unknown ? "unknown" : "", "", display));
             liveSlots.put(button.slot(), action);
         }
         if (!duplicateOwnerActions.isEmpty()) {

@@ -15,6 +15,10 @@ final class MiHomeVoice implements VoiceAdapter {
         CLIMATE_TOGGLE(CarAction.CLIMATE_TOGGLE, "切换空调", null),
         WINDOW_VENT(CarAction.WINDOW_VENT, CarAction.WINDOW_VENT.label, ControlDirection.OPEN),
         TRUNK(CarAction.TRUNK),
+        TRUNK_OPEN(CarAction.TRUNK, "打开后备箱", ControlDirection.OPEN),
+        TRUNK_CLOSE(CarAction.TRUNK, "关闭后备箱", ControlDirection.CLOSE),
+        CHARGE_PORT_OPEN(CarAction.CHARGE_PORT, "开启充电口盖", ControlDirection.OPEN),
+        CHARGE_PORT_CLOSE(CarAction.CHARGE_PORT, "关闭充电口盖", ControlDirection.CLOSE),
         FIND(CarAction.FIND),
         WINDOW_OPEN(CarAction.WINDOW_OPEN, CarAction.WINDOW_OPEN.label, ControlDirection.OPEN),
         HEAT(CarAction.HEAT),
@@ -54,6 +58,13 @@ final class MiHomeVoice implements VoiceAdapter {
     }
 
     static boolean enabled(String namespace, Command command) {
+        if (BrandConfig.JIYUE_NAMESPACE.equals(namespace)) return switch (command) {
+            case TEST, LOCK, UNLOCK, TRUNK, FIND, WINDOW_VENT, WINDOW_CLOSE,
+                    TRUNK_OPEN, TRUNK_CLOSE, CHARGE_PORT_OPEN, CHARGE_PORT_CLOSE -> true;
+            default -> false;
+        };
+        if (command.action == CarAction.CHARGE_PORT || command == Command.TRUNK_OPEN
+                || command == Command.TRUNK_CLOSE) return false;
         if (BrandConfig.LI_AUTO_NAMESPACE.equals(namespace)) return switch (command) {
             case TEST, LOCK, UNLOCK, CLIMATE, TRUNK, FIND, WINDOW_OPEN, WINDOW_CLOSE, HEAT, COOL, DEFROST,
                     LI_REMOTE, LI_FRUNK, LI_LEFT, LI_RIGHT, LI_WHEEL -> true;

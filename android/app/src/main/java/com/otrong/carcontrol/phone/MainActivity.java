@@ -1344,7 +1344,7 @@ public final class MainActivity extends Activity {
             }
             setupStatus.setText(app.needsBrandSelection() ? "请先选择车辆品牌"
                     : app.brand.readOnly() ? (hasProvider ? "添加后读取官方卡片车况。" : missingProviderHint)
-                    : hasProvider ? "授权添加后，同步卡片车况和四个车控按钮。" : missingProviderHint);
+                    : hasProvider ? "授权添加后，同步卡片车况和可识别的车控按钮。" : missingProviderHint);
             addWidget.setEnabled(hasProvider && pendingBind == NO_WIDGET);
             return;
         }

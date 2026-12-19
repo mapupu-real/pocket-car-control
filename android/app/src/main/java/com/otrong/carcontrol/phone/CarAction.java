@@ -5,6 +5,7 @@ enum CarAction {
     CLIMATE("climate", "空调"),
     WINDOW_VENT("window_vent", "车窗微开"),
     TRUNK("trunk", "后备箱"),
+    CHARGE_PORT("charge_port", "充电口盖"),
     FIND("find", "寻车"),
     WINDOW_TOGGLE("window_toggle", "切换车窗"),
     WINDOW_OPEN("window_open", "车窗全开"),
@@ -41,7 +42,7 @@ enum CarAction {
 
     boolean isSwitch() {
         return switch (this) {
-            case LI_REMOTE, LI_FRUNK, LI_LEFT, LI_RIGHT, LI_WHEEL,
+            case CHARGE_PORT, LI_REMOTE, LI_FRUNK, LI_LEFT, LI_RIGHT, LI_WHEEL,
                     CLIMATE, HEAT, COOL, PURIFY, DEFROST, ENGINE, SUNROOF, SENTRY -> true;
             default -> false;
         };
