@@ -32,3 +32,9 @@ foreach ($copy in '车控安装助手', '口袋车控手机端', '普通版 RPK'
         throw "Mirror index.html is missing expected copy: $copy"
     }
 }
+foreach ($file in 'latest.json', 'updates/latest.json', 'installer/latest.json') {
+    $manifestText = Get-Content -LiteralPath "$output/$file" -Raw
+    if ($manifestText.Contains('wrist-car-control-vivo-')) {
+        throw "Experimental vivo package leaked into application updates: $file"
+    }
+}

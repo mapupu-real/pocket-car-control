@@ -4,7 +4,8 @@
     [string]$ArtifactsDir,
     [string]$CompanionTag,
     [string]$InstallerTag,
-    [string[]]$ArchiveTags = @()
+    [string[]]$ArchiveTags = @(),
+    [string]$VivoTag
 )
 
 $ErrorActionPreference = 'Stop'
@@ -155,6 +156,27 @@ foreach ($entry in $byVersion) {
         }
     }
 }
+$vivoCard = ''
+if ($VivoTag) {
+    if ($VivoTag -notmatch '^vivo-v(\d{1,6}\.\d{1,6}\.\d{1,6})$') { throw 'Invalid vivo release tag.' }
+    $vivoVersion = $Matches[1]
+    $vivoAssetName = "wrist-car-control-vivo-$vivoVersion.rpk"
+    $null = Copy-VerifiedRelease $VivoTag @($vivoAssetName)
+    $vivoCard = @"
+
+  <div class="card card-beta">
+    <p class="section-title">实验性测试版 · 独立下载</p>
+    <ul>
+      <li id="vivo-beta" class="pkg">
+        <a class="pkg-link" href="./$VivoTag/$vivoAssetName">vivo 蓝河手表测试版 RPK v$vivoVersion</a><span class="badge badge-beta">内测</span>
+        <span class="desc">适配 vivo WATCH / iQOO WATCH 蓝河系统系列（内测 / 实验状态，未纳入安装助手自动更新）。配套手机端需开启 BLE 同步开关使用。</span>
+        <span class="desc"><a href="./$VivoTag/SHA256SUMS.txt">SHA-256 校验</a> · 独立标签 $VivoTag</span>
+      </li>
+    </ul>
+  </div>
+"@
+}
+
 $iconLink = ''
 $velaTag = $shownAssets[$companionNames[2]].tag
 if ($iconTags.ContainsKey($velaTag)) {
@@ -204,6 +226,8 @@ $indexHtml = @"
     a:hover { text-decoration: underline; }
     .card { background: #181d24; border: 1px solid #27303c; border-radius: 14px; padding: 16px 18px; margin-top: 14px; }
     .card-featured { border-color: rgba(117, 220, 194, 0.45); }
+    .card-beta { border-color: rgba(245, 185, 81, 0.4); }
+    .badge-beta { background: #f5b951; color: #101318; }
     .section-title { font-size: 12px; font-weight: 600; color: #9aa7b5; letter-spacing: 0.04em; margin: 0 0 10px; }
     .group-title { font-size: 12px; font-weight: 600; color: #9aa7b5; margin: 14px 0 8px; }
     ul { list-style: none; padding: 0; margin: 0; }
@@ -245,6 +269,7 @@ $indexHtml = @"
     </ul>
   </div>
 
+  $vivoCard
   <div class="card">
     <p class="section-title">校验与更新清单</p>
     <ul>

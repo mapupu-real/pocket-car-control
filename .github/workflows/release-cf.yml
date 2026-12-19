@@ -67,7 +67,35 @@ jobs:
               Set-Content -LiteralPath (Join-Path $dir 'RELEASE-NOTES.md') -Value $notes -Encoding utf8
             }
           }
-          ./scripts/publish-cf-pages.ps1 -CompanionTag $companionTag -InstallerTag $installerTag -ArchiveTags $archiveTags
+          $vivoTag = $null
+          $vivoReleases = gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name'
+          if ($LASTEXITCODE -eq 0) {
+            $vivoCandidates = @($vivoReleases | Where-Object { $_ -match '^vivo-v\d{1,6}\.\d{1,6}\.\d{1,6}$' } |
+              Sort-Object { [version]$_.Substring('vivo-v'.Length) } -Descending)
+            foreach ($candidate in $vivoCandidates) {
+              $vVer = $candidate.Substring('vivo-v'.Length)
+              $vAsset = "wrist-car-control-vivo-$vVer.rpk"
+              $vData = gh release view $candidate --repo $repo --json isDraft,assets 2>$null
+              if ($LASTEXITCODE -ne 0) { continue }
+              $vRel = $vData | ConvertFrom-Json
+              if (!$vRel.isDraft -and $vAsset -in $vRel.assets.name -and 'SHA256SUMS.txt' -in $vRel.assets.name) {
+                $vDir = "artifacts/$candidate"
+                New-Item -ItemType Directory -Force -Path $vDir | Out-Null
+                gh release download $candidate --repo $repo --dir $vDir --pattern $vAsset --pattern SHA256SUMS.txt
+                if ($LASTEXITCODE -eq 0) {
+                  $vivoTag = $candidate
+                  break
+                }
+              }
+            }
+          }
+          $publishParams = @{
+            CompanionTag = $companionTag
+            InstallerTag = $installerTag
+            ArchiveTags = $archiveTags
+          }
+          if ($vivoTag) { $publishParams.VivoTag = $vivoTag }
+          ./scripts/publish-cf-pages.ps1 @publishParams
       - name: Upload verified mirror manifests
         uses: actions/upload-artifact@v4
         with:
