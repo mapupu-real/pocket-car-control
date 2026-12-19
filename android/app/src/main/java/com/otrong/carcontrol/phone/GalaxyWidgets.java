@@ -699,11 +699,19 @@ class GalaxyWidgets implements BrandAdapter {
                 card.validReading = false;
                 return null;
             }
+            if (shouldPreserveExternalReading(config.external(), true, true,
+                    card.validReading && card.latest.updatedAt() > 0L, refresh != null && refresh.card == card)) {
+                return null;
+            }
         }
         long readingAt = receivedAt > 0L ? receivedAt : System.currentTimeMillis();
         VehicleStatus update = normal ? tree.read(card.view, readingAt, ZoneId.systemDefault())
                 : VehicleStatus.EMPTY;
         if (config.external() && update.updatedAt() == 0) {
+            if (shouldPreserveExternalReading(true, normal, false,
+                    card.validReading && card.latest.updatedAt() > 0L, refresh != null && refresh.card == card)) {
+                return null;
+            }
             card.latest = VehicleStatus.EMPTY;
             card.lastMapped = Map.of();
             card.validReading = false;
@@ -1184,6 +1192,12 @@ class GalaxyWidgets implements BrandAdapter {
         }
         return externalControlReadingAgeMs(card.latest.updatedAt(), card.confirmedReadingElapsed,
                 nowWallMs, SystemClock.elapsedRealtime());
+    }
+
+    static boolean shouldPreserveExternalReading(boolean external, boolean normalLayout,
+                                                 boolean loading, boolean hasPreviousReading,
+                                                 boolean refreshing) {
+        return external && normalLayout && hasPreviousReading && (loading || refreshing);
     }
 
     static long externalControlReadingAgeMs(long reportedWallMs, long confirmedElapsedMs,

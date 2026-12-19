@@ -60,4 +60,13 @@ public final class GalaxyWidgetRefreshTest {
         assertEquals(130_000L, GalaxyWidgets.externalControlReadingAgeMs(tboxAt, 50_000L, nineMinutesLater, 180_000L));
         assertEquals(Long.MAX_VALUE, GalaxyWidgets.externalControlReadingAgeMs(0L, 50_000L, nineMinutesLater, 54_000L));
     }
+
+    @Test public void externalBrandsPreserveLastValidReadingDuringLoadingOrRefreshFrames() {
+        assertTrue(GalaxyWidgets.shouldPreserveExternalReading(true, true, true, true, false));
+        assertTrue(GalaxyWidgets.shouldPreserveExternalReading(true, true, false, true, true));
+        assertFalse(GalaxyWidgets.shouldPreserveExternalReading(true, true, false, true, false));
+        assertFalse(GalaxyWidgets.shouldPreserveExternalReading(true, false, true, true, true));
+        assertFalse(GalaxyWidgets.shouldPreserveExternalReading(true, true, true, false, true));
+        assertFalse(GalaxyWidgets.shouldPreserveExternalReading(false, true, true, true, true));
+    }
 }
