@@ -297,7 +297,7 @@ final class ActionRouter {
         if (blocked.isEmpty()) {
             if (toggle != null && !app.widgets.hasValidReading(control.target().cardId())) {
                 blocked = "当前卡片状态不可读，请先刷新领克车况";
-            } else if (toggle == null) {
+            } else if (toggle == null && confirmations.voiceDirectionCheckEnabled()) {
                 blocked = proposal.directionBlock(control.wearDirection());
             }
         }

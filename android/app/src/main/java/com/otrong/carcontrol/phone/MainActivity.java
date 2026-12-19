@@ -1972,6 +1972,16 @@ public final class MainActivity extends Activity {
             drafts.add(new ConfirmationDraft(action, target, initial, wearable, voice));
             add(fields, line, 0);
         }
+        Switch voiceDirectionCheck = null;
+        if (hasVoice) {
+            LinearLayout directionRow = row();
+            directionRow.addView(text("米家语音方向校验", 15, INK, false), new LinearLayout.LayoutParams(0, -2, 1));
+            voiceDirectionCheck = addConfirmationSwitch(directionRow, "米家语音方向校验",
+                    app.actions.confirmations.voiceDirectionCheckEnabled(), switchWidth);
+            add(fields, directionRow, 8);
+            add(fields, text("关闭后不校对卡片当前图标方向，直接点按对应按钮（适用于状态未及时刷新或习惯自行判断车况）。",
+                    13, MUTED, false), 2);
+        }
         if (app.brand.ownerButtons != null) {
             add(fields, text("外置品牌默认开启穿戴和米家二次确认；关闭对应开关后可直接执行。请核对官方小组件当前绑定车辆和按钮动作（车窗按钮执行切换）。",
                     13, MUTED, false), 4);
@@ -1979,13 +1989,14 @@ public final class MainActivity extends Activity {
             boolean iconButtons = app.brand.controls.isIconButtons();
             add(fields, text("外置品牌默认开启穿戴和米家二次确认；关闭对应开关后可直接执行。控制仍会刷新车况并转交"
                     + app.brand.appName + "小组件执行。"
-                    + (iconButtons ? "" : "车锁、车窗、尾门和授权驾驶还需官方卡片显示“再次点击”。"),
+                    + (iconButtons ? "" : "理想车锁、车窗、尾门和授权驾驶会在 3 秒内自动完成官方卡片第二次点击校验。"),
                     13, MUTED, false), 4);
         }
         if (hasVoice) add(fields, text("关闭对应动作的米家确认，即可设为语音直控。开启后可在手机通知或车控授权中确认，30 秒内有效。",
                 13, MUTED, false), 4);
+        Switch finalVoiceDirectionCheck = voiceDirectionCheck;
         dialogs.builder().setTitle("二次确认").setView(scroll).setNegativeButton("取消", null)
-                .setPositiveButton("保存", (dialog, which) -> saveConfirmationSettings(drafts)).show();
+                .setPositiveButton("保存", (dialog, which) -> saveConfirmationSettings(drafts, finalVoiceDirectionCheck)).show();
     }
 
     private String confirmationLabel(CarAction action, BrandAdapter.Target target) {
@@ -2016,7 +2027,7 @@ public final class MainActivity extends Activity {
     private record ConfirmationDraft(CarAction action, BrandAdapter.Target target,
                                      ConfirmationCoordinator.Settings initial, Switch wearable, Switch voice) {}
 
-    private void saveConfirmationSettings(List<ConfirmationDraft> drafts) {
+    private void saveConfirmationSettings(List<ConfirmationDraft> drafts, Switch voiceDirectionCheck) {
         List<ConfirmationCoordinator.Change> changes = new ArrayList<>();
         boolean enabledVoice = false;
         for (ConfirmationDraft draft : drafts) {
@@ -2026,7 +2037,13 @@ public final class MainActivity extends Activity {
             changes.add(new ConfirmationCoordinator.Change(draft.action(), draft.target(), settings));
             enabledVoice |= voice && !draft.initial().voice();
         }
-        if (app.actions.confirmations.saveConfirmationSettings(changes) && enabledVoice && Build.VERSION.SDK_INT >= 33
+        boolean directionChanged = voiceDirectionCheck != null
+                && app.actions.confirmations.setVoiceDirectionCheckEnabled(voiceDirectionCheck.isChecked());
+        boolean saved = app.actions.confirmations.saveConfirmationSettings(changes);
+        if (directionChanged && changes.isEmpty() && saved) {
+            app.note("车控确认设置已保存", "米家语音方向校验已" + (voiceDirectionCheck.isChecked() ? "开启" : "关闭"), false);
+        }
+        if (saved && enabledVoice && Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, VOICE_NOTIFICATIONS_REQUEST);
         }
