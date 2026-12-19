@@ -12,7 +12,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$brands = @('lixiang', 'deepal', 'changan', 'gwm', 'nio', 'onvo', 'voyah', 'byd', 'chery', 'avatr', 'xpeng', 'mg', 'xiaomi', 'qiyuan', 'volvo', 'roewe')
+$brands = @('lixiang', 'deepal', 'changan', 'gwm', 'nio', 'onvo', 'voyah', 'byd', 'chery', 'avatr', 'xpeng', 'mg', 'xiaomi', 'qiyuan', 'volvo', 'roewe', 'firefly', 'zhiji')
 # The Jiyue rules can ship before the maintainer signs the first pack.
 if (($Key -and !$SkipSign) -or (Test-Path -LiteralPath (Join-Path $root 'brand-packs/jiyue-v2.brandpack') -PathType Leaf)) {
     $brands += 'jiyue'
