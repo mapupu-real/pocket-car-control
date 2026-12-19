@@ -154,5 +154,10 @@ public final class ConfirmationTest {
         assertTrue(lixiang.externalControl());
         assertTrue(ConfirmationCoordinator.defaultWearable(lixiang, CarAction.FIND, null));
         assertTrue(ConfirmationCoordinator.defaultVoice(lixiang));
+
+        assertEquals("confirm." + deepal.id + ".voice_direction_check",
+                ConfirmationCoordinator.voiceDirectionCheckKey(deepal));
+        assertEquals("confirm." + BrandConfig.GALAXY.id + ".voice_direction_check",
+                ConfirmationCoordinator.voiceDirectionCheckKey(BrandConfig.GALAXY));
     }
 }

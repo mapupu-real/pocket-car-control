@@ -102,6 +102,21 @@ final class ConfirmationCoordinator {
         return brand != null && brand.externalControl();
     }
 
+    static String voiceDirectionCheckKey(BrandConfig brand) {
+        return "confirm." + brand.id + ".voice_direction_check";
+    }
+
+    boolean voiceDirectionCheckEnabled() {
+        return prefs.getBoolean(voiceDirectionCheckKey(app.brand), true);
+    }
+
+    boolean setVoiceDirectionCheckEnabled(boolean enabled) {
+        if (voiceDirectionCheckEnabled() == enabled) return false;
+        prefs.edit().putBoolean(voiceDirectionCheckKey(app.brand), enabled).apply();
+        clearMiHome();
+        return true;
+    }
+
     Settings confirmationSettings(CarAction action, BrandAdapter.Target target) {
         String key = confirmationKey(action, target);
         return new Settings(
