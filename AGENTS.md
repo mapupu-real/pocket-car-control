@@ -39,3 +39,16 @@
 - 交付时写清端、版本、包类型和验证设备。模拟器覆盖安装、设备安装回执、手机与穿戴通信、官方组件回读和实车动作各有独立证据。只有模拟器或日志时，把真机待确认的现象写具体。
 - 车控方向和确认逻辑用测试卡片或模拟消息覆盖，特别检查取消、超时、重复请求和方向不明确的情况。实际车辆结果以车主在安全环境下的观察为准。参见[参与开发](CONTRIBUTING.md)和[兼容性说明](docs/compatibility.md)。
 - 日志与截图先移除 VIN、车牌、位置、设备地址和密钥。签名材料、本地诊断原件、厂商 SDK 及安装包按仓库规则保存在源码之外。参见[安全说明](SECURITY.md)和[第三方说明](THIRD_PARTY_NOTICES.md)。
+
+## 并行开发与统一发布规范
+
+1. **开发 PR 与发版彻底解耦**：功能、修复与品牌适配 PR 不改版本号（`build.gradle` / `manifest.json` / `lite-version.json` / `package.json`）、不改 `CHANGELOG.md`、不打 tag、不触发发版。
+2. **单一发版负责人 / 唯一发车口**：同一时间仅允许一个发版会话执行升号、打标及触发 `publish-release.yml` / `release-cf.yml`；其余并行会话只提 PR 合入 `main`。
+3. **通道标签严格隔离**：`phone-v*`、`wear-v*`、`installer-v*` 与内测 `vivo-v*` 严格分开，严禁把不同版本号的手机与穿戴包混在同一个 `v*` 标签下；实验包仅发布为 `prerelease` 且绝不设为 `Latest` 或写入 `latest.json` / `updates/latest.json` / `installer/latest.json`。
+4. **热点文件解耦**：避免多个 PR 并发修改 `publish-release.yml`、`publish-cf-pages.ps1` 与 `build-brand-center.ps1`；品牌包攒批（如 2–3 个或随版本列车）统一发车，避免每加一个品牌就触发全量构建与双站同步。
+
+### 多会话读写边界
+
+- **开发会话**：仅在独立分支改源码与单测，禁止改版本号、`CHANGELOG.md` 与发版工作流；CI 绿灯后提 PR 合入 `main`。
+- **品牌适配会话**：仅维护 `brand-packs/` 下目标品牌配置、资产、测试与解析缓存，不改其他品牌文件、版本号或 `publish-cf-pages.ps1`。
+- **官网 / 发版会话（唯一发车口）**：按「冻结窗口检查 `main`（含 `build-lite.cjs` 拷入 `quickapp.config.js`、EC P-256 公钥核对、官网 `sync-releases.mjs` 兼容）→ 单次升号与 `CHANGELOG.md` → 按通道触发 `publish-release.yml` → 线上抽查 `/updates/latest.json`、`SHA256SUMS.txt`、`otrong.com/api/releases` 与实验包零泄漏」一次收口。
