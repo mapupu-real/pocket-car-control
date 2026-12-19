@@ -1,6 +1,6 @@
 <template>
   <stack class="page">
-    <scroll class="{{ ui.scrollPage }}" scroll-y="true" show="{{ !useTwoPageShell }}">
+    <scroll class="{{ ui.scrollPage }}" scroll-y="true" if="{{ !useTwoPageShell }}">
       <div class="{{ ui.homeScreen }}">
         <div class="{{ ui.range }}" @click="toggleRange">
           <div class="{{ ui.rangeHeader }}">
@@ -72,7 +72,7 @@
         </div>
       </div>
     </scroll>
-    <stack class="watch-shell watch-shell-classic" show="{{ useTwoPageShell }}">
+    <stack class="watch-shell watch-shell-classic" if="{{ useTwoPageShell }}">
       <swiper id="watchSwiper" class="watch-swiper" vertical="true" indicator="false" loop="false" index="{{ watchPage }}" @change="onWatchPageChange">
         <div class="{{ watchHomeUi.mileagePage + ' watch-mileage-page-classic' }}">
           <div class="watch-home-top">
@@ -1320,14 +1320,49 @@ export default createGaragePage({ lite: true })
   font-size: 22px;
 }
 .home-screen-circle {
-  padding: 82px 18px 90px;
+  padding: 64px 28px 72px;
+  align-items: center;
+}
+.range-circle {
+  width: 268px;
+}
+.range-header-circle {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
 }
 .model-circle {
-  max-width: 162px;
+  max-width: 196px;
   font-size: 22px;
+  text-align: center;
 }
 .motion-circle {
-  max-width: 104px;
+  max-width: 120px;
+  margin-top: 2px;
+}
+.vehicle-image-circle {
+  width: 244px;
+  height: 102px;
+  object-fit: contain;
+}
+.split-circle {
+  width: 252px;
+}
+.vehicle-meta-circle {
+  width: 268px;
+}
+.grid-circle {
+  width: 268px;
+}
+.control-row-circle {
+  width: 268px;
+}
+.tile-circle {
+  width: 268px;
+  border-radius: 22px;
+}
+.empty-circle {
+  width: 256px;
 }
 .confirmation-circle {
   width: 232px;
