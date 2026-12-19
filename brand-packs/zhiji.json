@@ -3,7 +3,7 @@
   "id": "ZHIJI",
   "name": "智己汽车",
   "version": 1,
-  "minPhoneVersionCode": 186,
+  "minPhoneVersionCode": 190,
   "officialVersionName": "3.3.0",
   "packageName": "com.immotors.lapp",
   "provider": "com.immotors.vehicle.widget.AppWidgetNormal",
