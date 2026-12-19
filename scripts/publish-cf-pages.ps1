@@ -67,7 +67,7 @@ function Copy-VerifiedRelease([string]$ReleaseTag, [string[]]$Required) {
 }
 
 $companionNames = @('pocket-car-control.apk','wrist-car-control-watch.apk','wrist-car-control.rpk','wrist-car-control-lite.rpk')
-$assets = @(Copy-VerifiedRelease $tag $companionNames)
+$assets = @(Copy-VerifiedRelease $tag @($companionNames[0]))
 $iconAsset = 'vela-icon-variants.zip'
 $iconTags = @{}
 if ($iconAsset -in $assets.name) {
@@ -155,6 +155,9 @@ foreach ($entry in $byVersion) {
             }
         }
     }
+}
+foreach ($name in $companionNames) {
+    if (!$shownAssets.ContainsKey($name)) { throw "Missing latest release asset: $name" }
 }
 $vivoCard = ''
 if ($VivoTag) {
