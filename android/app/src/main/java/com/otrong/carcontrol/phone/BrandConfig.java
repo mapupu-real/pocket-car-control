@@ -227,6 +227,7 @@ final class BrandConfig {
     static final String XIAOMI_NAMESPACE = "XIAOMI_EXTERNAL";
     static final String QIYUAN_NAMESPACE = "QIYUAN_EXTERNAL";
     static final String VOLVO_NAMESPACE = "VOLVO_EXTERNAL";
+    static final String ROEWE_NAMESPACE = "ROEWE_EXTERNAL";
 
     static boolean knownVoiceNamespace(String namespace) {
         return namespace != null
