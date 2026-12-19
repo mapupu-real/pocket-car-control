@@ -1,0 +1,125 @@
+{
+  "schema": 2,
+  "id": "ROEWE",
+  "name": "荣威",
+  "version": 1,
+  "minPhoneVersionCode": 186,
+  "officialVersionName": "3.4.1",
+  "packageName": "com.saicmotor.tocapp",
+  "provider": "com.rm.module.widget.rw.MiddleAppWidget",
+  "officialVersion": 202601210,
+  "certificate": "b9b77c274332f1b0ce15fdfbaa4d1c36ee773ed94458ec013d06b6ee94aae99c",
+  "layout": "middle_app_widget",
+  "icon": {
+    "path": "roewe/v1/icon.webp",
+    "sha256": "d5ccf9257928c8dee118b77401667d0d1d7b812b83adb5e1a4a144e8838948b9"
+  },
+  "changeNotes": "新增上汽荣威 4x2 中号车控小组件（MiddleAppWidget）试装适配：支持综合续航、油电双百分比及车锁、空调、后备箱、车窗、方向盘加热、寻车六项车控（自动隔离灰态图标），接入米家语音与快捷磁贴。",
+  "fields": {
+    "vehicleName": "tv_middle_widget_title",
+    "login": "middle_widget_nologin_layout",
+    "noCar": "ll_middle_widget_vehicle_g25",
+    "total": "tv_middle_widget_mileage",
+    "battery": "tv_middle_widget_battery_level",
+    "fuelPercent": "tv_middle_widget_fuel_level",
+    "motion": "tv_middle_widget_adapting_vehicle_model",
+    "time": "tv_middle_widget_update_str"
+  },
+  "controls": {
+    "profile": "icon_buttons",
+    "vehicleContainer": "middle_widget_normal_layout",
+    "refresh": [
+      "middle_widget_refresh_data",
+      "middle_widget_update_ic",
+      "tv_middle_widget_update_str"
+    ],
+    "iconPrefix": "middlewidget_",
+    "timePrecision": "minute",
+    "slots": [
+      {
+        "container": "rl_middle_widget_control1",
+        "icon": "iv_middle_widget_control1"
+      },
+      {
+        "container": "rl_middle_widget_control2",
+        "icon": "iv_middle_widget_control2"
+      },
+      {
+        "container": "rl_middle_widget_control3",
+        "icon": "iv_middle_widget_control3"
+      },
+      {
+        "container": "rl_middle_widget_control4",
+        "icon": "iv_middle_widget_control4"
+      }
+    ],
+    "actions": [
+      {
+        "id": "lock",
+        "label": "车锁",
+        "unlock": [
+          "middlewidget_ic_lock",
+          "appwidget_icon_lock_off"
+        ],
+        "lock": [
+          "middlewidget_ic_unlock",
+          "appwidget_icon_lock_on"
+        ]
+      },
+      {
+        "id": "climate",
+        "label": "空调",
+        "open": [
+          "appwidget_icon_ac_off",
+          "middlewidget_ic_wind"
+        ],
+        "close": [
+          "appwidget_icon_ac_on"
+        ]
+      },
+      {
+        "id": "trunk",
+        "label": "后备箱",
+        "open": [
+          "appwidget_icon_trunk_off"
+        ],
+        "close": [
+          "appwidget_icon_trunk_on"
+        ]
+      },
+      {
+        "id": "window_open",
+        "label": "车窗",
+        "open": [
+          "middlewidget_ic_window",
+          "appwidget_icon_window_off"
+        ],
+        "close": [
+          "appwidget_icon_window_on",
+          "appwidget_icon_window_ventilation_on"
+        ]
+      },
+      {
+        "id": "li_wheel",
+        "label": "方向盘加热",
+        "open": [
+          "appwidget_icon_steering_wheel_heating_off"
+        ],
+        "close": [
+          "appwidget_icon_steering_wheel_heating_on"
+        ]
+      },
+      {
+        "id": "find",
+        "label": "寻车",
+        "tap": [
+          "middlewidget_icon_findcar_normal",
+          "middlewidget_icon_findcar_selected",
+          "middlewidget_ic_findcar",
+          "appwidget_icon_findcar_off",
+          "appwidget_icon_findcar_on"
+        ]
+      }
+    ]
+  }
+}
