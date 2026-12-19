@@ -307,10 +307,20 @@ final class ActionRouter {
             result = new DispatchResult("blocked", blocked);
         } else if (confirmations.pendingMiHome() != null) {
             result = new DispatchResult("blocked", "已有语音指令等待手机确认");
-        } else if (app.brand.externalControl() || confirmations.confirmationSettings(action, control.target()).voice()) {
+        } else if (confirmations.confirmationSettings(action, control.target()).voice()) {
             String title = app.brand.controls == null ? proposal.label() : control.target().title();
             confirmations.requestMiHome(id, action, control.target(), title, toggle);
             result = new DispatchResult("confirm", "请在手机确认米家语音操作");
+        } else if (app.brand.controls != null) {
+            String title = control.target().title();
+            Log.i(TAG, "event=dispatch_result id=" + id + " type=voice action=" + action.id
+                    + " result=direct_refresh");
+            confirmLi(app.brand, action, control, LegacyEntry.MI_HOME, app::miHomeReady,
+                    (state, note) -> reportMiHomeResult(title, new DispatchResult(state, note)));
+            return;
+        } else if (app.brand.ownerButtons != null) {
+            result = dispatchOwnerControl(new AuthorizedTarget(LegacyEntry.MI_HOME, null, action,
+                    control.target(), null, control.target().title()));
         } else {
             result = dispatchControl(new AuthorizedTarget(LegacyEntry.MI_HOME, null, action, control.target(),
                     lynkConfirmation(control.target()), proposal.label()));
@@ -584,7 +594,7 @@ final class ActionRouter {
         String token = confirmations.prepare(session, request.action(), target);
         LynkConfirmation known = lynkConfirmation(target);
         String title = known == null ? target.title() : "领克 · " + known.label;
-        boolean confirmationRequired = app.brand.externalControl() || confirmations.confirmationSettings(request.action(), target).wearable();
+        boolean confirmationRequired = confirmations.confirmationSettings(request.action(), target).wearable();
         app.send(session, request.id(), () -> BandMessage.reply(request.id(), "confirm", title)
                 .put("token", token).put("action", request.action().id)
                 .put("confirmationRequired", confirmationRequired));

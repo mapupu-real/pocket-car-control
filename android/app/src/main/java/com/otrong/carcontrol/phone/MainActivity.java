@@ -1850,7 +1850,7 @@ public final class MainActivity extends Activity {
         boolean needsConfig = card != null && app.widgets.needsConfiguration(card);
         String setupHint = WidgetConfigurationPolicy.setupHint(needsConfig, app.brand.appName);
         String armedHint = !app.brand.externalControl() ? "车控已授权 · 可用米家语音或穿戴端控车"
-                : "车控已授权 · 每次操作需在手机或穿戴端确认";
+                : "车控已授权 · 按二次确认设置执行（默认均需确认）";
         boolean compactControl = armed
                 && app.actions.confirmations.pendingMiHome() == null
                 && app.actions.phoneConfirmationCard() == null;
@@ -1936,21 +1936,6 @@ public final class MainActivity extends Activity {
     }
 
     private void showControlConfirmationSettings() {
-        if (app.brand.ownerButtons != null) {
-            dialogs.builder().setTitle(app.brand.name + "车控确认")
-                    .setMessage("每次操作都需确认。请核对官方小组件当前绑定车辆和按钮动作，车窗按钮执行切换。")
-                    .setPositiveButton("知道了", null).show();
-            return;
-        }
-        if (app.brand.controls != null) {
-            boolean iconButtons = app.brand.controls.isIconButtons();
-            dialogs.builder().setTitle(app.brand.name + "二次确认")
-                    .setMessage(iconButtons
-                            ? "每次操作都需确认，并刷新车况核对按钮。控制会转交" + app.brand.appName + "小组件执行，请以手机确认弹窗为准。"
-                            : "每次操作都需确认，并刷新车况核对按钮和方向。车锁、车窗、尾门和授权驾驶还需官方卡片显示“再次点击”。")
-                    .setPositiveButton("知道了", null).show();
-            return;
-        }
         List<Map.Entry<CarAction, BrandAdapter.Control>> controls = new ArrayList<>(app.widgets.resolve().entrySet());
         controls.removeIf(entry -> entry.getValue().target() == null);
         if (controls.isEmpty()) return;
@@ -1986,6 +1971,16 @@ public final class MainActivity extends Activity {
             }
             drafts.add(new ConfirmationDraft(action, target, initial, wearable, voice));
             add(fields, line, 0);
+        }
+        if (app.brand.ownerButtons != null) {
+            add(fields, text("外置品牌默认开启穿戴和米家二次确认；关闭对应开关后可直接执行。请核对官方小组件当前绑定车辆和按钮动作（车窗按钮执行切换）。",
+                    13, MUTED, false), 4);
+        } else if (app.brand.controls != null) {
+            boolean iconButtons = app.brand.controls.isIconButtons();
+            add(fields, text("外置品牌默认开启穿戴和米家二次确认；关闭对应开关后可直接执行。控制仍会刷新车况并转交"
+                    + app.brand.appName + "小组件执行。"
+                    + (iconButtons ? "" : "车锁、车窗、尾门和授权驾驶还需官方卡片显示“再次点击”。"),
+                    13, MUTED, false), 4);
         }
         if (hasVoice) add(fields, text("关闭对应动作的米家确认，即可设为语音直控。开启后可在手机通知或车控授权中确认，30 秒内有效。",
                 13, MUTED, false), 4);
@@ -2960,8 +2955,8 @@ public final class MainActivity extends Activity {
         }
         dialogs.builder()
                 .setTitle("允许车控")
-                .setMessage(app.brand.ownerButtons != null ? "请确认官方小组件当前绑定车辆。手机和穿戴端每次操作都需要确认。"
-                        : app.brand.controls != null ? "请确认官方小组件选中目标车辆。手机和穿戴端每次操作都需要确认，授权驾驶可能启动车辆。"
+                .setMessage(app.brand.ownerButtons != null ? "请确认官方小组件当前绑定车辆。穿戴和米家语音默认均需二次确认，可在「二次确认」中按动作调整。"
+                        : app.brand.controls != null ? "请确认官方小组件选中目标车辆。穿戴和米家语音默认均需二次确认，可在「二次确认」中按动作调整，授权驾驶可能启动车辆。"
                         : "请确认当前卡片选中目标车辆，且映射按钮与" + app.brand.name + "小组件配置一致。穿戴和米家语音会按各动作的二次确认选项触发对应的官方按钮。"
                         + (app.brand == BrandConfig.LYNKCO ? "领克语音无需穿戴设备。切换车锁、车窗或后备箱会点击对应的官方按钮，由车主判断当前状态。与本次动作匹配的官方弹窗可由伴侣提交。" : "")
                         + "\n\n安全与免责提示：本工具为独立开源项目，与吉利汽车及小米无官方关联。远程控车存在通信与刷新延迟，车辆实际状态以" + app.brand.appName + " App 为准；"
