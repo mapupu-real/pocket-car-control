@@ -140,7 +140,7 @@ jobs:
             }
             'companion' {
               if ($phoneVer.name -ne $velaManifest.versionName) {
-                throw "companion 渠道要求手机端（$($phoneVer.name)）与穿戴端（$($velaManifest.versionName)）版本号一致；不一致会导致安装助手校验报“发布标签与包内版本不一致”。请分别使用 phone 与 wear 渠道独立发布。"
+                throw "companion 渠道要求手机端（$($phoneVer.name)）与穿戴端（$($velaManifest.versionName)）版本号一致；不一致会导致安装助手校验报「发布标签与包内版本不一致」。请分别使用 phone 与 wear 渠道独立发布。"
               }
               $version = $phoneVer.name
               $tag = "v$version"
