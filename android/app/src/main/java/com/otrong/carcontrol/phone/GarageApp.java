@@ -55,6 +55,16 @@ public final class GarageApp extends Application {
     static final int MAX_VEHICLE_NAME_LENGTH = 10;
 
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final java.util.concurrent.ExecutorService ioExecutor =
+            java.util.concurrent.Executors.newFixedThreadPool(2, runnable -> {
+                Thread thread = new Thread(runnable, "garage-io");
+                thread.setDaemon(true);
+                return thread;
+            });
+
+    java.util.concurrent.ExecutorService ioExecutor() {
+        return ioExecutor;
+    }
     private final VoiceIngress voiceIngress = new VoiceIngress();
     private int widgetGeneration;
     BrandConfig brand = BrandConfig.GALAXY;

@@ -14,16 +14,22 @@ import java.io.InterruptedIOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
+import java.security.PublicKey;
 import java.security.Signature;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 
 final class BrandPackStore {
     static final int MAX_BYTES = 16 * 1024;
+    private static final int MAX_ENVELOPE_CACHE = 48;
     // Trial signing keys. Their private halves are kept outside the source tree.
     private static final List<String> PUBLIC_KEYS = List.of(
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAErz+SnU80ZbpiBH/zlQK2QFXhkGtGBeTzH/RTRcBOhgOuSuiYXx8rb1+SaFgOK/0rhyApJP8iAFd4thBND/gDbQ==",
@@ -32,6 +38,46 @@ final class BrandPackStore {
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE7miGKGEKOjjeBQtNamOSiWfqqFZpz6CN+wEf7/y8MdiDYMZmCy1X6fDflz4rfvBtTmHbbvqC/YduZwtjRTY7Qg==",
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE0+AKrZIPr45lY7IoIR/DAhDuH+IZ8tmollRoSZgg/X+8Nih2WilWec6wvtUxaU5pU8WCT08Ou/7XlW/Zre7+Gw=="
     );
+
+    record TrustedKey(String kid, PublicKey publicKey) {}
+
+    private static final List<TrustedKey> TRUSTED_KEYS;
+    private static final Map<String, TrustedKey> KEYS_BY_ID;
+    private static final Map<String, VerifiedPayload> ENVELOPE_CACHE = Collections.synchronizedMap(
+            new LinkedHashMap<>(64, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, VerifiedPayload> eldest) {
+                    return size() > MAX_ENVELOPE_CACHE;
+                }
+            });
+
+    static {
+        try {
+            var factory = KeyFactory.getInstance("EC");
+            var decoder = Base64.getDecoder();
+            var parsed = new ArrayList<TrustedKey>(PUBLIC_KEYS.size());
+            var byId = new LinkedHashMap<String, TrustedKey>(PUBLIC_KEYS.size());
+            for (String encodedKey : PUBLIC_KEYS) {
+                byte[] der = decoder.decode(encodedKey);
+                String kid = keyId(der);
+                PublicKey pub = factory.generatePublic(new X509EncodedKeySpec(der));
+                TrustedKey trusted = new TrustedKey(kid, pub);
+                parsed.add(trusted);
+                byId.put(kid, trusted);
+            }
+            TRUSTED_KEYS = List.copyOf(parsed);
+            KEYS_BY_ID = Collections.unmodifiableMap(byId);
+        } catch (GeneralSecurityException impossible) {
+            throw new ExceptionInInitializerError(impossible);
+        }
+    }
+
+    static String keyId(byte[] spkiDer) {
+        return BrandIcons.sha256(spkiDer).substring(0, 16);
+    }
+
+    static List<String> trustedKeyIds() {
+        return List.copyOf(KEYS_BY_ID.keySet());
+    }
 
     interface StoreIo {
         byte[] read(File file) throws IOException;
@@ -168,34 +214,63 @@ final class BrandPackStore {
     static VerifiedPayload verifyEnvelope(byte[] bytes) throws IOException {
         if (bytes == null || bytes.length == 0) throw new IOException("适配包文件为空");
         if (bytes.length > MAX_BYTES) throw new IOException("适配包超过大小限制");
+        String envelopeDigest = BrandIcons.sha256(bytes);
+        VerifiedPayload cached = ENVELOPE_CACHE.get(envelopeDigest);
+        if (cached != null) {
+            return new VerifiedPayload(cached.payload().clone(), cached.sha256());
+        }
         try {
             var envelope = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+            Iterator<String> fields = envelope.keys();
+            while (fields.hasNext()) {
+                String field = fields.next();
+                if (!"payload".equals(field) && !"signature".equals(field) && !"kid".equals(field)) {
+                    throw new IOException("适配包格式或签名无效");
+                }
+            }
+            if (!(envelope.opt("payload") instanceof String encodedPayload)
+                    || !(envelope.opt("signature") instanceof String encodedSig)) {
+                throw new IOException("适配包格式或签名无效");
+            }
             var decoder = Base64.getDecoder();
-            byte[] payload = decoder.decode(envelope.getString("payload"));
+            byte[] payload = decoder.decode(encodedPayload);
             if (payload.length == 0) throw new IOException("适配包内容为空");
-            byte[] sigBytes = decoder.decode(envelope.getString("signature"));
-            var factory = KeyFactory.getInstance("EC");
-            boolean matched = false;
-            for (String encodedKey : PUBLIC_KEYS) {
-                try {
-                    var key = factory.generatePublic(new X509EncodedKeySpec(decoder.decode(encodedKey)));
-                    var signature = Signature.getInstance("SHA256withECDSA");
-                    signature.initVerify(key);
-                    signature.update(payload);
-                    if (signature.verify(sigBytes)) {
+            byte[] sigBytes = decoder.decode(encodedSig);
+            if (envelope.has("kid")) {
+                Object rawKid = envelope.get("kid");
+                if (!(rawKid instanceof String kid) || !kid.matches("[0-9a-f]{16}")) {
+                    throw new IOException("适配包格式或签名无效");
+                }
+                TrustedKey pinned = KEYS_BY_ID.get(kid);
+                if (pinned == null || !verifySignature(pinned.publicKey(), payload, sigBytes)) {
+                    throw new IOException("适配包签名无效");
+                }
+            } else {
+                boolean matched = false;
+                for (TrustedKey trusted : TRUSTED_KEYS) {
+                    if (verifySignature(trusted.publicKey(), payload, sigBytes)) {
                         matched = true;
                         break;
                     }
-                } catch (GeneralSecurityException ignored) {
-                    // Try the next trusted signing key.
                 }
+                if (!matched) throw new IOException("适配包签名无效");
             }
-            if (!matched) throw new IOException("适配包签名无效");
-            return new VerifiedPayload(payload, BrandIcons.sha256(payload));
-        } catch (JSONException invalid) {
+            String payloadSha256 = BrandIcons.sha256(payload);
+            ENVELOPE_CACHE.put(envelopeDigest, new VerifiedPayload(payload.clone(), payloadSha256));
+            return new VerifiedPayload(payload, payloadSha256);
+        } catch (JSONException | IllegalArgumentException invalid) {
             throw new IOException("适配包格式或签名无效", invalid);
-        } catch (GeneralSecurityException | IllegalArgumentException invalid) {
-            throw new IOException("适配包格式或签名无效", invalid);
+        }
+    }
+
+    private static boolean verifySignature(PublicKey key, byte[] payload, byte[] sigBytes) {
+        try {
+            var signature = Signature.getInstance("SHA256withECDSA");
+            signature.initVerify(key);
+            signature.update(payload);
+            return signature.verify(sigBytes);
+        } catch (GeneralSecurityException invalid) {
+            return false;
         }
     }
 
