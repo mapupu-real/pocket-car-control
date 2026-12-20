@@ -157,6 +157,27 @@ final class ConfirmationCoordinator {
         return setSwitchStateCheckEnabled(enabled);
     }
 
+    static String foregroundLaunchKey(BrandConfig brand) {
+        return "confirm." + brand.id + ".foreground_launch";
+    }
+
+    static boolean readForegroundLaunch(SharedPreferences prefs, BrandConfig brand) {
+        return prefs.getBoolean(foregroundLaunchKey(brand), ForegroundLaunchPolicy.defaultEnabled());
+    }
+
+    boolean foregroundLaunchEnabled() {
+        return readForegroundLaunch(prefs, app.brand);
+    }
+
+    boolean setForegroundLaunchEnabled(boolean enabled) {
+        String key = foregroundLaunchKey(app.brand);
+        if (foregroundLaunchEnabled() == enabled && prefs.contains(key)) return false;
+        prefs.edit().putBoolean(key, enabled).apply();
+        wearable.clear();
+        clearMiHome();
+        return true;
+    }
+
     Settings confirmationSettings(CarAction action, BrandAdapter.Target target) {
         String key = confirmationKey(action, target);
         return new Settings(
