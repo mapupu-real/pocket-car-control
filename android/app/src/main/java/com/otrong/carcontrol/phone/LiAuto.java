@@ -5,9 +5,11 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 final class LiAuto {
     private LiAuto() {}
@@ -17,13 +19,17 @@ final class LiAuto {
                    String prompt, List<BrandConfig.Slot> slots, Map<String, String> slotLabels,
                    Map<String, CarAction> labels, Map<String, WidgetIcons.Match> icons,
                    Map<CarAction, String> actionLabels, List<String> loading, boolean minutePrecision,
-                   boolean foregroundLaunch) {
+                   boolean foregroundLaunch, Set<CarAction> statelessTapActions) {
         boolean isLiAuto() {
             return "li_auto".equals(profile);
         }
 
         boolean isIconButtons() {
             return "icon_buttons".equals(profile);
+        }
+
+        boolean isStatelessTap(CarAction action) {
+            return action != null && statelessTapActions != null && statelessTapActions.contains(action);
         }
 
         static Profile parse(JSONObject value, int version) throws JSONException {
@@ -78,7 +84,7 @@ final class LiAuto {
                     List.copyOf(slots), Collections.unmodifiableMap(new LinkedHashMap<>(slotLabels)),
                     Collections.unmodifiableMap(new LinkedHashMap<>(labels)),
                     Collections.unmodifiableMap(new LinkedHashMap<>(icons)),
-                    Map.of(), List.of(), false, false);
+                    Map.of(), List.of(), false, false, Set.of());
         }
 
         private static Profile parseIconButtons(JSONObject value) throws JSONException {
@@ -100,6 +106,7 @@ final class LiAuto {
             }
             var actionLabels = new LinkedHashMap<CarAction, String>();
             var icons = new LinkedHashMap<String, WidgetIcons.Match>();
+            var statelessTapActions = EnumSet.noneOf(CarAction.class);
             var actions = value.getJSONArray("actions");
             if (actions.length() < 1 || actions.length() > 12) throw new JSONException("车控动作数量无效");
             for (int i = 0; i < actions.length(); i++) {
@@ -147,6 +154,7 @@ final class LiAuto {
                     throw new JSONException("车控动作不支持该方向");
                 }
                 addIcons(icons, entry, "tap", new WidgetIcons.Match(action, "", direction));
+                if (direction == null) statelessTapActions.add(action);
             }
             if (icons.isEmpty()) throw new JSONException("缺少车控图标");
             String timePrecision = value.optString("timePrecision", "second");
@@ -169,7 +177,7 @@ final class LiAuto {
                     Collections.unmodifiableMap(new LinkedHashMap<>(icons)),
                     Collections.unmodifiableMap(new LinkedHashMap<>(actionLabels)),
                     value.has("loading") ? resources(value, "loading") : List.of(), "minute".equals(timePrecision),
-                    foregroundLaunch);
+                    foregroundLaunch, Collections.unmodifiableSet(statelessTapActions));
         }
 
         private static boolean supportsOpenClose(CarAction action) {

@@ -6,8 +6,10 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -319,7 +321,24 @@ final class WatchProtocol {
         return "window_vent".equals(action) || "window_open".equals(action);
     }
 
+    static Set<String> readTapActions(JSONArray ids) {
+        return new LinkedHashSet<>(knownActions(ids));
+    }
+
+    static boolean isBrandActionSupported(String brand, boolean brandControls, String action) {
+        if (action == null || !ACTION_LABELS.containsKey(action)) return false;
+        if (action.startsWith("li_")) {
+            return brandControls && !List.of("GALAXY", "LYNKCO", "GEELY", "ZEEKR").contains(brand);
+        }
+        return "LYNKCO".equals(brand) == action.startsWith("lynk_");
+    }
+
     static boolean needsDirection(String action, boolean hasDirectionMap) {
+        return needsDirection(action, hasDirectionMap, Set.of());
+    }
+
+    static boolean needsDirection(String action, boolean hasDirectionMap, Set<String> tapActions) {
+        if (tapActions != null && tapActions.contains(action)) return false;
         if ("lock".equals(action)) return hasDirectionMap;
         return isWindow(action) || SWITCH_LABELS.containsKey(action);
     }

@@ -113,9 +113,14 @@ interface BrandAdapter {
     }
 
     record Control(Target target, String blockedReason, String slotState, String slotLabel,
-                   ControlDirection displayDirection) {
+                   ControlDirection displayDirection, boolean statelessTap) {
+        Control(Target target, String blockedReason, String slotState, String slotLabel,
+                ControlDirection displayDirection) {
+            this(target, blockedReason, slotState, slotLabel, displayDirection, false);
+        }
+
         Control(Target target, String blockedReason, String slotState, String slotLabel) {
-            this(target, blockedReason, slotState, slotLabel, target == null ? null : target.direction());
+            this(target, blockedReason, slotState, slotLabel, target == null ? null : target.direction(), false);
         }
 
         ControlDirection wearDirection() {

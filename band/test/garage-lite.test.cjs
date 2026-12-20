@@ -758,3 +758,24 @@ test('Lite syncs long_press trigger mode, charges for 700ms to auto-execute with
   })
   assert.equal(link.page.confirmTitle, '开启空调')
 })
+
+test('Lite exposes stateless tapActions and li_wheel on external brandpacks with switchStateCheck enabled', () => {
+  const link = startLite()
+  link.hello({ brand: 'HAJIRUI', brandName: '哈基瑞（奇瑞）' })
+  link.reply({
+    brand: 'HAJIRUI',
+    brandName: '哈基瑞（奇瑞）',
+    brandControls: true,
+    refreshBeforePrepare: false,
+    mapped: ['lock', 'unlock', 'defrost', 'li_wheel'],
+    available: ['lock', 'unlock', 'defrost', 'li_wheel'],
+    tapActions: ['defrost', 'li_wheel'],
+    controlDirections: { lock: 'lock' },
+    vehicle: { totalKm: 417, electricPercent: 85, motion: '已锁车 · 车窗已关', updatedAt: 1762164000000 }
+  })
+  assert.deepEqual(Array.from(link.page.mapped), ['lock', 'unlock', 'defrost', 'li_wheel'])
+  assert.deepEqual(Array.from(link.page.available), ['lock', 'unlock', 'defrost', 'li_wheel'])
+  link.page.select('defrost')
+  assert.equal(link.sent.at(-1).data.type, 'prepare')
+  assert.equal(link.sent.at(-1).data.action, 'defrost')
+})

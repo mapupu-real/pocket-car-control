@@ -190,7 +190,7 @@ public final class NioBrandPackTest {
                 names -> firstBar(bars, names), now, ZONE, true));
     }
 
-    @Test public void alphaSilhouetteMatchingHandlesNightTintActiveFanDisambiguationAndRejectsUnknownShapes() {
+    @Test public void alphaSilhouetteMatchingHandlesNightTintActiveFanDisambiguationAndRejectsUnknownShapes() throws Exception {
         var lockClosed = new WidgetIcons.Match(CarAction.LOCK, WidgetTree.LOCKED, ControlDirection.UNLOCK);
         var lockOpen = new WidgetIcons.Match(CarAction.LOCK, WidgetTree.UNLOCKED, ControlDirection.LOCK);
         var climateOff = new WidgetIcons.Match(CarAction.CLIMATE, "", ControlDirection.OPEN);
@@ -223,6 +223,57 @@ public final class NioBrandPackTest {
         int[] solid = new int[48 * 48];
         java.util.Arrays.fill(solid, 0xffffffff);
         assertNull(WidgetIcons.alphaMatchForPixels(solid, catalog, false));
+
+        // Thin-stroke lock vs unlock pair (e.g. Hajirui 24dp 1.8dp-stroke padlocks where only the right
+        // shackle leg differs by ~25 pixels -> average alpha gap ~2.74 < 5.0) must separate cleanly
+        // when vector silhouette is exact, while still rejecting ambiguous noisy shapes.
+        var tapLock = new WidgetIcons.Match(CarAction.LOCK, "", ControlDirection.LOCK);
+        var tapUnlock = new WidgetIcons.Match(CarAction.UNLOCK, "", null);
+        int[] thinClosedRef = thinPadlock(true, 0xffffffff);
+        int[] thinOpenRef = thinPadlock(false, 0xffffffff);
+        List<Map.Entry<WidgetIcons.Match, int[]>> thinCatalog = List.of(
+                Map.entry(tapLock, thinClosedRef),
+                Map.entry(tapUnlock, thinOpenRef)
+        );
+        int[] tintedBlueLock = thinPadlock(true, 0xff3e61e3);
+        int[] tintedGreyUnlock = thinPadlock(false, 0xff6e7178);
+        assertEquals(tapLock, WidgetIcons.alphaMatchForPixels(tintedBlueLock, thinCatalog, false));
+        assertEquals(tapUnlock, WidgetIcons.alphaMatchForPixels(tintedGreyUnlock, thinCatalog, false));
+
+        // Parse stateless single-tap icon_buttons actions (trunk + switch actions without open/close)
+        BrandPack nioPack = BrandPack.parse(nioJson());
+        assertFalse(nioPack.controls().isStatelessTap(CarAction.LOCK));
+        assertFalse(nioPack.controls().isStatelessTap(CarAction.TRUNK));
+        assertFalse(nioPack.controls().isStatelessTap(CarAction.DEFROST));
+        assertTrue(nioPack.controls().isStatelessTap(CarAction.FIND));
+
+        JSONObject statelessJson = new JSONObject(nioJson().toString());
+        org.json.JSONArray statelessActions = new org.json.JSONArray()
+                .put(new JSONObject().put("id", "lock").put("label", "锁车").put("direction", "lock")
+                        .put("tap", new org.json.JSONArray().put("ic_lock")))
+                .put(new JSONObject().put("id", "unlock").put("label", "解锁")
+                        .put("tap", new org.json.JSONArray().put("ic_unlock")))
+                .put(new JSONObject().put("id", "climate_toggle").put("label", "空调")
+                        .put("tap", new org.json.JSONArray().put("ic_climate")))
+                .put(new JSONObject().put("id", "trunk").put("label", "尾门")
+                        .put("tap", new org.json.JSONArray().put("ic_trunk")))
+                .put(new JSONObject().put("id", "defrost").put("label", "前除霜")
+                        .put("tap", new org.json.JSONArray().put("ic_defrost")))
+                .put(new JSONObject().put("id", "sentry").put("label", "哨兵")
+                        .put("tap", new org.json.JSONArray().put("ic_sentinel")))
+                .put(new JSONObject().put("id", "sunroof").put("label", "天窗")
+                        .put("tap", new org.json.JSONArray().put("ic_sunroof")))
+                .put(new JSONObject().put("id", "engine").put("label", "远程启动")
+                        .put("tap", new org.json.JSONArray().put("ic_engine")))
+                .put(new JSONObject().put("id", "li_wheel").put("label", "方向盘加热")
+                        .put("tap", new org.json.JSONArray().put("ic_steering")));
+        statelessJson.getJSONObject("controls").put("actions", statelessActions);
+        BrandPack statelessPack = BrandPack.parse(statelessJson);
+        assertFalse(statelessPack.controls().isStatelessTap(CarAction.LOCK));
+        for (CarAction stateless : List.of(CarAction.UNLOCK, CarAction.CLIMATE_TOGGLE, CarAction.TRUNK,
+                CarAction.DEFROST, CarAction.SENTRY, CarAction.SUNROOF, CarAction.ENGINE, CarAction.LI_WHEEL)) {
+            assertTrue("Expected stateless tap for " + stateless, statelessPack.controls().isStatelessTap(stateless));
+        }
     }
 
     @Test public void supportsNioMiHomeAndOppoVoiceCommands() throws Exception {
@@ -289,6 +340,45 @@ public final class NioBrandPackTest {
             for (int x = 0; x < 48; x++) {
                 int d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
                 if (d2 <= outerR * outerR && d2 >= innerR * innerR) out[y * 48 + x] = argb;
+            }
+        }
+        return out;
+    }
+
+    private static int[] thinPadlock(boolean closedRightShackle, int argb) {
+        int[] out = new int[48 * 48];
+        // 2px thin padlock body outline (x: 10..37, y: 21..40) -> ~212 px
+        for (int x = 10; x <= 37; x++) {
+            out[21 * 48 + x] = argb;
+            out[22 * 48 + x] = argb;
+            out[39 * 48 + x] = argb;
+            out[40 * 48 + x] = argb;
+        }
+        for (int y = 21; y <= 40; y++) {
+            out[y * 48 + 10] = argb;
+            out[y * 48 + 11] = argb;
+            out[y * 48 + 36] = argb;
+            out[y * 48 + 37] = argb;
+        }
+        // Top shackle arch + left leg (y: 12..20)
+        for (int x = 16; x <= 31; x++) {
+            out[12 * 48 + x] = argb;
+            out[13 * 48 + x] = argb;
+        }
+        for (int y = 14; y <= 20; y++) {
+            out[y * 48 + 16] = argb;
+            out[y * 48 + 17] = argb;
+        }
+        // Right leg differs by 25 non-overlapping pixels -> 25 * 255 / 2304 = 2.767 average alpha gap (< 5.0, >= 2.5)
+        if (closedRightShackle) {
+            for (int y = 14; y <= 20; y++) {
+                out[y * 48 + 29] = argb;
+                out[y * 48 + 30] = argb;
+                out[y * 48 + 31] = argb;
+            }
+            for (int y = 23; y <= 24; y++) {
+                out[y * 48 + 30] = argb;
+                out[y * 48 + 31] = argb;
             }
         }
         return out;

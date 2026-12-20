@@ -327,7 +327,7 @@ public final class WatchProtocolTest {
         assertEquals("lynk-sunroof.png", WatchProtocol.iconAsset("sunroof", "close"));
     }
 
-    @Test public void disablingSwitchStateCheckExposesDirectionlessControlsOnWatch() {
+    @Test public void disablingSwitchStateCheckExposesDirectionlessControlsOnWatch() throws Exception {
         // Default switchStateCheck=true blocks missing-direction switch/lock actions in live mode
         assertFalse(WatchProtocol.canExposeAction("live", true, false, true, false, false));
         assertFalse(WatchProtocol.canExposeAction("live", true, false, false, true, true));
@@ -336,6 +336,25 @@ public final class WatchProtocolTest {
         // When switchStateCheck=false, watch exposes phone-approved controls without local direction gate
         assertTrue(WatchProtocol.canExposeAction("live", false, false, true, false, false));
         assertTrue(WatchProtocol.canExposeAction("live", false, false, true, true, true));
+
+        // Stateless single-tap switch actions declared in tapActions bypass direction requirement even with switchStateCheck=true
+        var taps = WatchProtocol.readTapActions(new JSONArray().put("defrost").put("li_wheel").put("unknown_id"));
+        assertEquals(java.util.Set.of("defrost", "li_wheel"), taps);
+        assertFalse(WatchProtocol.needsDirection("defrost", true, taps));
+        assertFalse(WatchProtocol.needsDirection("li_wheel", true, taps));
+        assertTrue(WatchProtocol.needsDirection("sentry", true, taps));
+        assertTrue(WatchProtocol.canExposeAction("live", true, false,
+                WatchProtocol.needsDirection("defrost", true, taps), false, false));
+
+        // li_* actions are supported on any control-enabled external brandpack (e.g. HAJIRUI, AVATR, MG, ROEWE, XIAOMI, LIXIANG)
+        for (String ext : new String[]{"LIXIANG", "HAJIRUI", "AVATR", "XIAOMI", "MG", "ROEWE"}) {
+            assertTrue(WatchProtocol.isBrandActionSupported(ext, true, "li_wheel"));
+            assertTrue(WatchProtocol.isBrandActionSupported(ext, true, "li_frunk"));
+            assertFalse(WatchProtocol.isBrandActionSupported(ext, false, "li_wheel"));
+        }
+        for (String builtin : new String[]{"GALAXY", "LYNKCO", "GEELY", "ZEEKR"}) {
+            assertFalse(WatchProtocol.isBrandActionSupported(builtin, true, "li_wheel"));
+        }
     }
 
     @Test public void longPressTriggerHelpersValidateModeSlopProgressAndPrepareAutoExecution() throws Exception {

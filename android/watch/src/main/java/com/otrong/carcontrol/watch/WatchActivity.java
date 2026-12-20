@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class WatchActivity extends Activity implements BluetoothPhoneClient.Listener {
     private static final String DEFAULT_VEHICLE_NAME = "我的座驾";
@@ -111,6 +112,7 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
     private List<String> mapped = new ArrayList<>();
     private List<String> available = new ArrayList<>();
     private Map<String, String> controlDirections = new LinkedHashMap<>();
+    private Set<String> tapActions = Set.of();
     private JSONObject lynkControlLabels;
     private JSONObject controlStates;
     private JSONObject blockedControls = new JSONObject();
@@ -809,13 +811,18 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
         Map<String, String> directions = cachedVehicle
                 ? Map.of()
                 : WatchProtocol.readControlDirections(reportedDirections, reply.optString("lockState"));
+        if (!controlPending || firstReply || cachedVehicle || reply.has("tapActions")) {
+            Set<String> parsedTaps = WatchProtocol.readTapActions(reply.optJSONArray("tapActions"));
+            parsedTaps.removeIf(this::unsupportedBrandAction);
+            tapActions = cachedVehicle ? Set.of() : parsedTaps;
+        }
 
         available = new ArrayList<>();
         if (!controlPending) {
             for (String action : replyAvailable) {
                 if (mapped.contains(action) && !WatchProtocol.blocksControl(lynkControlLabels, controlStates, action)
                         && WatchProtocol.canExposeAction(mode, switchStateCheck, directions.containsKey(action),
-                        WatchProtocol.needsDirection(action, controlDirectionsSupported),
+                        WatchProtocol.needsDirection(action, controlDirectionsSupported, tapActions),
                         "lock".equals(action), cachedVehicle)) {
                     available.add(action);
                 }
@@ -949,7 +956,7 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
         if (WatchProtocol.blocksControl(lynkControlLabels, controlStates, action)) return false;
         if ("live".equals(mode) && !available.contains(action)
                 && (action.startsWith("lynk_")
-                || (switchStateCheck && (WatchProtocol.needsDirection(action, controlDirectionsSupported)
+                || (switchStateCheck && (WatchProtocol.needsDirection(action, controlDirectionsSupported, tapActions)
                 || ("lock".equals(action) && cachedVehicle))))) {
             return false;
         }
@@ -985,7 +992,7 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
         }
         if ("live".equals(mode) && !available.contains(action)
                 && (action.startsWith("lynk_")
-                || (switchStateCheck && (WatchProtocol.needsDirection(action, controlDirectionsSupported)
+                || (switchStateCheck && (WatchProtocol.needsDirection(action, controlDirectionsSupported, tapActions)
                 || ("lock".equals(action) && cachedVehicle))))) {
             String reason = blockedControls.optString(action);
             String notice = (controlDirectionsSupported || "lock".equals(action))
@@ -1070,6 +1077,7 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
         switchStateCheck = true;
         controlDirectionsSupported = false;
         controlDirections.clear();
+        tapActions = Set.of();
         modeLabel = "demo".equals(mode) ? "演示离线" : "离线";
         available.clear();
         if (controlInterrupted && !waitingForControl) vibrateFailure();
@@ -1128,8 +1136,7 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
     }
 
     private boolean unsupportedBrandAction(String action) {
-        if (action.startsWith("li_")) return !brandControls || !"LIXIANG".equals(brand);
-        return "LYNKCO".equals(brand) != action.startsWith("lynk_");
+        return !WatchProtocol.isBrandActionSupported(brand, brandControls, action);
     }
 
     private boolean externalBrand() {
@@ -1165,6 +1172,7 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
         lockUnlocked = false;
         switchStateCheck = true;
         controlDirections = new LinkedHashMap<>();
+        tapActions = Set.of();
         lynkControlLabels = null;
         controlStates = null;
         assetCache.resetForBrandSwitch();

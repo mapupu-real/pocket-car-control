@@ -944,6 +944,7 @@ class GalaxyWidgets implements BrandAdapter {
             String title = config.controls == null ? action.label : button.label();
             String lockState = "";
             String blockedReason = "";
+            boolean statelessTap = config.controls != null && config.controls.isStatelessTap(action);
             ControlDirection direction = button.match() == null ? null : button.match().direction();
             if (action == CarAction.LOCK) {
                 if (config.controls != null && config.controls.isIconButtons() && binding.lockState().isEmpty()) {
@@ -959,23 +960,33 @@ class GalaxyWidgets implements BrandAdapter {
                 }
             } else if (config.externalControl() && action == CarAction.TRUNK) {
                 String trunkName = config.ownerButtons != null ? "后备箱" : "尾门";
-                if (direction == null) blockedReason = "请核对" + trunkName + "状态";
-                else title = (direction == ControlDirection.OPEN ? "开启" : "关闭") + trunkName;
+                if (direction == null) {
+                    if (!statelessTap) blockedReason = "请核对" + trunkName + "状态";
+                    else if (title.isEmpty()) title = trunkName;
+                } else {
+                    title = (direction == ControlDirection.OPEN ? "开启" : "关闭") + trunkName;
+                }
                 direction = null; // Existing wear protocol carries trunk intent through the confirmation title.
             } else if (action.isWindow() || action == CarAction.WINDOW_TOGGLE) {
-                WindowControl.Decision decision = action == CarAction.WINDOW_TOGGLE
+                WindowControl.Decision decision = (action == CarAction.WINDOW_TOGGLE || (statelessTap && direction == null))
                         ? new WindowControl.Decision(null, "") : WindowControl.resolve(direction);
                 direction = decision.direction();
                 blockedReason = decision.blockedReason();
                 if (action == CarAction.WINDOW_TOGGLE) {
                     title = "切换车窗";
+                } else if (statelessTap && direction == null) {
+                    if (title.isEmpty()) title = "切换车窗";
                 } else {
                     if (direction == ControlDirection.CLOSE) title = "关闭车窗";
                     else if (config.controls != null) title = "开启车窗";
                 }
             } else if (action.isSwitch()) {
-                if (direction == null) blockedReason = "请在手机核对" + title + "开关状态";
-                else title = (direction == ControlDirection.OPEN ? "开启" : "关闭") + title;
+                if (direction == null) {
+                    if (!statelessTap) blockedReason = "请在手机核对" + title + "开关状态";
+                    else if (title.isEmpty()) title = action.label;
+                } else {
+                    title = (direction == ControlDirection.OPEN ? "开启" : "关闭") + title;
+                }
             }
             // Without a vehicle name, any new card revision requires a new confirmation.
             long generation = (config.ownerButtons != null || (config.external() && config.mileageValue.isEmpty()))
@@ -988,7 +999,7 @@ class GalaxyWidgets implements BrandAdapter {
             // Preserve the icon direction for display without changing the v1 trunk confirmation target.
             ControlDirection display = "JIYUE".equals(config.id) && action == CarAction.TRUNK && button.match() != null
                     ? button.match().direction() : direction;
-            live.put(action, new Control(target, blockedReason, unknown ? "unknown" : "", "", display));
+            live.put(action, new Control(target, blockedReason, unknown ? "unknown" : "", "", display, statelessTap));
             liveSlots.put(button.slot(), action);
         }
         if (!duplicateOwnerActions.isEmpty()) {

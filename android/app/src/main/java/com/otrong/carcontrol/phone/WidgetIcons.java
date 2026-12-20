@@ -284,6 +284,8 @@ final class WidgetIcons {
         if (secondMatch == null || secondCost / unit - bestAverage >= 5.0) return bestMatch;
 
         double secondGap = secondCost / unit - bestAverage;
+        boolean thinStrokeSeparated = bestAverage <= 2.5 && secondGap >= 2.5 && secondCost * 2L >= bestCost * 5L;
+        if (thinStrokeSeparated) return bestMatch;
         boolean wellSeparatedFromThird = thirdCost == Long.MAX_VALUE || thirdCost / unit - bestAverage >= 5.0;
         boolean sameActionOpenClose = bestMatch.action() == secondMatch.action()
                 && ((bestMatch.direction() == ControlDirection.OPEN && secondMatch.direction() == ControlDirection.CLOSE)

@@ -64,7 +64,7 @@ final class QuickSettingsTilePolicy {
         ControlDirection direction = target.direction();
         if ((action == CarAction.LOCK || action.isWindow() || action.isSwitch())
                 && !action.acceptsDirection(direction)) {
-            if ((target.brand() == BrandConfig.Brand.LYNKCO || !switchStateCheck) && direction == null) {
+            if ((target.brand() == BrandConfig.Brand.LYNKCO || control.statelessTap() || !switchStateCheck) && direction == null) {
                 return new Presentation(TileState.INACTIVE, label, "点击切换" + label, true);
             }
             return new Presentation(TileState.UNAVAILABLE, label, "请先核对操作方向", false);
