@@ -107,6 +107,7 @@ public final class MainActivity extends Activity {
     private BluetoothKeyPanelController bluetoothKeySection;
     private SettingsPageController settingsController;
     private SharedPreferences homeDisplay;
+    private SharedPreferences noticePrefs;
     private LinearLayout homeFeatures;
     private final Map<HomeFeature, View> homeFeaturePanels = new EnumMap<>(HomeFeature.class);
     private int pendingBind = NO_WIDGET;
@@ -138,6 +139,7 @@ public final class MainActivity extends Activity {
     private Button externalRefresh;
     private boolean externalControlBusy;
     private AlertDialog officialDialog;
+    private AlertDialog freeNoticeDialog;
     private Button confirmationSettings;
     private Button lynkManualMark;
     private Button voiceConfirmation;
@@ -153,6 +155,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         app = (GarageApp) getApplication();
         homeDisplay = getSharedPreferences("home_display", MODE_PRIVATE);
+        noticePrefs = getSharedPreferences(AppNotices.PREFS_NAME, MODE_PRIVATE);
         if (state != null) {
             pendingBind = state.getInt(BIND_ID, NO_WIDGET);
             if (app.widgets != null) app.widgets.restoreConfigureState(state);
@@ -387,6 +390,7 @@ public final class MainActivity extends Activity {
         app.tryResumeKeyMonitoring();
         bluetoothKeySection.continuePendingPermissionAction();
         bluetoothKeySection.resumePendingKeyBindings();
+        maybeShowFreeNotice();
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -414,6 +418,10 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (freeNoticeDialog != null) {
+            freeNoticeDialog.dismiss();
+            freeNoticeDialog = null;
+        }
         if (probeSandbox != null) probeSandbox.onDestroy();
         if (brandCenter != null) brandCenter.destroy();
         ledger.destroy();
@@ -676,6 +684,7 @@ public final class MainActivity extends Activity {
         updatePageBackCallback();
         if (settingsOpen) settingsController.updateSettingsSummary();
         themeClock.refresh();
+        maybeShowFreeNotice();
     }
 
     private void updatePageVisibility() {
@@ -1082,6 +1091,30 @@ public final class MainActivity extends Activity {
         var keyguard = getSystemService(KeyguardManager.class);
         return resumed && !isFinishing() && !isDestroyed() && keyguard != null
                 && !keyguard.isDeviceLocked() && !keyguard.isKeyguardLocked();
+    }
+
+    private void maybeShowFreeNotice() {
+        boolean otherDialogShowing = officialDialog != null && officialDialog.isShowing();
+        boolean freeDialogShowing = freeNoticeDialog != null && freeNoticeDialog.isShowing();
+        boolean covered = settingsOpen || ledger.pageOpen()
+                || (brandCenter != null && brandCenter.pageOpen())
+                || app.needsBrandSelection();
+        if (freeDialogShowing || !AppNotices.shouldShowFreeNotice(
+                AppNotices.hasSeenFreeNotice(noticePrefs),
+                controlScreenReady(),
+                otherDialogShowing,
+                covered)) {
+            return;
+        }
+        freeNoticeDialog = dialogs.builder()
+                .setTitle(AppNotices.FREE_NOTICE_TITLE)
+                .setMessage(AppNotices.FREE_NOTICE_MESSAGE)
+                .setPositiveButton(AppNotices.FREE_NOTICE_CONFIRM,
+                        (dialog, which) -> AppNotices.markFreeNoticeShown(noticePrefs))
+                .setOnCancelListener(dialog -> AppNotices.markFreeNoticeShown(noticePrefs))
+                .create();
+        freeNoticeDialog.setOnDismissListener(dialog -> freeNoticeDialog = null);
+        freeNoticeDialog.show();
     }
 
     private void showOppoConfirmation(String id) {
