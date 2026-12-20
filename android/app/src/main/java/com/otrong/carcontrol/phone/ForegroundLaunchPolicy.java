@@ -12,7 +12,8 @@ package com.otrong.carcontrol.phone;
 final class ForegroundLaunchPolicy {
     static final long WAKE_LOCK_TIMEOUT_MS = 2_500L;
     static final String PERMISSION_HINT =
-            "需授予「后台弹出界面 / 悬浮窗」权限；若手机支持手环/手表蓝牙解锁，开启后更易免密直达。";
+            "前台跳转执行：建议亮屏解锁时使用（快捷磁贴/语音最稳；息屏锁屏下手环/手表可能受系统限制）。"
+                    + "需授予后台弹出界面/悬浮窗权限；开启手环/手表蓝牙解锁更易免密直达。";
 
     enum Readiness {
         READY,
@@ -54,7 +55,7 @@ final class ForegroundLaunchPolicy {
         String name = appName == null || appName.isEmpty() ? "官方 App" : appName;
         if (brandDeclares) {
             return "该品牌官方小组件需跳转" + name + "前台执行（默认关闭）。"
-                    + PERMISSION_HINT + " 息屏/锁屏时会尝试短时唤醒后转交；跳前台后若无状态回传，请以官方 App 为准。";
+                    + PERMISSION_HINT + " 若无状态回传，请以官方 App 为准。";
         }
         return "默认关闭（纯后台广播车型无需开启）。" + PERMISSION_HINT;
     }

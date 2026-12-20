@@ -52,13 +52,15 @@ public final class ForegroundLaunchPolicyTest {
         String declared = ForegroundLaunchPolicy.settingsHint(true, "奇瑞汽车");
         assertTrue(declared.contains("奇瑞汽车"));
         assertTrue(declared.contains("默认关闭"));
-        assertTrue(declared.contains("后台弹出界面 / 悬浮窗"));
+        assertTrue(declared.contains("建议亮屏解锁时使用"));
+        assertTrue(declared.contains("后台弹出界面/悬浮窗"));
         assertTrue(declared.contains("蓝牙解锁"));
         assertTrue(declared.contains("无状态回传"));
 
         String undeclared = ForegroundLaunchPolicy.settingsHint(false, "深蓝汽车");
         assertTrue(undeclared.contains("纯后台广播车型无需开启"));
-        assertTrue(undeclared.contains("后台弹出界面 / 悬浮窗"));
+        assertTrue(undeclared.contains("建议亮屏解锁时使用"));
+        assertTrue(undeclared.contains("后台弹出界面/悬浮窗"));
         assertTrue(undeclared.contains("蓝牙解锁"));
 
         assertTrue(ForegroundLaunchPolicy.dispatchedNote("奇瑞汽车").contains("前台执行"));
