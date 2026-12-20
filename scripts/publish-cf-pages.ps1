@@ -266,7 +266,7 @@ $indexHtml = @"
 </head>
 <body>
   <h1>口袋车控与腕上车控</h1>
-  <p class="subtitle">Cloudflare Pages 国内加速分发镜像 · 完整图文教程与选包向导请访问 <a href="https://otrong.com">官方网站 otrong.com ↗</a></p>
+  <p class="subtitle">国内加速分发镜像 · 完整图文教程与选包向导请访问 <a href="https://otrong.com">官方网站 otrong.com ↗</a></p>
   <nav class="nav-links" aria-label="官方网站导航">
     <a class="nav-pill" href="https://otrong.com/?tab=download">官网下载向导 ↗</a>
     <a class="nav-pill" href="https://otrong.com/?tab=guide">分步使用指南 ↗</a>
