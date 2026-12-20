@@ -35,6 +35,10 @@ jobs:
           CERT_PEM: ${{ secrets.COMPANION_CERT_PEM }}
           KEY_PEM: ${{ secrets.COMPANION_KEY_PEM }}
           KEYSTORE_PASS: ${{ secrets.COMPANION_KEYSTORE_PASSWORD }}
+          INST_P12_B64: ${{ secrets.INSTALLER_P12_BASE64 }}
+          INST_KEYSTORE_PASS: ${{ secrets.INSTALLER_KEYSTORE_PASSWORD }}
+          INST_KEY_ALIAS: ${{ secrets.INSTALLER_KEY_ALIAS }}
+          INST_STORE_TYPE: ${{ secrets.INSTALLER_STORE_TYPE }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:P12_B64) -or
               [string]::IsNullOrWhiteSpace($env:CERT_PEM) -or
@@ -49,6 +53,20 @@ jobs:
           [IO.File]::WriteAllText((Join-Path $PWD '.local/private.pem'), $env:KEY_PEM, (New-Object Text.UTF8Encoding($false)))
           [IO.File]::WriteAllText((Join-Path $PWD '.local/signing.properties'), ('password=' + $env:KEYSTORE_PASS.Trim()), [Text.Encoding]::ASCII)
           Copy-Item -LiteralPath '.local/certificate.pem', '.local/private.pem' -Destination 'band/sign/debug' -Force
+
+          if (![string]::IsNullOrWhiteSpace($env:INST_P12_B64) -and ![string]::IsNullOrWhiteSpace($env:INST_KEYSTORE_PASS)) {
+            $alias = if ([string]::IsNullOrWhiteSpace($env:INST_KEY_ALIAS)) { 'androiddebugkey' } else { $env:INST_KEY_ALIAS.Trim() }
+            $storeType = if ([string]::IsNullOrWhiteSpace($env:INST_STORE_TYPE)) { 'PKCS12' } else { $env:INST_STORE_TYPE.Trim() }
+            [IO.File]::WriteAllBytes((Join-Path $PWD '.local/installer.p12'), [Convert]::FromBase64String($env:INST_P12_B64.Trim()))
+            $instProps = @(
+              "storeType=$storeType",
+              "alias=$alias",
+              "password=$($env:INST_KEYSTORE_PASS.Trim())",
+              "keyPassword=$($env:INST_KEYSTORE_PASS.Trim())"
+            ) -join "`n"
+            [IO.File]::WriteAllText((Join-Path $PWD '.local/installer-signing.properties'), $instProps, [Text.Encoding]::ASCII)
+            Write-Host "Restored persistent installer signing keystore (alias=$alias, storeType=$storeType)."
+          }
       - name: Build companion packages and installer, and run checks
         shell: powershell
         run: ./scripts/build.ps1 -FailOnSizeBudget -IncludeInstaller
