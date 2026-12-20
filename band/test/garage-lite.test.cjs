@@ -392,7 +392,9 @@ test('lite disables local settings and syncs preferences from the phone', () => 
   assert.deepEqual(link.pulses, ['short'])
 
   const liteSource = readFileSync(path.join(__dirname, '../src/pages/garage/lite.ux'), 'utf8')
+  const sharedBaseCss = readFileSync(path.join(__dirname, '../src/common/garage-base.css'), 'utf8')
   assert.equal(/focusable=|enableswipe=|position:\s*absolute|letter-spacing:|transform:/.test(liteSource), false)
+  assert.equal(/position:\s*absolute|letter-spacing:|transform:/.test(sharedBaseCss), false)
   assert.match(liteSource, /if="\{\{ !useTwoPageShell \}\}"/)
   assert.match(liteSource, /if="\{\{ useTwoPageShell \}\}"/)
   const { package: appPackage } = require('../src/manifest.json')

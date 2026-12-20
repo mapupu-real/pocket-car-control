@@ -375,12 +375,9 @@ export default createGaragePage({ lite: false })
 </script>
 
 <style>
-.page {
-  width: 100%;
-  height: 100%;
-  background-color: #10161b;
-}
-.startup-screen,
+  @import '../../common/garage-base.css';
+
+  .startup-screen,
 .confirm-overlay {
   width: 100%;
   height: 100%;
@@ -388,10 +385,12 @@ export default createGaragePage({ lite: false })
   align-items: center;
   justify-content: center;
 }
-.startup-screen {
+
+  .startup-screen {
   padding: 0 10px;
 }
-.startup-logo {
+
+  .startup-logo {
   width: 52px;
   height: 52px;
   margin-bottom: 10px;
@@ -399,17 +398,20 @@ export default createGaragePage({ lite: false })
   animation-duration: 1800ms;
   animation-iteration-count: infinite;
 }
-@keyframes startup-breathe {
+
+  @keyframes startup-breathe {
   0% { opacity: 1; }
   50% { opacity: 0.55; }
   100% { opacity: 1; }
 }
-.startup-text {
+
+  .startup-text {
   color: #ebf2fc;
   font-size: 20px;
   text-align: center;
 }
-.startup-button {
+
+  .startup-button {
   color: #ebf2fc;
   font-size: 16px;
   min-height: 32px;
@@ -419,346 +421,71 @@ export default createGaragePage({ lite: false })
   background-color: #293744;
   text-align: center;
 }
-.confirm-overlay {
-  background-color: rgba(7, 13, 25, 0.38);
-}
-.scroll-page {
-  width: 100%;
-  height: 100%;
-  flex-direction: column;
-}
-.home-screen {
-  width: 336px;
-  padding: 22px 18px 14px;
-  flex-direction: column;
-}
-.vehicle-meta {
-  width: 300px;
-  height: 48px;
-  margin-top: 8px;
-  border-radius: 14px;
-  background-color: #213239;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-}
-.refresh {
+
+  .refresh {
   width: 174px;
   height: 48px;
   flex-direction: row;
   align-items: center;
 }
-.refresh-icon {
-  width: 18px;
-  height: 18px;
-  margin-left: 10px;
-  margin-right: 6px;
-  object-fit: contain;
-}
-.meta-divider {
-  width: 1px;
-  height: 24px;
-  background-color: #41565d;
-}
-.connection {
+
+  .connection {
   width: 124px;
   height: 48px;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
 }
-.connection-status {
+
+  .connection-status {
   width: 82px;
   margin-left: 8px;
   flex-direction: row;
   align-items: center;
 }
-.vehicle-motion-tag {
+
+  .vehicle-motion-tag {
   align-items: center;
 }
-.vehicle-motion-dot {
+
+  .vehicle-motion-dot {
   width: 6px;
   height: 6px;
   margin-right: 5px;
   flex-shrink: 0;
   border-radius: 3px;
 }
-.dot {
-  width: 6px;
-  height: 6px;
-  margin-right: 5px;
-  border-radius: 3px;
-  background-color: #78868c;
-}
-.online {
-  background-color: #9ee9ce;
-}
-.mode {
+
+  .mode {
   width: 71px;
   color: #c5d5d4;
   font-size: 15px;
   lines: 1;
   text-overflow: ellipsis;
 }
-.settings-icon {
-  width: 20px;
-  height: 20px;
-  margin-right: 10px;
-  object-fit: contain;
-}
-.range {
-  width: 300px;
-  height: 187px;
-  padding: 10px 12px 7px;
-  border-radius: 22px;
-  background-color: #18262c;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-}
-.range-header {
-  width: 276px;
-  height: 36px;
-  padding: 0 2px;
-  align-items: center;
-  justify-content: space-between;
-}
-.model {
-  color: #e1edec;
-  font-size: 26px;
-  font-weight: bold;
-  lines: 1;
-  text-overflow: ellipsis;
-}
-.motion {
-  color: #cbdad8;
-  font-size: 18px;
-  lines: 1;
-  text-overflow: ellipsis;
-}
-.vehicle-image {
-  width: 244px;
-  height: 79px;
-  object-fit: contain;
-}
-.split {
-  width: 276px;
-  height: 52px;
-  justify-content: space-between;
-}
-.energy {
-  width: 134px;
-  height: 52px;
-  padding: 5px 9px 8px;
-  border-radius: 11px;
-  background-color: #203139;
-  flex-direction: column;
-  justify-content: space-between;
-}
-.total-energy {
-  width: 276px;
-  padding: 0 9px;
-  align-items: center;
-  justify-content: center;
-}
-.energy-reading {
-  height: 31px;
-  align-items: center;
-}
-.energy-icon {
-  width: 23px;
-  height: 23px;
-  margin-right: 6px;
-  object-fit: contain;
-}
-.distance {
-  color: #f4faf8;
-  font-size: 27px;
-  font-weight: bold;
-  lines: 1;
-}
-.compact {
-  font-size: 20px;
-}
-.total-label {
-  color: #cbdad8;
-  font-size: 18px;
-  font-weight: normal;
-}
-.unit {
-  color: #bacbd0;
-  font-size: 15px;
-  font-weight: normal;
-}
-.energy-track {
-  width: 116px;
-  height: 5px;
-  border-radius: 3px;
-  background-color: #4a585f;
-}
-.energy-fill {
-  height: 5px;
-  border-radius: 3px;
-}
-.electric-fill {
-  background-color: #6fe7a5;
-}
-.fuel-fill {
-  background-color: #74b7ff;
-}
-.range-indicators {
-  width: 24px;
-  height: 4px;
-  justify-content: space-between;
-}
-.range-dot {
-  width: 6px;
-  height: 4px;
-  border-radius: 2px;
-  background-color: #53686b;
-}
-.active-range-dot {
-  width: 12px;
-  background-color: #9ee9ce;
-}
-.updated {
+
+  .updated {
   width: 134px;
   color: #d4e4e2;
   font-size: 15px;
   lines: 1;
   text-overflow: ellipsis;
 }
-.grid {
-  width: 300px;
-  flex-direction: column;
-}
-.control-row {
-  width: 300px;
-  margin-top: 10px;
-  justify-content: space-between;
-}
-.tile {
-  width: 146px;
-  height: 97px;
-  padding: 4px 9px;
-  border-radius: 18px;
-  border-width: 0px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-.full-tile {
-  width: 300px;
-  justify-content: center;
-}
-.ready {
-  background-color: #1d3532;
-}
-.paused {
-  background-color: #202c33;
-}
-.unassigned {
-  background-color: #19252c;
-}
-.tile-symbol {
-  width: 38px;
-  height: 38px;
-  margin-bottom: 3px;
-  border-radius: 12px;
-  background-color: rgba(0, 0, 0, 0);
-  align-items: center;
-  justify-content: center;
-}
-.symbol-ready {
-  background-color: rgba(0, 0, 0, 0);
-}
-.tile-icon {
-  width: 27px;
-  height: 27px;
-  object-fit: contain;
-}
-.muted-icon {
-  opacity: 0.68;
-}
-.tile-copy {
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-.tile-label {
-  color: #f4faf8;
-  font-size: 22px;
-  font-weight: bold;
-  text-align: center;
-  lines: 1;
-}
-.tile-hint {
-  color: #aabac0;
-  font-size: 16px;
-}
-.tile-rect {
-  width: 284px;
-  height: 56px;
-  margin-left: 8px;
-  padding: 0 12px;
-  border-radius: 14px;
-  flex-direction: row;
-  justify-content: center;
-}
-.tile-symbol-rect {
-  margin-right: 10px;
-  margin-bottom: 0;
-}
-.tile-icon-rect {
-  width: 32px;
-  height: 32px;
-}
-.tile-copy-rect {
-  width: 94px;
-}
-.empty {
-  width: 300px;
-  height: 92px;
-  margin-top: 10px;
-  border-radius: 16px;
-  color: #a9bcbf;
-  background-color: #162026;
-  font-size: 22px;
-  text-align: center;
-}
-.toast {
-  width: 280px;
-  height: 80px;
-  left: 28px;
-  top: 108px;
-  padding: 5px 12px;
-  border-radius: 15px;
-  background-color: #30434a;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-}
-.toast-text {
-  color: #f4faf8;
-  width: 256px;
-  font-size: 19px;
-  line-height: 23px;
-  lines: 3;
-  text-overflow: ellipsis;
-  text-align: center;
-}
-.settings-screen {
+
+  .settings-screen {
   width: 336px;
   padding: 30px 18px 18px;
   flex-direction: column;
 }
-.settings-title {
+
+  .settings-title {
   font-size: 29px;
   font-weight: bold;
   color: #f4faf8;
   margin-bottom: 16px;
 }
-.haptics-setting {
+
+  .haptics-setting {
   width: 300px;
   height: 58px;
   padding: 0 12px;
@@ -768,27 +495,32 @@ export default createGaragePage({ lite: false })
   justify-content: space-between;
   align-items: center;
 }
-.haptics-label {
+
+  .haptics-label {
   font-size: 22px;
   color: #f4faf8;
 }
-.haptics-switch {
+
+  .haptics-switch {
   width: 66px;
   track-color: #72c9ae;
 }
-.diagnostics {
+
+  .diagnostics {
   width: 300px;
   padding: 12px;
   border-radius: 16px;
   background-color: #18262c;
   flex-direction: column;
 }
-.diagnostics-title {
+
+  .diagnostics-title {
   font-size: 20px;
   color: #f4faf8;
   margin-bottom: 7px;
 }
-.diagnostics-line {
+
+  .diagnostics-line {
   width: 276px;
   min-height: 42px;
   margin-bottom: 5px;
@@ -798,7 +530,8 @@ export default createGaragePage({ lite: false })
   lines: 2;
   text-overflow: ellipsis;
 }
-.settings-back {
+
+  .settings-back {
   width: 300px;
   height: 50px;
   margin-top: 12px;
@@ -810,508 +543,327 @@ export default createGaragePage({ lite: false })
   align-items: center;
   justify-content: center;
 }
-.settings-back-icon {
+
+  .settings-back-icon {
   width: 20px;
   height: 20px;
   margin-right: 6px;
   object-fit: contain;
 }
-.settings-back-text {
+
+  .settings-back-text {
   color: #f4faf8;
   font-size: 20px;
   lines: 1;
 }
-.confirmation {
-  width: 288px;
-  padding: 16px;
-  border-radius: 24px;
-  background-color: #293d56;
-  flex-direction: column;
-  align-items: center;
-}
-.confirm-action {
-  width: 100%;
-  min-height: 52px;
-  align-items: center;
-  justify-content: center;
-}
-.confirm-icon {
-  width: 34px;
-  height: 34px;
-  margin-right: 10px;
-  object-fit: contain;
-}
-.confirm-title {
-  max-width: 76%;
-  color: #f4faf8;
-  font-size: 22px;
-  font-weight: bold;
-  text-align: center;
-  lines: 2;
-  text-overflow: ellipsis;
-}
-.confirm-actions {
-  width: 100%;
-  margin-top: 16px;
-  flex-direction: column;
-}
-.confirm-button, .cancel-button {
+
+  .confirm-button, .cancel-button {
   width: 100%;
   height: 64px;
   border-radius: 18px;
   font-size: 23px;
   text-align: center;
 }
-.confirm-button {
-  color: #142439;
-  background-color: #c9ddf4;
-  font-weight: bold;
-}
-.cancel-button {
-  margin-top: 16px;
-  color: #e7f3f2;
-  background-color: #394f69;
-}
 
-/* Xiaomi Smart Band 10 (212x520 capsule display, inverse scale ~1.585x under designWidth 336) */
-.home-screen-capsule {
-  width: 336px;
-  padding: 44px 19px 56px;
-  align-items: center;
-}
-.range-capsule {
-  width: 298px;
-  height: 312px;
-  padding: 16px 16px 12px;
-  border-radius: 30px;
-}
-.range-header-capsule {
-  width: 266px;
-  height: 36px;
-  padding: 0 2px;
-}
-.model-capsule {
-  font-size: 27px;
-}
-.motion-capsule {
-  font-size: 24px;
-}
-.vehicle-image-capsule {
-  width: 266px;
-  height: 86px;
-}
-.split-capsule {
-  width: 266px;
-  height: 136px;
-  flex-direction: column;
-  justify-content: space-between;
-}
-.energy-capsule {
-  width: 266px;
-  height: 64px;
-  padding: 8px 14px 10px;
-  border-radius: 16px;
-}
-.total-energy-capsule {
-  width: 266px;
-  height: 88px;
-  padding: 0 12px;
-}
-.energy-reading-capsule {
-  height: 38px;
-}
-.energy-icon-capsule {
-  width: 32px;
-  height: 32px;
-  margin-right: 10px;
-}
-.distance-capsule {
-  font-size: 34px;
-}
-.compact-capsule {
-  font-size: 28px;
-}
-.total-label-capsule {
-  font-size: 24px;
-}
-.unit-capsule {
-  font-size: 22px;
-}
-.energy-track-capsule {
-  width: 238px;
-  height: 8px;
-  border-radius: 4px;
-}
-.energy-fill-capsule {
-  height: 8px;
-  border-radius: 4px;
-}
-.range-indicators-capsule {
-  width: 36px;
-  height: 6px;
-}
-.range-dot-capsule {
-  width: 9px;
-  height: 6px;
-  border-radius: 3px;
-}
-.active-range-dot-capsule {
-  width: 18px;
-}
-.vehicle-meta-capsule {
-  width: 298px;
-  height: 112px;
-  margin-top: 12px;
-  padding: 8px 14px;
-  border-radius: 20px;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: space-between;
-}
-.refresh-capsule {
+  .refresh-capsule {
   width: 270px;
   height: 44px;
   padding: 0;
 }
-.refresh-icon-capsule {
-  width: 32px;
-  height: 32px;
-  margin-left: 0;
-  margin-right: 10px;
-}
-.updated-capsule {
+
+  .updated-capsule {
   width: 228px;
   font-size: 26px;
 }
-.meta-divider-capsule {
-  width: 270px;
-  height: 1px;
-}
-.connection-capsule {
+
+  .connection-capsule {
   width: 270px;
   height: 44px;
 }
-.connection-status-capsule {
+
+  .connection-status-capsule {
   width: 226px;
   margin-left: 0;
 }
-.dot-capsule {
-  width: 11px;
-  height: 11px;
-  margin-right: 9px;
-  border-radius: 6px;
-}
-.mode-capsule {
+
+  .mode-capsule {
   width: 206px;
   font-size: 25px;
 }
-.settings-icon-capsule {
-  width: 34px;
-  height: 34px;
-  margin-right: 0;
-}
-.grid-capsule {
-  width: 298px;
-}
-.control-row-capsule {
-  width: 298px;
-  margin-top: 14px;
-}
-.tile-capsule {
-  width: 298px;
-  height: 114px;
-  padding: 0 18px;
-  border-radius: 24px;
-  flex-direction: row;
-  justify-content: center;
-}
-.tile-symbol-capsule {
-  width: 56px;
-  height: 56px;
-  margin-right: 14px;
-  margin-bottom: 0;
-  border-radius: 16px;
-}
-.tile-icon-capsule {
-  width: 44px;
-  height: 44px;
-}
-.tile-copy-capsule {
-  width: 128px;
-}
-.tile-label-capsule {
-  font-size: 30px;
-}
-.tile-hint-capsule {
-  font-size: 22px;
-}
-.empty-capsule {
-  width: 298px;
-  height: 124px;
-  margin-top: 14px;
-  border-radius: 22px;
-  font-size: 28px;
-}
-.toast-capsule {
-  width: 304px;
-  height: 132px;
-  left: 16px;
-  top: 210px;
-  padding: 10px 16px;
-  border-radius: 22px;
-}
-.toast-text-capsule {
-  width: 272px;
-  font-size: 27px;
-  line-height: 33px;
-}
-.confirmation-capsule {
-  width: 298px;
-}
-.confirm-action-capsule {
-  min-height: 88px;
-}
-.confirm-icon-capsule {
-  width: 42px;
-  height: 42px;
-  margin-right: 12px;
-}
-.confirm-title-capsule {
-  font-size: 30px;
-}
-.confirm-actions-capsule {
-  margin-top: 14px;
-  flex-direction: row;
-  justify-content: space-between;
-}
-.confirm-button-capsule, .cancel-button-capsule {
+
+  .confirm-button-capsule, .cancel-button-capsule {
   width: 48%;
   height: 76px;
   border-radius: 20px;
   font-size: 25px;
 }
-.cancel-button-capsule {
-  margin-top: 0;
-}
-.settings-screen-capsule {
+
+  .settings-screen-capsule {
   width: 336px;
   padding: 44px 19px 56px;
   align-items: center;
 }
-.settings-title-capsule {
+
+  .settings-title-capsule {
   width: 298px;
   font-size: 38px;
   margin-bottom: 20px;
 }
-.haptics-setting-capsule {
+
+  .haptics-setting-capsule {
   width: 298px;
   height: 88px;
   padding: 0 16px;
   margin-bottom: 16px;
   border-radius: 22px;
 }
-.haptics-label-capsule {
+
+  .haptics-label-capsule {
   font-size: 30px;
 }
-.haptics-switch-capsule {
+
+  .haptics-switch-capsule {
   width: 92px;
 }
-.diagnostics-capsule {
+
+  .diagnostics-capsule {
   width: 298px;
   padding: 16px;
   border-radius: 22px;
 }
-.diagnostics-title-capsule {
+
+  .diagnostics-title-capsule {
   font-size: 28px;
   margin-bottom: 10px;
 }
-.diagnostics-line-capsule {
+
+  .diagnostics-line-capsule {
   width: 266px;
   min-height: 58px;
   margin-bottom: 8px;
   font-size: 23px;
   line-height: 28px;
 }
-.settings-back-capsule {
+
+  .settings-back-capsule {
   width: 298px;
   height: 76px;
   margin-top: 16px;
   border-radius: 20px;
   font-size: 28px;
 }
-.settings-back-icon-capsule {
+
+  .settings-back-icon-capsule {
   width: 28px;
   height: 28px;
   margin-right: 8px;
 }
-.settings-back-text-capsule {
+
+  .settings-back-text-capsule {
   font-size: 28px;
 }
 
-/* Circular Watch (480x480 Vela display, inverse scale 0.7x under designWidth 336) */
-.home-screen-circle {
+  .home-screen-circle {
   width: 336px;
   padding: 54px 50px 54px;
   align-items: center;
 }
-.range-circle {
+
+  .range-circle {
   width: 236px;
   height: 120px;
   padding: 8px 10px 6px;
   border-radius: 20px;
 }
-.range-header-circle {
+
+  .range-header-circle {
   width: 216px;
   height: 18px;
 }
-.model-circle {
+
+  .model-circle {
   font-size: 13px;
 }
-.motion-circle {
+
+  .motion-circle {
   font-size: 12px;
 }
-.vehicle-image-circle {
+
+  .vehicle-image-circle {
   width: 172px;
   height: 52px;
 }
-.split-circle {
+
+  .split-circle {
   width: 216px;
   height: 36px;
 }
-.energy-circle {
+
+  .energy-circle {
   width: 105px;
   height: 36px;
   padding: 4px 7px 5px;
   border-radius: 8px;
 }
-.total-energy-circle {
+
+  .total-energy-circle {
   width: 216px;
   padding: 0 8px;
 }
-.energy-reading-circle {
+
+  .energy-reading-circle {
   height: 21px;
 }
-.energy-icon-circle {
+
+  .energy-icon-circle {
   width: 16px;
   height: 16px;
   margin-right: 4px;
 }
-.distance-circle {
+
+  .distance-circle {
   font-size: 18px;
 }
-.compact-circle {
+
+  .compact-circle {
   font-size: 14px;
 }
-.total-label-circle {
+
+  .total-label-circle {
   font-size: 13px;
 }
-.unit-circle {
+
+  .unit-circle {
   font-size: 11px;
 }
-.energy-track-circle {
+
+  .energy-track-circle {
   width: 91px;
   height: 4px;
   border-radius: 2px;
 }
-.energy-fill-circle {
+
+  .energy-fill-circle {
   height: 4px;
   border-radius: 2px;
 }
-.range-indicators-circle {
+
+  .range-indicators-circle {
   width: 18px;
   height: 3px;
 }
-.range-dot-circle {
+
+  .range-dot-circle {
   width: 4px;
   height: 3px;
 }
-.active-range-dot-circle {
+
+  .active-range-dot-circle {
   width: 9px;
 }
-.vehicle-meta-circle {
+
+  .vehicle-meta-circle {
   width: 236px;
   height: 36px;
   margin-top: 7px;
   border-radius: 12px;
 }
-.refresh-circle {
+
+  .refresh-circle {
   width: 130px;
   height: 36px;
   padding: 0 6px 0 9px;
 }
-.refresh-icon-circle {
+
+  .refresh-icon-circle {
   width: 16px;
   height: 16px;
   margin-left: 9px;
   margin-right: 5px;
 }
-.updated-circle {
+
+  .updated-circle {
   width: 92px;
   font-size: 13px;
 }
-.meta-divider-circle {
+
+  .meta-divider-circle {
   height: 18px;
 }
-.connection-circle {
+
+  .connection-circle {
   width: 105px;
   height: 36px;
 }
-.connection-status-circle {
+
+  .connection-status-circle {
   width: 68px;
   margin-left: 7px;
 }
-.dot-circle {
+
+  .dot-circle {
   width: 5px;
   height: 5px;
   margin-right: 4px;
   border-radius: 3px;
 }
-.mode-circle {
+
+  .mode-circle {
   width: 59px;
   font-size: 12px;
 }
-.settings-icon-circle {
+
+  .settings-icon-circle {
   width: 17px;
   height: 17px;
   margin-right: 9px;
 }
-.grid-circle {
+
+  .grid-circle {
   width: 236px;
 }
-.control-row-circle {
+
+  .control-row-circle {
   width: 236px;
   margin-top: 8px;
 }
-.tile-circle {
+
+  .tile-circle {
   width: 115px;
   height: 64px;
   padding: 0 9px;
   border-radius: 14px;
 }
-.tile-symbol-circle {
+
+  .tile-symbol-circle {
   width: 28px;
   height: 28px;
   margin-right: 7px;
   border-radius: 8px;
 }
-.tile-icon-circle {
+
+  .tile-icon-circle {
   width: 19px;
   height: 19px;
 }
-.tile-label-circle {
+
+  .tile-label-circle {
   font-size: 15px;
 }
-.tile-hint-circle {
+
+  .tile-hint-circle {
   font-size: 11px;
 }
-.empty-circle {
+
+  .empty-circle {
   width: 236px;
   height: 64px;
   margin-top: 8px;
   border-radius: 14px;
   font-size: 15px;
 }
-.toast-circle {
+
+  .toast-circle {
   width: 236px;
   height: 70px;
   left: 50px;
@@ -1319,171 +871,127 @@ export default createGaragePage({ lite: false })
   padding: 5px 12px;
   border-radius: 14px;
 }
-.toast-text-circle {
+
+  .toast-text-circle {
   width: 212px;
   font-size: 14px;
   line-height: 18px;
 }
-.confirmation-circle {
+
+  .confirmation-circle {
   width: 242px;
 }
-.confirm-action-circle {
+
+  .confirm-action-circle {
   min-height: 46px;
 }
-.confirm-icon-circle {
+
+  .confirm-icon-circle {
   width: 26px;
   height: 26px;
   margin-right: 8px;
 }
-.confirm-title-circle {
+
+  .confirm-title-circle {
   font-size: 21px;
 }
-.confirm-actions-circle {
+
+  .confirm-actions-circle {
   margin-top: 10px;
   flex-direction: row;
   justify-content: space-between;
 }
-.confirm-button-circle, .cancel-button-circle {
+
+  .confirm-button-circle, .cancel-button-circle {
   width: 48%;
   height: 50px;
   border-radius: 13px;
   font-size: 17px;
 }
-.cancel-button-circle {
+
+  .cancel-button-circle {
   margin-top: 0;
 }
-.settings-screen-circle {
+
+  .settings-screen-circle {
   width: 336px;
   padding: 54px 44px 56px;
   align-items: center;
 }
-.settings-title-circle {
+
+  .settings-title-circle {
   width: 248px;
   font-size: 26px;
   margin-bottom: 12px;
 }
-.haptics-setting-circle {
+
+  .haptics-setting-circle {
   width: 248px;
   height: 54px;
   padding: 0 12px;
   margin-bottom: 12px;
   border-radius: 14px;
 }
-.haptics-label-circle {
+
+  .haptics-label-circle {
   font-size: 21px;
 }
-.haptics-switch-circle {
+
+  .haptics-switch-circle {
   width: 56px;
 }
-.diagnostics-circle {
+
+  .diagnostics-circle {
   width: 248px;
   padding: 12px;
   border-radius: 14px;
 }
-.diagnostics-title-circle {
+
+  .diagnostics-title-circle {
   font-size: 20px;
   margin-bottom: 6px;
 }
-.diagnostics-line-circle {
+
+  .diagnostics-line-circle {
   width: 224px;
   min-height: 40px;
   margin-bottom: 6px;
   font-size: 16px;
   line-height: 21px;
 }
-.settings-back-circle {
+
+  .settings-back-circle {
   width: 248px;
   height: 48px;
   margin-top: 12px;
   border-radius: 14px;
   font-size: 20px;
 }
-.settings-back-icon-circle {
+
+  .settings-back-icon-circle {
   width: 18px;
   height: 18px;
   margin-right: 5px;
 }
-.settings-back-text-circle {
+
+  .settings-back-text-circle {
   font-size: 20px;
 }
-.watch-shell {
-  width: 100%;
-  height: 100%;
-}
-.watch-shell-classic {
-  background-color: #000000;
-}
-.watch-swiper {
-  width: 100%;
-  height: 100%;
-}
-.watch-page {
-  width: 100%;
-  height: 100%;
-  flex-direction: column;
-  align-items: center;
-}
-.watch-mileage-page {
+
+  .watch-mileage-page {
   padding: 16px 14px 8px;
   justify-content: flex-start;
 }
-.watch-mileage-page-classic {
-  background-color: #000000;
-}
-.watch-mileage-page-compact {
+
+  .watch-mileage-page-compact {
   padding: 13px 12px 6px;
 }
-.watch-mileage-page-large {
+
+  .watch-mileage-page-large {
   padding: 19px 14px 10px;
 }
-.watch-hero-header {
-  width: 288px;
-  flex-direction: column;
-  align-items: center;
-}
-.watch-hero-header-compact {
-  width: 278px;
-}
-.watch-hero-header-large {
-  width: 294px;
-}
-.watch-model {
-  width: 100%;
-  height: 26px;
-  max-width: 196px;
-  color: #eef4ff;
-  font-size: 20px;
-  font-weight: bold;
-  text-align: center;
-  lines: 1;
-  text-overflow: ellipsis;
-}
-.watch-model-compact {
-  max-width: 188px;
-  font-size: 20px;
-}
-.watch-model-large {
-  max-width: 204px;
-  font-size: 20px;
-}
-.watch-hero-num-row {
-  flex-direction: row;
-  align-items: flex-end;
-  justify-content: center;
-}
-.watch-hero {
-  color: #f6f9ff;
-  font-size: 46px;
-  font-weight: bold;
-  lines: 1;
-}
-.watch-hero-compact {
-  font-size: 46px;
-}
-.watch-hero-large {
-  font-size: 46px;
-}
-.watch-hero-unit, .watch-hero-unit-ghost {
+
+  .watch-hero-unit, .watch-hero-unit-ghost {
   width: 44px;
   color: #c8d7eb;
   font-size: 17px;
@@ -1491,62 +999,34 @@ export default createGaragePage({ lite: false })
   padding-bottom: 7px;
   lines: 1;
 }
-.watch-hero-unit-ghost {
-  opacity: 0;
-}
-.watch-energy-summary {
+
+  .watch-energy-summary {
   width: 100%;
   height: 37px;
   margin-top: 4px;
   align-items: center;
   justify-content: center;
 }
-.watch-energy-item {
-  width: 96px;
-  margin: 0 6px;
-  flex-direction: column;
-}
-.watch-energy-reading {
+
+  .watch-energy-reading {
   height: 25px;
   align-items: center;
 }
-.watch-energy-icon {
-  width: 22px;
-  height: 22px;
-  margin-right: 4px;
-  object-fit: contain;
-}
-.watch-energy-value {
-  max-width: 70px;
-  color: #ffffff;
-  font-size: 17px;
-  font-weight: bold;
-  lines: 1;
-  text-overflow: ellipsis;
-}
-.watch-energy-track {
-  width: 100%;
-  height: 5px;
-  margin-top: 3px;
-  border-radius: 2px;
-  background-color: rgba(211, 222, 235, 0.44);
-}
-.watch-energy-fill {
-  height: 5px;
-  border-radius: 2px;
-}
-.watch-connection-row {
+
+  .watch-connection-row {
   width: 100%;
   height: 24px;
   align-items: center;
   justify-content: flex-end;
   padding-right: 6px;
 }
-.watch-connection-row-circle {
+
+  .watch-connection-row-circle {
   justify-content: center;
   padding-right: 0px;
 }
-.watch-connection-row-rect {
+
+  .watch-connection-row-rect {
   height: 44px;
   margin-bottom: 4px;
   padding-right: 0px;
@@ -1554,7 +1034,8 @@ export default createGaragePage({ lite: false })
   justify-content: space-between;
   align-items: center;
 }
-.watch-model-top-left {
+
+  .watch-model-top-left {
   flex: 1;
   height: 40px;
   margin-right: 10px;
@@ -1565,60 +1046,28 @@ export default createGaragePage({ lite: false })
   lines: 1;
   text-overflow: ellipsis;
 }
-.watch-connection {
+
+  .watch-connection {
   height: 24px;
   align-items: center;
 }
-.watch-connection-text {
-  max-width: 88px;
-}
-.watch-connection-text, .watch-motion {
+
+  .watch-connection-text, .watch-motion {
   color: #f4f8ff;
   font-size: 16px;
   lines: 1;
   letter-spacing: 0.5px;
   text-overflow: ellipsis;
 }
-.watch-refresh-icon {
-  width: 13px;
-  height: 13px;
-  margin-left: 5px;
-  object-fit: contain;
-}
-.watch-car {
-  width: 308px;
-  height: 125px;
-  margin-top: 8px;
-  object-fit: contain;
-}
-.watch-car-compact {
-  width: 296px;
-  height: 118px;
-}
-.watch-car-large {
-  width: 312px;
-  height: 126px;
-}
-.watch-controls-page {
-  padding: 16px 36px 16px;
-  justify-content: space-between;
-}
-.watch-controls-page-classic {
-  background-color: #0a101b;
-}
-.watch-top-pill {
+
+  .watch-top-pill {
   height: 26px;
   padding: 0 12px;
   align-items: center;
   justify-content: center;
 }
-.watch-top-text {
-  color: #d6e3f5;
-  font-size: 13px;
-  margin-left: 5px;
-  lines: 1;
-}
-.watch-pull-progress {
+
+  .watch-pull-progress {
   position: absolute;
   width: 72px;
   height: 3px;
@@ -1627,80 +1076,59 @@ export default createGaragePage({ lite: false })
   border-radius: 2px;
   background-color: rgba(219, 232, 247, 0.35);
 }
-.watch-pull-fill {
-  height: 3px;
-  border-radius: 2px;
-  background-color: #d8ebff;
-}
-.watch-grid {
-  width: 248px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-.watch-control-row {
+
+  .watch-control-row {
   width: 248px;
   margin-top: 8px;
   justify-content: space-around;
 }
-.watch-cell {
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  border-radius: 14px;
-  border-width: 0px;
-  padding: 2px 4px;
-  background-color: #182536;
-}
-.watch-control-copy {
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-.watch-cell-hero {
+
+  .watch-cell-hero {
   width: 156px;
   height: 102px;
 }
-.watch-cell-pair {
+
+  .watch-cell-pair {
   width: 118px;
   height: 86px;
 }
-.watch-cell-trio {
+
+  .watch-cell-trio {
   width: 78px;
   height: 74px;
   padding: 2px 3px;
 }
-.watch-cell-grid {
+
+  .watch-cell-grid {
   width: 116px;
   height: 76px;
 }
-.watch-orb {
-  border-width: 0px;
-  background-color: rgba(0, 0, 0, 0);
-  align-items: center;
-  justify-content: center;
-}
-.watch-orb-hero {
+
+  .watch-orb-hero {
   width: 62px;
   height: 62px;
   border-radius: 31px;
 }
-.watch-orb-pair {
+
+  .watch-orb-pair {
   width: 48px;
   height: 48px;
   border-radius: 24px;
 }
-.watch-orb-trio {
+
+  .watch-orb-trio {
   width: 34px;
   height: 34px;
   border-radius: 17px;
 }
-.watch-orb-grid {
+
+  .watch-orb-grid {
   width: 40px;
   height: 40px;
   border-radius: 20px;
 }
-.watch-orb-paused,
+
+  .watch-orb-paused,
 .watch-orb-ready,
 .watch-orb-active,
 .watch-orb-paused-day,
@@ -1709,74 +1137,48 @@ export default createGaragePage({ lite: false })
   border-width: 0px;
   background-color: rgba(0, 0, 0, 0);
 }
-.watch-orb-icon {
-  object-fit: contain;
-}
-.watch-orb-icon-hero {
+
+  .watch-orb-icon-hero {
   width: 60px;
   height: 60px;
 }
-.watch-orb-icon-pair {
+
+  .watch-orb-icon-pair {
   width: 46px;
   height: 46px;
 }
-.watch-orb-icon-trio {
+
+  .watch-orb-icon-trio {
   width: 30px;
   height: 30px;
 }
-.watch-orb-icon-grid {
+
+  .watch-orb-icon-grid {
   width: 38px;
   height: 38px;
 }
-.watch-cell-label {
-  margin-top: 2px;
-  color: #f4f8ff;
-  font-weight: bold;
-  text-align: center;
-  lines: 1;
-}
-.watch-cell-label-hero {
+
+  .watch-cell-label-hero {
   font-size: 18px;
   line-height: 20px;
 }
-.watch-cell-label-pair {
+
+  .watch-cell-label-pair {
   font-size: 16px;
   line-height: 18px;
 }
-.watch-cell-label-trio {
+
+  .watch-cell-label-trio {
   font-size: 13px;
   line-height: 15px;
 }
-.watch-cell-label-grid {
+
+  .watch-cell-label-grid {
   font-size: 14px;
   line-height: 16px;
 }
-.watch-cell-label-loading {
-  color: #8ca1bc;
-  font-weight: normal;
-}
-.watch-cell-label-loading-day {
-  color: #415b6c;
-  font-weight: normal;
-}
-.watch-cell-hint {
-  color: #8ca1bc;
-  font-size: 11px;
-  line-height: 12px;
-  margin-top: 1px;
-  text-align: center;
-  lines: 1;
-}
-.watch-empty {
-  width: 236px;
-  padding: 14px 10px;
-  border-radius: 14px;
-  background-color: #141f30;
-  color: #a9bcbf;
-  font-size: 15px;
-  text-align: center;
-}
-.watch-settings-pill {
+
+  .watch-settings-pill {
   width: 112px;
   height: 36px;
   padding: 0 12px;
@@ -1785,38 +1187,20 @@ export default createGaragePage({ lite: false })
   align-items: center;
   justify-content: center;
 }
-.watch-settings-icon {
+
+  .watch-settings-icon {
   width: 16px;
   height: 16px;
   margin-right: 5px;
   object-fit: contain;
 }
-.watch-settings-text {
+
+  .watch-settings-text {
   color: #d4e4e2;
   font-size: 14px;
 }
-.watch-pager {
-  width: 10px;
-  height: 28px;
-  right: 11px;
-  top: 154px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-}
-.watch-pager-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 3px;
-  background-color: #4f636e;
-}
-.watch-pager-active {
-  width: 7px;
-  height: 7px;
-  border-radius: 4px;
-  background-color: #9ee9ce;
-}
-.watch-home-footer {
+
+  .watch-home-footer {
   position: absolute;
   left: 0px;
   bottom: 9px;
@@ -1824,92 +1208,60 @@ export default createGaragePage({ lite: false })
   flex-direction: column;
   align-items: center;
 }
-.watch-motion-group {
+
+  .watch-motion-group {
   width: 176px;
   height: 24px;
   margin-bottom: 6px;
   align-items: center;
   justify-content: center;
 }
-.watch-motion {
-  max-width: 150px;
-  text-align: center;
-}
-.watch-next-page {
-  width: 48px;
-  height: 32px;
-  align-items: center;
-  justify-content: center;
-}
-.watch-next-icon {
-  width: 18px;
-  height: 11px;
-  object-fit: contain;
-}
 
-/* Rectangular Band Pro 2-page mode (336x480 tall viewport) */
-.watch-mileage-page-tall {
+  .watch-mileage-page-tall {
   padding: 16px 18px 14px;
 }
-.watch-hero-header-tall {
-  width: 300px;
-}
-.watch-model-tall {
-  height: 36px;
-  max-width: 300px;
-  font-size: 27px;
-}
-.watch-hero-tall {
-  font-size: 54px;
-}
-.watch-hero-unit-tall, .watch-hero-unit-ghost-tall {
+
+  .watch-hero-unit-tall, .watch-hero-unit-ghost-tall {
   font-size: 19px;
   padding-bottom: 9px;
 }
-.watch-refresh-icon-tall {
-  width: 14px;
-  height: 14px;
-}
-.watch-car-tall {
+
+  .watch-car-tall {
   width: 300px;
   height: 186px;
   margin-top: 20px;
 }
-.watch-car-short {
+
+  .watch-car-short {
   height: 138px;
   margin-top: 12px;
 }
-/* Circle watches: narrow the car image to stay within the circular screen boundary */
-.watch-car-circle {
+
+  .watch-car-circle {
   width: 288px;
   height: 116px;
   margin-top: 6px;
 }
-.watch-controls-page-tall {
+
+  .watch-controls-page-tall {
   padding: 14px 18px 14px;
 }
-.watch-top-pill-tall {
+
+  .watch-top-pill-tall {
   height: 32px;
   padding: 0 14px;
 }
-.watch-top-text-tall {
-  font-size: 15px;
-  margin-left: 6px;
-}
-.watch-empty-tall {
-  width: 280px;
-  padding: 18px 12px;
-  border-radius: 16px;
-  font-size: 17px;
-}
-.watch-grid-tall {
+
+  .watch-grid-tall {
   width: 300px;
 }
-.watch-control-row-tall {
+
+  .watch-control-row-tall {
   width: 300px;
   margin-top: 8px;
 }
-.watch-cell-single {
+
+  .watch-cell-single {
   width: 300px;
   height: 72px;
   padding: 0 12px;
@@ -1917,185 +1269,162 @@ export default createGaragePage({ lite: false })
   justify-content: center;
   background-color: #19263a;
 }
-.watch-cell-rect {
+
+  .watch-cell-rect {
   width: 296px;
   height: 76px;
 }
-.watch-cell-rect-short {
-  height: 64px;
-}
-.watch-cell-five {
+
+  .watch-cell-five {
   height: 48px;
 }
-.watch-orb-single {
+
+  .watch-orb-single {
   width: 42px;
   height: 42px;
   margin-right: 8px;
   border-radius: 12px;
 }
-.watch-orb-icon-single {
+
+  .watch-orb-icon-single {
   width: 33px;
   height: 33px;
 }
-.watch-control-copy-single {
-  width: 94px;
-}
-.watch-cell-label-single {
+
+  .watch-cell-label-single {
   margin-top: 0;
   font-size: 20px;
 }
-.watch-settings-pill-tall {
+
+  .watch-settings-pill-tall {
   width: 152px;
   height: 50px;
   padding: 0 18px;
   border-radius: 25px;
 }
-.watch-settings-pill-short {
+
+  .watch-settings-pill-short {
   height: 44px;
   border-radius: 22px;
 }
-.watch-settings-icon-tall {
+
+  .watch-settings-icon-tall {
   width: 18px;
   height: 18px;
   margin-right: 6px;
 }
-.watch-settings-text-tall {
+
+  .watch-settings-text-tall {
   font-size: 16px;
 }
-.watch-pager-tall {
-  right: 8px;
-  top: 226px;
-}
-.theme-layer, .theme-background {
+
+  .theme-layer, .theme-background {
   width: 100%;
   height: 100%;
 }
-.theme-background {
+
+  .theme-background {
   object-fit: cover;
 }
-.theme-background-single-dial {
-  /* Round firmware can round the cover scale down and expose a rim at the screen edge. */
+
+  .theme-background-single-dial {
+  
   position: absolute;
   left: -3px;
   top: -3px;
   width: 102%;
   height: 102%;
 }
-.theme-panel-day {
+
+  .theme-panel-day {
   background-color: rgba(243, 248, 252, 0.93);
   border-color: #a7becc;
 }
-.theme-panel-night {
+
+  .theme-panel-night {
   background-color: rgba(20, 34, 53, 0.91);
   border-color: #405976;
 }
-.theme-confirmation-day {
+
+  .theme-confirmation-day {
   background-color: #f4f8fc;
 }
-.theme-tile-day, .theme-tile-night, .theme-tile-icon {
+
+  .theme-tile-day, .theme-tile-night, .theme-tile-icon {
   border-width: 0px;
 }
-.theme-tile-day {
+
+  .theme-tile-day {
   background-color: rgba(243, 248, 252, 0.63);
 }
-.theme-tile-night {
+
+  .theme-tile-night {
   background-color: rgba(29, 44, 67, 0.68);
 }
-.theme-tile-icon {
+
+  .theme-tile-icon {
   background-color: rgba(0, 0, 0, 0);
 }
-.watch-cell-paused {
-  border-width: 0px;
-  background-color: rgba(18, 28, 42, 0.56);
-}
-.watch-cell-ready {
+
+  .watch-cell-ready {
   border-width: 0px;
   background-color: rgba(29, 44, 67, 0.72);
 }
-.watch-cell-active {
+
+  .watch-cell-active {
   border-width: 0px;
   background-color: rgba(24, 98, 232, 0.62);
 }
-.watch-cell-paused-day {
+
+  .watch-cell-paused-day {
   border-width: 0px;
   background-color: rgba(224, 234, 242, 0.48);
 }
-.watch-cell-ready-day {
+
+  .watch-cell-ready-day {
   border-width: 0px;
   background-color: rgba(243, 248, 252, 0.76);
 }
-.watch-cell-active-day {
+
+  .watch-cell-active-day {
   border-width: 0px;
   background-color: rgba(142, 197, 255, 0.88);
 }
-.tile-paused {
-  border-width: 0px;
-  background-color: rgba(20, 30, 42, 0.55);
-}
-.tile-active {
+
+  .tile-active {
   border-width: 0px;
   background-color: rgba(24, 98, 232, 0.58);
 }
-.tile-paused-day {
+
+  .tile-paused-day {
   border-width: 0px;
   background-color: rgba(224, 234, 242, 0.45);
 }
-.tile-active-day {
+
+  .tile-active-day {
   border-width: 0px;
   background-color: rgba(142, 197, 255, 0.86);
 }
-.range-summary {
-  width: 100%;
-  flex-direction: column;
-  align-items: center;
-  margin-top: 4px;
-}
-.range-total {
+
+  .range-total {
   font-size: 46px;
   text-align: center;
 }
-.range-breakdown {
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-}
-.range-breakdown-summary {
-  width: 100%;
-  margin-bottom: 3px;
-}
-.range-breakdown-reading {
-  margin: 0 7px;
-  align-items: center;
-}
-.range-breakdown-icon {
-  width: 20px;
-  height: 20px;
-  margin-right: 4px;
-  object-fit: contain;
-}
-.range-breakdown-icon-narrow {
-  width: 25px;
-  height: 25px;
-}
-.range-breakdown-value {
-  color: #cbdad8;
-  font-size: 17px;
-  lines: 1;
-}
-.range-breakdown-value-narrow {
-  font-size: 22px;
-}
-.theme-settings-scroll {
+
+  .theme-settings-scroll {
   background-color: #10161b;
 }
-.theme-settings-entry {
+
+  .theme-settings-entry {
   margin-bottom: 12px;
 }
-.theme-fields {
+
+  .theme-fields {
   width: 100%;
   flex-direction: column;
 }
-.theme-picker {
+
+  .theme-picker {
   width: 100%;
   height: 90px;
   margin-bottom: 12px;
@@ -2105,49 +1434,59 @@ export default createGaragePage({ lite: false })
   selected-color: #f4faf8;
   font-size: 22px;
 }
-.square-shell {
+
+  .square-shell {
   width: 100%;
   height: 100%;
   padding: 11px 15px 0;
   flex-direction: column;
   align-items: center;
 }
-.square-shell-classic {
+
+  .square-shell-classic {
   background-color: #0b141e;
   background: linear-gradient(to bottom, #172937, #0b141e);
 }
-.square-shell-night {
+
+  .square-shell-night {
   background-color: rgba(11, 20, 30, 0.79);
 }
-.square-shell-day {
+
+  .square-shell-day {
   background-color: rgba(229, 244, 246, 0.83);
 }
-.square-shell-online-night {
+
+  .square-shell-online-night {
   background-color: rgba(11, 20, 30, 0.28);
 }
-.square-shell-online-day {
+
+  .square-shell-online-day {
   background-color: rgba(229, 244, 246, 0.34);
 }
-.square-header {
+
+  .square-header {
   width: 306px;
   height: 92px;
   flex-shrink: 0;
   align-items: flex-start;
 }
-.square-header-tools {
+
+  .square-header-tools {
   width: 88px;
   flex-shrink: 0;
   flex-direction: column;
   align-items: center;
 }
-.square-identity {
+
+  .square-identity {
   flex: 1;
   min-width: 0;
   padding-left: 8px;
   flex-direction: column;
   align-items: flex-start;
 }
-.square-model {
+
+  .square-model {
   width: 100%;
   height: 38px;
   color: #f2f7fa;
@@ -2156,18 +1495,21 @@ export default createGaragePage({ lite: false })
   lines: 1;
   text-overflow: ellipsis;
 }
-.square-states {
+
+  .square-states {
   width: 76px;
   height: 38px;
   flex-direction: column;
   align-items: flex-start;
 }
-.square-state {
+
+  .square-state {
   height: 19px;
   flex-shrink: 0;
   align-items: center;
 }
-.square-state-text {
+
+  .square-state-text {
   max-width: 76px;
   color: #e0ebf0;
   font-size: 15px;
@@ -2175,7 +1517,8 @@ export default createGaragePage({ lite: false })
   lines: 1;
   text-overflow: ellipsis;
 }
-.square-dot {
+
+  .square-dot {
   width: 6px;
   height: 6px;
   margin-right: 5px;
@@ -2183,20 +1526,24 @@ export default createGaragePage({ lite: false })
   border-radius: 3px;
   background-color: #f0b77a;
 }
-.square-dot-online {
+
+  .square-dot-online {
   background-color: #62cba0;
 }
-.square-utility {
+
+  .square-utility {
   height: 42px;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
 }
-.square-refresh {
+
+  .square-refresh {
   height: 32px;
   padding-right: 8px;
 }
-.square-refresh-text {
+
+  .square-refresh-text {
   min-width: 34px;
   max-width: 144px;
   margin-left: 4px;
@@ -2206,40 +1553,47 @@ export default createGaragePage({ lite: false })
   lines: 1;
   text-overflow: ellipsis;
 }
-.square-settings {
+
+  .square-settings {
   width: 54px;
   height: 52px;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
 }
-.square-settings-face {
+
+  .square-settings-face {
   width: 100%;
   border-radius: 11px;
   border-width: 1px;
   border-color: #2a3c4a;
   background-color: #172934;
 }
-.square-settings-face-day {
+
+  .square-settings-face-day {
   border-color: #b6d0d5;
   background-color: rgba(238, 248, 249, 0.88);
 }
-.square-icon {
+
+  .square-icon {
   width: 15px;
   height: 15px;
   flex-shrink: 0;
   object-fit: contain;
 }
-.square-settings-icon {
+
+  .square-settings-icon {
   width: 23px;
   height: 23px;
 }
-.square-hero {
+
+  .square-hero {
   width: 306px;
   height: 73px;
   flex-shrink: 0;
 }
-.square-car {
+
+  .square-car {
   position: absolute;
   left: 0;
   top: -18px;
@@ -2247,48 +1601,57 @@ export default createGaragePage({ lite: false })
   height: 112px;
   object-fit: contain;
 }
-.square-summary {
+
+  .square-summary {
   width: 306px;
   height: 49px;
   flex-shrink: 0;
   align-items: center;
 }
-.square-total {
+
+  .square-total {
   width: 127px;
   height: 49px;
   margin-right: 2px;
   align-items: flex-end;
 }
-.square-range {
+
+  .square-range {
   color: #f2f7fa;
   font-size: 42px;
   font-weight: bold;
   lines: 1;
   text-overflow: ellipsis;
 }
-.square-range-compact {
+
+  .square-range-compact {
   max-width: 97px;
   font-size: 34px;
 }
-.square-unit {
+
+  .square-unit {
   margin: 0 0 7px 3px;
   color: #a9bac8;
   font-size: 14px;
 }
-.square-energy {
+
+  .square-energy {
   flex: 1;
   align-items: center;
 }
-.square-energy-item {
+
+  .square-energy-item {
   flex: 1;
   margin-left: 6px;
   flex-direction: column;
 }
-.square-energy-reading {
+
+  .square-energy-reading {
   height: 23px;
   align-items: center;
 }
-.square-energy-value {
+
+  .square-energy-value {
   margin-left: 4px;
   flex: 1;
   color: #f2f7fa;
@@ -2297,55 +1660,68 @@ export default createGaragePage({ lite: false })
   lines: 1;
   text-overflow: ellipsis;
 }
-.square-track {
+
+  .square-track {
   width: 100%;
   height: 3px;
   margin-top: 4px;
   border-radius: 2px;
   background-color: #29404d;
 }
-.square-track-day {
+
+  .square-track-day {
   background-color: #bed1d6;
 }
-.square-fill {
+
+  .square-fill {
   height: 3px;
   border-radius: 2px;
 }
-.square-fill-electric {
+
+  .square-fill-electric {
   background-color: #86dced;
 }
-.square-fill-fuel {
+
+  .square-fill-fuel {
   background-color: #f4bd83;
 }
-.square-fill-electric-day {
+
+  .square-fill-electric-day {
   background-color: #126d81;
 }
-.square-fill-fuel-day {
+
+  .square-fill-fuel-day {
   background-color: #aa631d;
 }
-.square-divider {
+
+  .square-divider {
   width: 306px;
   height: 1px;
   margin: 3px 0 4px;
   flex-shrink: 0;
   background-color: #243645;
 }
-.square-divider-day {
+
+  .square-divider-day {
   background-color: #b1c8cc;
 }
-.square-grid {
+
+  .square-grid {
   width: 306px;
   flex-shrink: 0;
   flex-direction: column;
 }
-.square-row {
+
+  .square-row {
   width: 100%;
   justify-content: space-between;
 }
-.square-row-lower {
+
+  .square-row-lower {
   margin-top: 7px;
 }
-.square-tile {
+
+  .square-tile {
   width: 149px;
   height: 48px;
   padding: 0 11px;
@@ -2356,60 +1732,72 @@ export default createGaragePage({ lite: false })
   border-color: #2a3c4a;
   background-color: #172531;
 }
-.square-tile-day {
+
+  .square-tile-day {
   border-color: #dfeeed;
   background-color: rgba(239, 247, 248, 0.92);
 }
-.square-key {
+
+  .square-key {
   border-color: #366475;
   background-color: #193341;
 }
-.square-key-day {
+
+  .square-key-day {
   border-color: #a4d6dc;
   background-color: #d9f3f5;
 }
-.square-tile-single {
+
+  .square-tile-single {
   width: 100%;
   justify-content: center;
 }
-.square-tile-compact {
+
+  .square-tile-compact {
   width: 97px;
   padding: 0 2px;
 }
-.square-tile-trio {
+
+  .square-tile-trio {
   width: 97px;
   height: 103px;
   padding: 0 5px;
   flex-direction: column;
   justify-content: center;
 }
-.square-tile-icon {
+
+  .square-tile-icon {
   width: 23px;
   height: 23px;
   flex-shrink: 0;
   object-fit: contain;
 }
-.square-tile-copy {
+
+  .square-tile-copy {
   margin-left: 8px;
   flex-direction: column;
   justify-content: center;
 }
-.square-tile-copy-trio {
+
+  .square-tile-copy-trio {
   margin: 6px 0 0;
   align-items: center;
 }
-.square-tile-label {
+
+  .square-tile-label {
   max-width: 88px;
   font-size: 14px;
   font-weight: bold;
   lines: 1;
   text-overflow: ellipsis;
 }
-.square-tile-hint {
+
+  .square-tile-hint {
   font-size: 10px;
   lines: 1;
 }
-.square-empty {
+
+  .square-empty {
   width: 100%;
   height: 103px;
   padding: 0 12px;
@@ -2418,100 +1806,121 @@ export default createGaragePage({ lite: false })
   text-align: center;
   lines: 3;
 }
-.flat-shell-rect {
+
+  .flat-shell-rect {
   padding-top: 16px;
   padding-bottom: 12px;
 }
-.flat-shell-tall {
+
+  .flat-shell-tall {
   padding-top: 18px;
   padding-bottom: 20px;
   justify-content: space-between;
 }
-.flat-hero-rect {
+
+  .flat-hero-rect {
   flex-grow: 1;
   max-height: 184px;
   padding: 2px 0;
 }
-.flat-car-rect {
+
+  .flat-car-rect {
   left: 0;
   top: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
-.flat-car-tall {
+
+  .flat-car-tall {
   left: 0;
   top: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
-.flat-grid-rect {
+
+  .flat-grid-rect {
   min-height: 103px;
   justify-content: center;
 }
-.flat-grid-tall {
+
+  .flat-grid-tall {
   min-height: 129px;
 }
-.flat-tile-tall {
+
+  .flat-tile-tall {
   height: 61px;
 }
-.flat-trio-tall {
+
+  .flat-trio-tall {
   height: 129px;
 }
-.theme-ink-day {
+
+  .theme-ink-day {
   color: #152c3c;
 }
-.theme-muted-day {
+
+  .theme-muted-day {
   color: #415b6c;
 }
-.theme-control-day {
+
+  .theme-control-day {
   background-color: #dbe8f0;
   border-color: #a7becc;
   color: #152c3c;
   selected-color: #126052;
 }
-.theme-stage-day {
+
+  .theme-stage-day {
   background-color: #e7eff4;
 }
-.theme-stage-night {
+
+  .theme-stage-night {
   background-color: #0d1626;
 }
-.round-dial {
+
+  .round-dial {
   width: 100%;
   height: 100%;
   padding-top: 30px;
   flex-direction: column;
   align-items: center;
 }
-.round-dial-reveal {
+
+  .round-dial-reveal {
   animation-name: round-dial-in;
   animation-duration: 180ms;
   animation-timing-function: ease-out;
 }
-@keyframes round-dial-in {
+
+  @keyframes round-dial-in {
   0% { opacity: 0.3; }
   100% { opacity: 1; }
 }
-.round-name {
+
+  .round-name {
   width: 170px;
   height: 21px;
   font-size: 15px;
   font-weight: bold;
 }
-.round-car {
+
+  .round-car {
   width: 212px;
   height: 72px;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
 }
-.round-car,
+
+  .round-car,
 .round-icon,
 .round-tile-icon {
   object-fit: contain;
 }
-.round-name,
+
+  .round-name,
 .round-total,
 .round-motion,
 .round-energy-value,
@@ -2522,7 +1931,8 @@ export default createGaragePage({ lite: false })
   lines: 1;
   text-overflow: ellipsis;
 }
-.round-summary,
+
+  .round-summary,
 .round-energy,
 .round-meta {
   width: 224px;
@@ -2530,60 +1940,74 @@ export default createGaragePage({ lite: false })
   align-items: center;
   justify-content: center;
 }
-.round-summary {
+
+  .round-summary {
   height: 25px;
 }
-.round-total {
+
+  .round-total {
   font-size: 20px;
   font-weight: bold;
 }
-.round-motion-group {
+
+  .round-motion-group {
   margin-left: 9px;
   align-items: center;
 }
-.round-motion {
+
+  .round-motion {
   max-width: 86px;
   font-size: 12px;
 }
-.round-energy {
+
+  .round-energy {
   height: 23px;
 }
-.round-energy-item {
+
+  .round-energy-item {
   width: 96px;
   margin: 0 3px;
   flex-direction: column;
   align-items: center;
 }
-.round-energy-reading {
+
+  .round-energy-reading {
   height: 17px;
   align-items: center;
   justify-content: center;
 }
-.round-icon {
+
+  .round-icon {
   width: 13px;
   height: 13px;
   margin-right: 4px;
 }
-.round-energy-value,
+
+  .round-energy-value,
 .round-meta-text {
   font-size: 12px;
 }
-.round-energy-track {
+
+  .round-energy-track {
   width: 78px;
   height: 2px;
   margin-top: 1px;
   background-color: #3a4653;
 }
-.round-energy-track-day {
+
+  .round-energy-track-day {
   background-color: #afbec6;
 }
-.round-energy-fill {
+
+  .round-energy-fill {
   height: 2px;
 }
-.round-meta {
+
+  .round-meta {
   height: 26px;
 }
-.round-refresh {
+
+  .round-refresh {
   width: 144px;
   height: 24px;
   border-radius: 12px;
@@ -2591,31 +2015,37 @@ export default createGaragePage({ lite: false })
   align-items: center;
   justify-content: center;
 }
-.round-mode {
+
+  .round-mode {
   width: 74px;
   margin-left: 4px;
 }
-.round-grid {
+
+  .round-grid {
   width: 232px;
   height: 92px;
   flex-shrink: 0;
   flex-direction: column;
   align-items: center;
 }
-.round-row {
+
+  .round-row {
   width: 224px;
   height: 44px;
   flex-shrink: 0;
   justify-content: space-around;
 }
-.round-row-lower {
+
+  .round-row-lower {
   width: 188px;
   margin-top: 4px;
 }
-.round-row-single {
+
+  .round-row-single {
   margin-top: 21px;
 }
-.round-tile {
+
+  .round-tile {
   width: 104px;
   height: 44px;
   border-radius: 13px;
@@ -2623,43 +2053,52 @@ export default createGaragePage({ lite: false })
   align-items: center;
   justify-content: center;
 }
-.round-tile-lower {
+
+  .round-tile-lower {
   width: 88px;
 }
-.round-tile-trio {
+
+  .round-tile-trio {
   width: 70px;
 }
-.round-tile-icon {
+
+  .round-tile-icon {
   width: 18px;
   height: 18px;
 }
-.round-tile-label {
+
+  .round-tile-label {
   margin-top: 0;
   font-size: 13px;
   line-height: 14px;
 }
-.round-tile-hint {
+
+  .round-tile-hint {
   margin-top: 0;
   font-size: 10px;
   line-height: 11px;
 }
-.round-empty {
+
+  .round-empty {
   width: 194px;
   margin-top: 22px;
   font-size: 13px;
   lines: 2;
 }
-.round-settings {
+
+  .round-settings {
   width: 76px;
   height: 30px;
   padding: 0;
   border-radius: 15px;
   flex-shrink: 0;
 }
-.round-ink-day {
+
+  .round-ink-day {
   color: #172f42;
 }
-.round-surface-day {
+
+  .round-surface-day {
   background-color: rgba(243, 248, 252, 0.84);
 }
 </style>
