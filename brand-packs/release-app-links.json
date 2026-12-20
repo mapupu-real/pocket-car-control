@@ -4,7 +4,8 @@
     "delegate_permission/common.handle_all_urls"
   ],
   "sha256CertFingerprints": [
-    "51:21:9F:2D:15:84:9D:11:9B:C5:3B:10:46:CF:7E:58:61:FA:80:69:19:50:48:50:D6:78:EB:54:38:DB:D3:D7"
+    "51:21:9F:2D:15:84:9D:11:9B:C5:3B:10:46:CF:7E:58:61:FA:80:69:19:50:48:50:D6:78:EB:54:38:DB:D3:D7",
+    "CC:0C:3A:4B:B1:EF:07:45:25:3D:9C:AF:C6:A0:A1:41:D6:92:D8:FB:8D:F8:14:1B:E8:9A:DE:E3:CE:05:E8:C8"
   ],
   "disallowedFingerprints": [
     "7F:E3:06:83:87:96:30:A0:93:90:49:E4:2E:8B:0A:88:64:C2:90:60:C0:4F:ED:96:9F:30:0E:97:73:EA:14:3D"
