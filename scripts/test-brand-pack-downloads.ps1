@@ -1,4 +1,4 @@
-# Run after build.ps1 -IncludeInstaller. Verifies mirror bundle excludes brand packs and built APKs are non-debuggable.
+﻿# Run after build.ps1 -IncludeInstaller. Verifies mirror bundle excludes brand packs and built APKs are non-debuggable.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $manifest = Get-Content -LiteralPath "$root/band/src/manifest.json" -Raw | ConvertFrom-Json
@@ -54,6 +54,9 @@ foreach ($pkg in 'wrist-car-control-installer.apk', 'pocket-car-control.apk', 'w
     if (!$html.Contains($pkg)) {
         throw "Mirror index.html is missing core package link: $pkg"
     }
+}
+if ($html -match '(?i)cloudflare') {
+    throw 'Mirror index.html must not expose Cloudflare branding copy.'
 }
 if ($html.Contains('.brandpack')) {
     throw 'Mirror index.html must not expose .brandpack download links (managed via in-app Brand Resource Center).'
