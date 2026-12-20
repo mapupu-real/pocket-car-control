@@ -132,6 +132,31 @@ final class WidgetTree {
                 text(motion), text(named(root, config.time)), now, zone);
     }
 
+    String diagnoseInvalidReading(View root, long now, ZoneId zone, long previousTime) {
+        if (loading(root)) return "widget_loading";
+        if (config.external()) {
+            String reason = config.pack.diagnoseEmpty(
+                    name -> text(named(root, name)),
+                    name -> named(root, name) != null,
+                    names -> firstProgressPercent(root, names),
+                    now,
+                    zone,
+                    android.text.format.DateFormat.is24HourFormat(root.getContext()));
+            if (!reason.isEmpty()) return reason;
+            VehicleStatus update = read(root, now, zone);
+            return update.updatedAt() > 0 && update.updatedAt() < previousTime ? "time_rollback" : "reading_pending";
+        }
+        if (showsGuest(root)) return "guest_or_unavailable";
+        VehicleStatus update = read(root, now, zone);
+        if (update.updatedAt() > 0) {
+            return update.updatedAt() < previousTime ? "time_rollback" : "reading_pending";
+        }
+        String label = text(named(root, config.time));
+        if (label.isEmpty()) return "time_empty";
+        if (WidgetReadings.parseTimestamp(label, now, zone) == 0) return "time_unparsed";
+        return "energy_empty";
+    }
+
     boolean loading(View root) {
         return config.loading.stream().anyMatch(name -> activeLoadingView(named(root, name)));
     }
@@ -506,10 +531,10 @@ final class WidgetTree {
     private String iconIdentity(View root, String version, String slot, WidgetIcons.Match match, boolean activeSlotView) {
         String extra = config.pack == null ? ""
                 : "|" + text(named(root, config.pack.total()))
-                + "|" + text(named(root, config.pack.electric()))
-                + "|" + text(named(root, config.pack.battery()))
-                + "|" + text(named(root, config.pack.fuel()))
-                + "|" + text(named(root, config.pack.fuelPercentField()))
+                + "|" + firstVisibleText(root, config.pack.electrics())
+                + "|" + firstVisibleText(root, config.pack.batteries())
+                + "|" + firstVisibleText(root, config.pack.fuels())
+                + "|" + firstVisibleText(root, config.pack.fuelPercentFields())
                 + "|" + firstVisibleText(root, config.pack.charges())
                 + "|" + firstVisibleText(root, config.pack.times());
         return version + "|" + slot + (activeSlotView ? "|on|" : "|") + match.action().id + "|" + match.lockState() + "|"

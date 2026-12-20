@@ -44,6 +44,12 @@ final class WidgetReadings {
 
     private WidgetReadings() {}
 
+    static long parseTimestamp(String updateLabel, long receivedAt, ZoneId zone) {
+        if (updateLabel == null) return 0;
+        Matcher time = UPDATED.matcher(updateLabel.trim());
+        return time.find() ? parseTime(time, receivedAt, zone) : 0;
+    }
+
     static VehicleStatus parse(Distance total, Energy electric, Energy fuel, String motion,
                                String updateLabel, long receivedAt, ZoneId zone) {
         return parse(BrandConfig.GALAXY, total, electric, fuel, motion, updateLabel, receivedAt, zone);
@@ -52,8 +58,7 @@ final class WidgetReadings {
     static VehicleStatus parse(BrandConfig config, Distance total, Energy electric, Energy fuel, String motion,
                                String updateLabel, long receivedAt, ZoneId zone) {
         String label = updateLabel.trim();
-        Matcher time = UPDATED.matcher(label);
-        long updatedAt = time.find() ? parseTime(time, receivedAt, zone) : 0;
+        long updatedAt = parseTimestamp(label, receivedAt, zone);
         if (updatedAt == 0) return VehicleStatus.EMPTY;
 
         Integer totalKm = total.kilometers();

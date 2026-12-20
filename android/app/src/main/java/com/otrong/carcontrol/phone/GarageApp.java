@@ -679,10 +679,12 @@ public final class GarageApp extends Application {
         String model = (Build.MANUFACTURER + " " + Build.MODEL).trim();
         GalaxyWidgets.Card card = widgets == null ? null : widgets.primary();
         boolean validReading = card != null && widgets.hasValidReading(card.id);
+        String invalidReason = card != null && !validReading ? widgets.invalidReadingReason() : "";
         String snapshot = WearDiagnostics.formatWidgetSnapshot(
                 brand,
                 card != null,
                 validReading,
+                invalidReason,
                 isArmed(),
                 widgets == null ? java.util.Map.of() : widgets.resolve());
         if (brand == BrandConfig.LYNKCO) snapshot += lynkKey.diagnostic();

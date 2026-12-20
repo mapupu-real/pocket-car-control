@@ -18,8 +18,9 @@ import java.util.regex.Pattern;
 record BrandPack(String id, String name, int version, String packageName, String provider,
                  long officialVersion, String certificate, String layout, String vehicleName,
                  String login, String noCar, List<String> noCars, String total, String totalUnit, String totalLabel,
-                 String electric, String battery, List<String> electricBars,
-                 String fuel, String fuelPercentField, String deputyFuel, List<String> fuelBars, String charge, List<String> charges,
+                 String electric, List<String> electrics, String battery, List<String> batteries, List<String> electricBars,
+                 String fuel, List<String> fuels, String fuelPercentField, List<String> fuelPercentFields,
+                 String deputyFuel, List<String> fuelBars, String charge, List<String> charges,
                  String motion, String time, List<String> times, OwnerLayout owner, LiAuto.Profile controls, OwnerButtons ownerButtons,
                  int minPhoneVersionCode, String officialVersionName, BrandIcon icon, BrandIcon darkIcon,
                  String changeNotes, String payloadSha256) {
@@ -40,8 +41,22 @@ record BrandPack(String id, String name, int version, String packageName, String
     private static final Pattern UNAVAILABLE = Pattern.compile(
             "未登录|登录已?失效|未选择车辆|无可用车辆|暂无车辆|无车辆|未绑定|离线|升级中|OTA|不可用|当前车辆不支持|车端已关闭数据分享|开启你的蔚来之旅|开启乐道之旅|开启您的爱车之旅|开启您的随车管家|绑定爱车并激活车控|暂时不支持此功能|维修中|开启您的爱车生活|车型适配中");
 
-    record OwnerLayout(String panel, String loading, String electricUnit, String fuelUnit,
-                       String batteryUnit, List<String> batteryBars) {}
+    private record NormalizedStamp(String stamp, int seconds) {}
+
+    record OwnerLayout(String panel, String loading,
+                       String electricUnit, List<String> electricUnits,
+                       String fuelUnit, List<String> fuelUnits,
+                       String batteryUnit, List<String> batteryUnits,
+                       List<String> batteryBars) {
+        OwnerLayout(String panel, String loading, String electricUnit, String fuelUnit,
+                    String batteryUnit, List<String> batteryBars) {
+            this(panel, loading,
+                    electricUnit, electricUnit.isEmpty() ? List.of() : List.of(electricUnit),
+                    fuelUnit, fuelUnit.isEmpty() ? List.of() : List.of(fuelUnit),
+                    batteryUnit, batteryUnit.isEmpty() ? List.of() : List.of(batteryUnit),
+                    batteryBars);
+        }
+    }
 
     record BrandIcon(String path, String sha256) {
         private static final String PATH = "[a-z0-9][a-z0-9-]{0,23}/v[1-9][0-9]{0,5}/[a-z0-9][a-z0-9._-]{0,47}\\.(webp|png)";
@@ -87,9 +102,17 @@ record BrandPack(String id, String name, int version, String packageName, String
         String packageName = field(value, "packageName", "[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
         JSONObject fields = value.getJSONObject("fields");
         JSONObject panel = value.optJSONObject("ownerLayout");
-        OwnerLayout owner = panel == null ? null : new OwnerLayout(resource(panel, "panel"),
-                resource(panel, "loading"), resource(panel, "electricUnit"), resource(panel, "fuelUnit"),
-                resource(panel, "batteryUnit"), resources(panel, "batteryBars"));
+        OwnerLayout owner = null;
+        if (panel != null) {
+            List<String> ownerElectricUnits = resourceOrList(panel, "electricUnit", false);
+            List<String> ownerFuelUnits = resourceOrList(panel, "fuelUnit", false);
+            List<String> ownerBatteryUnits = resourceOrList(panel, "batteryUnit", false);
+            owner = new OwnerLayout(resource(panel, "panel"), resource(panel, "loading"),
+                    ownerElectricUnits.get(0), ownerElectricUnits,
+                    ownerFuelUnits.get(0), ownerFuelUnits,
+                    ownerBatteryUnits.get(0), ownerBatteryUnits,
+                    resources(panel, "batteryBars"));
+        }
         if (owner != null && value.has("controls")) throw new JSONException("车控配置需要车辆名称字段");
         if (value.has("ownerButtons") && (owner == null || version < 2))
             throw new JSONException("车控按钮需要支持的车主卡片配置");
@@ -129,24 +152,30 @@ record BrandPack(String id, String name, int version, String packageName, String
         String total = optionalField(fields, "total");
         String totalUnit = optionalField(fields, "totalUnit");
         String totalLabel = optionalField(fields, "totalLabel");
-        String electric = fields.has("electric") ? resource(fields, "electric") : "";
-        String fuel = fields.has("fuel") ? resource(fields, "fuel") : "";
-        String fuelPercentField = optionalField(fields, "fuelPercent");
-        if (electric.isEmpty() && fuel.isEmpty() && fuelPercentField.isEmpty() && total.isEmpty()) {
+        List<String> electrics = resourceOrList(fields, "electric", true);
+        String electric = electrics.isEmpty() ? "" : electrics.get(0);
+        List<String> fuels = resourceOrList(fields, "fuel", true);
+        String fuel = fuels.isEmpty() ? "" : fuels.get(0);
+        List<String> fuelPercentFields = resourceOrList(fields, "fuelPercent", true);
+        String fuelPercentField = fuelPercentFields.isEmpty() ? "" : fuelPercentFields.get(0);
+        boolean optionalEnergyMeta = owner != null || (controls != null && controls.isIconButtons());
+        List<String> batteries = resourceOrList(fields, "battery", optionalEnergyMeta);
+        String battery = batteries.isEmpty() ? "" : batteries.get(0);
+        if (electric.isEmpty() && battery.isEmpty() && fuel.isEmpty() && fuelPercentField.isEmpty() && total.isEmpty()) {
             throw new JSONException("缺少续航或能耗字段");
         }
         String deputyFuel = optionalField(fields, "deputyFuel");
         List<String> electricBars = fields.has("electricBars") ? resources(fields, "electricBars") : List.of();
         List<String> fuelBars = fields.has("fuelBars") ? resources(fields, "fuelBars") : List.of();
-        boolean optionalEnergyMeta = owner != null || (controls != null && controls.isIconButtons());
         List<String> charges = resourceOrList(fields, "charge", optionalEnergyMeta);
         List<String> times = resourceOrList(fields, "time", false);
         return new BrandPack(id, field(value, "name", "[^\\p{C}]{1,24}"), version, packageName,
                 field(value, "provider", "[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)+"),
                 value.getLong("officialVersion"), field(value, "certificate", "[a-f0-9]{64}"), resource(value, "layout"),
                 vehicleName, resource(fields, "login"), noCar, noCars, total, totalUnit, totalLabel,
-                electric, optionalResource(fields, "battery", optionalEnergyMeta), electricBars,
-                fuel, fuelPercentField, deputyFuel, fuelBars, charges.isEmpty() ? "" : charges.get(0), charges,
+                electric, electrics, battery, batteries, electricBars,
+                fuel, fuels, fuelPercentField, fuelPercentFields,
+                deputyFuel, fuelBars, charges.isEmpty() ? "" : charges.get(0), charges,
                 resource(fields, "motion"), times.get(0), times, owner, controls, ownerButtons,
                 minPhoneVersionCode, officialVersionName, icon, darkIcon, changeNotes, normalizedDigest);
     }
@@ -165,10 +194,6 @@ record BrandPack(String id, String name, int version, String packageName, String
 
     private static String optionalField(JSONObject fields, String key) throws JSONException {
         return fields.has(key) ? resource(fields, key) : "";
-    }
-
-    private static String optionalResource(JSONObject fields, String key, boolean allowMissing) throws JSONException {
-        return allowMissing && !fields.has(key) ? "" : resource(fields, key);
     }
 
     private static List<String> resourceOrList(JSONObject fields, String key, boolean allowMissing) throws JSONException {
@@ -250,25 +275,7 @@ record BrandPack(String id, String name, int version, String packageName, String
         return bytes;
     }
 
-    VehicleStatus read(Function<String, String> text, Predicate<String> visible, Function<List<String>, Integer> progressPercent,
-                       long now, ZoneId zone, boolean clock24) {
-        String vehicle = vehicleName.isEmpty() ? "" : text.apply(vehicleName);
-        String status = text.apply(motion);
-        boolean tradCar = "widget_trad_car_4x2".equals(layout);
-        boolean validOwner = owner != null ? visible.test(owner.panel()) && !visible.test(owner.loading())
-                : !vehicleName.isEmpty() ? !vehicle.isEmpty() && !vehicle.matches("--|—|无车辆|选择我的车辆")
-                : controls != null && visible.test(controls.vehicleContainer());
-        if (!validOwner || visible.test(login) || (tradCar && visible.test("layout_no_car"))
-                || noCars.stream().anyMatch(visible) || UNAVAILABLE.matcher(status).find()) {
-            return VehicleStatus.EMPTY;
-        }
-        String distance = electric.isEmpty() ? "" : text.apply(electric);
-        String percent = battery.isEmpty() ? "" : text.apply(battery);
-        if (owner == null && percent.isEmpty() && units(distance, "").percent() != null) {
-            percent = distance;
-            distance = "";
-        }
-        String label = firstText(text, times);
+    private NormalizedStamp normalizeTimestamp(String label, long now, ZoneId zone, boolean clock24) {
         String stamp = TIME_PREFIX.matcher(label.trim()).replaceFirst("").replaceFirst(" *更新$", "").trim();
         int seconds = 0;
         var justNow = JUST_NOW.matcher(stamp);
@@ -306,10 +313,10 @@ record BrandPack(String id, String name, int version, String packageName, String
                 var local = Instant.ofEpochMilli(now).atZone(zone);
                 int hour = Integer.parseInt(clock.group(1));
                 if (owner == null && !clock24) {
-                    if (hour < 1 || hour > 12) return VehicleStatus.EMPTY;
+                    if (hour < 1 || hour > 12) return null;
                     hour = hour % 12 + local.getHour() / 12 * 12;
                     if (hour > local.getHour()) hour -= 12;
-                    if (hour < 0) return VehicleStatus.EMPTY;
+                    if (hour < 0) return null;
                 }
                 stamp = local.toLocalDate() + " " + hour + ":" + clock.group(2);
                 if (clock.group(3) != null) seconds = Integer.parseInt(clock.group(3));
@@ -320,6 +327,34 @@ record BrandPack(String id, String name, int version, String packageName, String
             stamp = datedSeconds.group(1);
             seconds = Integer.parseInt(datedSeconds.group(2));
         }
+        return new NormalizedStamp(stamp, seconds);
+    }
+
+    VehicleStatus read(Function<String, String> text, Predicate<String> visible, Function<List<String>, Integer> progressPercent,
+                       long now, ZoneId zone, boolean clock24) {
+        String vehicle = vehicleName.isEmpty() ? "" : text.apply(vehicleName);
+        String status = text.apply(motion);
+        boolean tradCar = "widget_trad_car_4x2".equals(layout);
+        boolean deepalMedium = "car_app_widget_medium".equals(layout);
+        boolean zhijiNormal = "vehicle_widget_normal".equals(layout);
+        boolean validOwner = owner != null ? visible.test(owner.panel()) && !visible.test(owner.loading())
+                : !vehicleName.isEmpty() ? !vehicle.isEmpty() && !vehicle.matches("--|—|无车辆|选择我的车辆")
+                : controls != null && visible.test(controls.vehicleContainer());
+        if (!validOwner || visible.test(login) || (tradCar && visible.test("layout_no_car"))
+                || noCars.stream().anyMatch(visible) || UNAVAILABLE.matcher(status).find()) {
+            return VehicleStatus.EMPTY;
+        }
+        String distance = firstText(text, electrics);
+        String percent = firstText(text, batteries);
+        if (owner == null && percent.isEmpty() && units(distance, "").percent() != null) {
+            percent = distance;
+            distance = "";
+        }
+        String label = firstText(text, times);
+        NormalizedStamp normalized = normalizeTimestamp(label, now, zone, clock24);
+        if (normalized == null) return VehicleStatus.EMPTY;
+        String stamp = normalized.stamp();
+        int seconds = normalized.seconds();
         String charging = charges.isEmpty() ? "" : firstText(text, charges);
         String detail = status.isEmpty() ? charging : status + (charging.isEmpty() ? "" : " · " + charging);
         if (detail.length() > 80) detail = detail.substring(0, 80);
@@ -330,11 +365,11 @@ record BrandPack(String id, String name, int version, String packageName, String
                     ? new WidgetReadings.Distance(rawTotal, text.apply(totalUnit))
                     : units(rawTotal, "km");
         }
-        var electricDistance = owner == null ? units(distance, "km")
-                : new WidgetReadings.Distance(distance, text.apply(owner.electricUnit()));
-        String rawFuel = fuel.isEmpty() ? "" : text.apply(fuel);
-        var fuelDistance = owner == null ? units(rawFuel, "km")
-                : new WidgetReadings.Distance(rawFuel, text.apply(owner.fuelUnit()));
+        var electricDistance = owner == null ? firstKilometerDistance(text, electrics, distance)
+                : readOwnerDistance(text, electrics, owner.electricUnits());
+        String rawFuel = firstText(text, fuels);
+        var fuelDistance = owner == null ? firstFuelDistance(text, fuels, rawFuel)
+                : readOwnerDistance(text, fuels, owner.fuelUnits());
         if (!deputyFuel.isEmpty()) {
             var deputyDistance = units(text.apply(deputyFuel), "km");
             Integer mainKm = fuelDistance.kilometers();
@@ -345,10 +380,18 @@ record BrandPack(String id, String name, int version, String packageName, String
                 fuelDistance = deputyDistance;
             }
         }
-        Integer electricPercent = owner == null ? units(percent, "%").percent()
-                : new WidgetReadings.Distance(percent, text.apply(owner.batteryUnit())).percent();
-        if (owner != null && electricPercent == null && electricDistance.kilometers() != null) {
-            electricPercent = progressPercent.apply(owner.batteryBars());
+        Integer electricPercent = owner == null ? firstPercent(text, batteries, percent)
+                : readOwnerPercent(text, batteries, owner.batteryUnits());
+        if (deepalMedium && electricPercent == null) {
+            electricPercent = new WidgetReadings.Distance(
+                    text.apply("tvWidgetChargePercent"), text.apply("tvWidgetChargePercentUnit")).percent();
+        }
+        if (owner != null && electricPercent == null) {
+            Integer bar = progressPercent.apply(owner.batteryBars());
+            if (bar != null && (electricDistance.kilometers() != null || !charging.isEmpty()
+                    || (bar > 0 && !distance.contains("--") && !percent.contains("--")))) {
+                electricPercent = bar;
+            }
         }
         if (electricPercent == null && !electricBars.isEmpty()) {
             Integer bar = progressPercent.apply(electricBars);
@@ -357,13 +400,41 @@ record BrandPack(String id, String name, int version, String packageName, String
             }
         }
         Integer fuelPercent = fuelDistance.percent();
-        if (fuelPercent == null && !fuelPercentField.isEmpty()) {
-            fuelPercent = units(text.apply(fuelPercentField), "%").percent();
+        if (fuelPercent == null && !fuelPercentFields.isEmpty()) {
+            fuelPercent = firstPercent(text, fuelPercentFields, "");
         }
         if (fuelPercent == null && !fuelBars.isEmpty()) {
             Integer bar = progressPercent.apply(fuelBars);
             if (bar != null && (!rawFuel.contains("--") || bar > 0)) {
                 fuelPercent = bar;
+            }
+        }
+        if (zhijiNormal) {
+            if (visible.test("left_ll") && electricPercent == null) {
+                String left = text.apply("left_range");
+                electricPercent = units(left, "%").percent();
+                if (electricPercent == null) {
+                    Integer bar = progressPercent.apply(List.of("pb_power_left", "pb_power_left_min"));
+                    if (bar != null && (!left.contains("--") || bar > 0)) {
+                        electricPercent = bar;
+                    }
+                }
+            }
+            if (visible.test("right_ll") && fuelPercent == null) {
+                String right = text.apply("right_range");
+                fuelPercent = units(right, "%").percent();
+                if (fuelPercent == null) {
+                    Integer bar = progressPercent.apply(List.of("pb_power_right", "pb_power_right_min"));
+                    if (bar != null && (!right.contains("--") || bar > 0)) {
+                        fuelPercent = bar;
+                    }
+                }
+            }
+            if (!visible.test("left_ll") && electricPercent == null) {
+                Integer bar = progressPercent.apply(List.of("pb_power_max", "pb_power_middle", "pb_power_min"));
+                if (bar != null && bar > 0 && !distance.contains("--") && !percent.contains("--")) {
+                    electricPercent = bar;
+                }
             }
         }
         if (tradCar) {
@@ -402,7 +473,117 @@ record BrandPack(String id, String name, int version, String packageName, String
                 reading.fuelPercent(), reading.motion(), updated, label);
     }
 
+    String diagnoseEmpty(Function<String, String> text, Predicate<String> visible,
+                         Function<List<String>, Integer> progressPercent,
+                         long now, ZoneId zone, boolean clock24) {
+        if (!VehicleStatus.EMPTY.equals(read(text, visible, progressPercent, now, zone, clock24))) {
+            return "";
+        }
+        String vehicle = vehicleName.isEmpty() ? "" : text.apply(vehicleName);
+        String status = text.apply(motion);
+        boolean tradCar = "widget_trad_car_4x2".equals(layout);
+        if (owner != null && !visible.test(owner.panel())) return "owner_panel_hidden";
+        if (owner != null && visible.test(owner.loading())) return "widget_loading";
+        if (visible.test(login) || (tradCar && visible.test("layout_no_car"))
+                || noCars.stream().anyMatch(visible)) {
+            return "login_or_nocar_overlay";
+        }
+        if (owner == null && !vehicleName.isEmpty()
+                && (vehicle == null || vehicle.isEmpty() || vehicle.matches("--|—|无车辆|选择我的车辆"))) {
+            return "vehicle_name_placeholder";
+        }
+        if (owner == null && vehicleName.isEmpty() && controls != null && !visible.test(controls.vehicleContainer())) {
+            return "vehicle_container_hidden";
+        }
+        if (status != null && UNAVAILABLE.matcher(status).find()) return "status_unavailable";
+        String label = firstText(text, times);
+        if (label.trim().isEmpty()) return "time_empty";
+        NormalizedStamp normalized = normalizeTimestamp(label, now, zone, clock24);
+        if (normalized == null) return "time_unparsed";
+        long parsedTime = WidgetReadings.parseTimestamp(normalized.stamp(), now, zone);
+        if (parsedTime == 0 || parsedTime + normalized.seconds() * 1000L > now + 120_000L) {
+            return "time_unparsed";
+        }
+        String trimmedLabel = label.trim();
+        if ("05-12 12:45".equals(trimmedLabel) || "03-15 12:00".equals(trimmedLabel)) {
+            return "template_placeholder";
+        }
+        return "energy_empty";
+    }
+
+    private static WidgetReadings.Distance firstKilometerDistance(
+            Function<String, String> text, List<String> keys, String fallbackRaw) {
+        for (String key : keys) {
+            String raw = text.apply(key);
+            if (raw == null || raw.trim().isEmpty()) continue;
+            var candidate = units(raw, "km");
+            if (candidate.kilometers() != null) return candidate;
+        }
+        return units(fallbackRaw, "km");
+    }
+
+    private static WidgetReadings.Distance firstFuelDistance(
+            Function<String, String> text, List<String> keys, String fallbackRaw) {
+        for (String key : keys) {
+            String raw = text.apply(key);
+            if (raw == null || raw.trim().isEmpty()) continue;
+            var candidate = units(raw, "km");
+            if (candidate.kilometers() != null || candidate.percent() != null) return candidate;
+        }
+        return units(fallbackRaw, "km");
+    }
+
+    private static Integer firstPercent(Function<String, String> text, List<String> keys, String fallbackRaw) {
+        if (!fallbackRaw.isEmpty()) {
+            Integer direct = units(fallbackRaw, "%").percent();
+            if (direct != null) return direct;
+        }
+        for (String key : keys) {
+            String raw = text.apply(key);
+            if (raw == null || raw.trim().isEmpty()) continue;
+            Integer candidate = units(raw, "%").percent();
+            if (candidate != null) return candidate;
+        }
+        return null;
+    }
+
+    private static WidgetReadings.Distance readOwnerDistance(
+            Function<String, String> text, List<String> values, List<String> unitKeys) {
+        WidgetReadings.Distance firstNonEmpty = null;
+        for (int i = 0; i < values.size(); i++) {
+            String raw = text.apply(values.get(i));
+            if (raw == null || raw.trim().isEmpty()) continue;
+            String unit = resolveOwnerUnit(text, unitKeys, i);
+            var candidate = new WidgetReadings.Distance(raw, unit);
+            if (candidate.kilometers() != null) return candidate;
+            if (firstNonEmpty == null) firstNonEmpty = candidate;
+        }
+        return firstNonEmpty != null ? firstNonEmpty : new WidgetReadings.Distance("", "");
+    }
+
+    private static Integer readOwnerPercent(
+            Function<String, String> text, List<String> values, List<String> unitKeys) {
+        for (int i = 0; i < values.size(); i++) {
+            String raw = text.apply(values.get(i));
+            if (raw == null || raw.trim().isEmpty()) continue;
+            String unit = resolveOwnerUnit(text, unitKeys, i);
+            Integer candidate = new WidgetReadings.Distance(raw, unit).percent();
+            if (candidate != null) return candidate;
+        }
+        return null;
+    }
+
+    private static String resolveOwnerUnit(Function<String, String> text, List<String> unitKeys, int index) {
+        if (unitKeys.isEmpty()) return "";
+        if (index < unitKeys.size()) {
+            String paired = text.apply(unitKeys.get(index));
+            if (paired != null && !paired.trim().isEmpty()) return paired;
+        }
+        return firstText(text, unitKeys);
+    }
+
     private static WidgetReadings.Distance units(String text, String unit) {
-        return new WidgetReadings.Distance(text, text.matches("[0-9]+") ? unit : "");
+        String safe = text == null ? "" : text;
+        return new WidgetReadings.Distance(safe, safe.matches("[0-9]+") ? unit : "");
     }
 }

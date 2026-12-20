@@ -34,6 +34,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -645,6 +646,24 @@ class GalaxyWidgets implements BrandAdapter {
     boolean hasValidReading(int cardId) {
         Card card = primary();
         return card != null && card.id == cardId && card.validReading;
+    }
+
+    String invalidReadingReason() {
+        Card card = primary();
+        if (card == null || hasValidReading(card.id)) return "";
+        if (showsUnavailable(card)) return "unavailable_layout";
+        if (card.view.layout != null && card.view.layout.equals(config.setupLayout)) return "setup_layout";
+        if (config.external() && !config.pack.matchesInstalled(context.getPackageManager())) {
+            return "official_app_" + config.pack.officialState(context.getPackageManager())
+                    .status().name().toLowerCase(Locale.ROOT);
+        }
+        if (!hasNormalLayout(card)) {
+            return card.view.layout == null || card.view.layout.isEmpty()
+                    ? "layout_pending" : "layout_mismatch:" + card.view.layout;
+        }
+        layoutForScan(card);
+        return tree.diagnoseInvalidReading(card.view, System.currentTimeMillis(),
+                ZoneId.systemDefault(), card.latest.updatedAt());
     }
 
     Card primary() {
