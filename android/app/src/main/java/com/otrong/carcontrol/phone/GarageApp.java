@@ -618,6 +618,14 @@ public final class GarageApp extends Application {
         return theme;
     }
 
+    static JSONObject sanitizeBlueOsTheme(JSONObject rawTheme) throws JSONException {
+        JSONObject copy = new JSONObject(rawTheme.toString());
+        copy.remove("online");
+        copy.remove(ThemeConfig.FOLLOW_TOKEN);
+        copy.remove(WearThemeSync.RETRY_TOKEN);
+        return copy;
+    }
+
     BandDisplay bandDisplay() { return bandDisplay; }
 
     void selectBandDisplay(boolean twoPage) {
@@ -1179,8 +1187,10 @@ public final class GarageApp extends Application {
                     }
                     if (session.transport() == ModuleRegistry.Wear.BLUEOS_BLE) {
                         hello.put("features", new JSONArray().put("confirm").put("cancel").put("refresh")
-                                .put(BandMessage.COMPACT_EXECUTE_ACK));
-                        hello.remove("theme");
+                                .put(ThemeConfig.FEATURE).put(BandDisplay.FEATURE).put(BandMessage.COMPACT_EXECUTE_ACK));
+                        hello.put("theme", sanitizeBlueOsTheme(wearableThemeReply()))
+                                .put("bandDisplay", bandDisplay.json())
+                                .put("autoExitSeconds", wearableAutoExitSeconds);
                         return hello;
                     }
                     hello.getJSONArray("features").put(BandMessage.COMPACT_EXECUTE_ACK).put(WearThemeSync.FEATURE);
@@ -1189,7 +1199,7 @@ public final class GarageApp extends Application {
                 case "status" -> {
                     updateThemeSync(session, request.themeSync());
                     if (request.themeDay() != null) nodeThemeDay.put(session, request.themeDay());
-                    if (session.transport() == ModuleRegistry.Wear.VELA) saveBandDisplay(bandDisplay.accept(request.bandDisplay()));
+                    if (session.transport() == ModuleRegistry.Wear.VELA || session.transport() == ModuleRegistry.Wear.BLUEOS_BLE) saveBandDisplay(bandDisplay.accept(request.bandDisplay()));
                     reply(session, request, "ready", brand.readOnly() && widgets.read().updatedAt() == 0
                             ? "暂无官方车况，请在手机打开官方 App" : "已读取手机车况");
                 }
@@ -1282,7 +1292,9 @@ public final class GarageApp extends Application {
                 response.remove("actionIcons");
                 response.remove("carImageHash");
                 response.remove("carImageChunks");
-                response.remove("theme");
+                response.put("theme", sanitizeBlueOsTheme(wearableThemeReply()))
+                        .put("bandDisplay", bandDisplay.json())
+                        .put("autoExitSeconds", wearableAutoExitSeconds);
             }
             return response;
         });

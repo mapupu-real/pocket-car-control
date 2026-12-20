@@ -1,5 +1,9 @@
 package com.otrong.carcontrol.phone;
 
+import com.otrong.carcontrol.appearance.ThemeConfig;
+import com.otrong.carcontrol.appearance.WearThemeSync;
+
+import org.json.JSONObject;
 import org.junit.Test;
 
 import java.util.List;
@@ -90,7 +94,8 @@ public final class PhoneControllersTest {
         assertFalse(WearDeviceMode.BLUEOS.runsVela());
         assertFalse(WearDeviceMode.BLUEOS.runsSpp());
         assertTrue(WearDeviceMode.BLUEOS.runsBlueOs());
-        assertFalse(WearDeviceMode.BLUEOS.showsThemePreview());
+        assertTrue(WearDeviceMode.BLUEOS.showsVelaBandControls());
+        assertTrue(WearDeviceMode.BLUEOS.showsThemePreview());
 
         assertEquals("穿戴设备类型 · 安卓手表 APK", WearDeviceMode.buttonLabel(WearDeviceMode.ANDROID_WATCH));
         assertEquals(4, WearDeviceMode.dialogChoiceLabels().length);
@@ -100,5 +105,25 @@ public final class PhoneControllersTest {
         assertTrue(WearLink.supportsConfigBroadcast(ModuleRegistry.Wear.VELA));
         assertTrue(WearLink.supportsConfigBroadcast(ModuleRegistry.Wear.SPP));
         assertTrue(WearLink.supportsConfigBroadcast(ModuleRegistry.Wear.BLUEOS_BLE));
+    }
+
+    @Test public void sanitizeBlueOsThemePreservesBuiltInSceneAndStripsOnlineTokens() throws Exception {
+        JSONObject raw = new JSONObject()
+                .put("themeId", "ridge")
+                .put("mode", "fixed")
+                .put("variant", "night")
+                .put("dayStartMinute", 360)
+                .put("nightStartMinute", 1080)
+                .put("online", new JSONObject().put("id", "custom_photo"))
+                .put(ThemeConfig.FOLLOW_TOKEN, "tok_follow")
+                .put(WearThemeSync.RETRY_TOKEN, "tok_retry");
+
+        JSONObject cleaned = GarageApp.sanitizeBlueOsTheme(raw);
+        assertEquals("ridge", cleaned.getString("themeId"));
+        assertEquals("fixed", cleaned.getString("mode"));
+        assertEquals("night", cleaned.getString("variant"));
+        assertFalse(cleaned.has("online"));
+        assertFalse(cleaned.has(ThemeConfig.FOLLOW_TOKEN));
+        assertFalse(cleaned.has(WearThemeSync.RETRY_TOKEN));
     }
 }

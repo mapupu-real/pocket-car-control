@@ -1,0 +1,130 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import {
+  DEFAULT_CAR_IMAGE,
+  THEME_SCENES,
+  resolveActionIcon,
+  resolveConfirmIcon,
+  resolveRoundCarImage,
+  resolveThemeArt
+} from '../src/lib/appearance.mjs'
+import { ACTIONS } from '../src/lib/garage-controller.mjs'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const watchRoot = path.resolve(__dirname, '..')
+const srcRoot = path.join(watchRoot, 'src')
+
+function collectFiles(dir) {
+  const results = []
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) results.push(...collectFiles(full))
+    else if (/\.(js|mjs|ux)$/.test(entry.name)) results.push(full)
+  }
+  return results
+}
+
+function stripComments(source) {
+  return source
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/.*$/gm, '$1')
+}
+
+test('BlueOS watch source files avoid forbidden runtime globals and unsupported CSS properties', () => {
+  const forbidden = [
+    /\bglobalThis\b/,
+    /\bBigInt\b/,
+    /\bTextEncoder\b/,
+    /\bTextDecoder\b/,
+    /\bBuffer\b/,
+    /\bwindow\b/,
+    /\bprocess\b/,
+    /\bescape\s*\(/,
+    /\bunescape\s*\(/,
+    /\bsetBigUint64\b/,
+    /\bgetBigUint64\b/
+  ]
+  const files = collectFiles(srcRoot)
+  assert.ok(files.length >= 7, 'expected watch source files')
+  for (const file of files) {
+    const rel = path.relative(watchRoot, file)
+    const stripped = stripComments(fs.readFileSync(file, 'utf8'))
+    for (const pattern of forbidden) {
+      assert.equal(pattern.test(stripped), false, `${rel} contains forbidden BlueOS global matching ${pattern}`)
+    }
+  }
+
+  const uxText = fs.readFileSync(path.join(srcRoot, 'Garage/index.ux'), 'utf8')
+  const styleBlock = uxText.split('<style>')[1].split('</style>')[0]
+  const unsupportedCss = [/\bflex\s*:/, /\bflex-grow\s*:/, /\bflex-shrink\s*:/, /\bmin-height\s*:/, /\bmax-width\s*:/]
+  for (const rule of unsupportedCss) {
+    assert.equal(rule.test(styleBlock), false, `Garage/index.ux style contains unsupported BlueOS CSS ${rule}`)
+  }
+})
+
+test('only src/lib/runtime.js imports @blueos.* native modules', () => {
+  const files = collectFiles(srcRoot)
+  for (const file of files) {
+    const rel = path.relative(srcRoot, file).replace(/\\/g, '/')
+    const text = stripComments(fs.readFileSync(file, 'utf8'))
+    const importsNative = /['"]@blueos\./.test(text)
+    if (rel === 'lib/runtime.js') {
+      assert.equal(importsNative, true, 'lib/runtime.js must bind @blueos.* modules')
+    } else {
+      assert.equal(importsNative, false, `${rel} must remain pure and free of @blueos.* imports`)
+    }
+  }
+})
+
+test('manifest.json, 114x114 icon.png, and all bundled car/action/theme assets exist on disk', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(srcRoot, 'manifest.json'), 'utf8'))
+  assert.equal(manifest.package, 'com.otrong.carcontrol.vivo')
+  assert.notEqual(manifest.package, 'com.otrong.carcontrol.phone', 'BlueOS package must differ from native phone package')
+  assert.ok(Array.from(manifest.name).length <= 6, 'BlueOS app name must be <= 6 Chinese chars')
+  assert.equal(manifest.config.designWidth, 466)
+  assert.ok(manifest.permissions.some(p => p.name === 'blueos.permission.BLUETOOTH'))
+  assert.ok(manifest.features.some(f => f.name === 'blueos.bluetooth.ble'))
+  assert.ok(manifest.features.some(f => f.name === 'blueos.app.app'))
+
+  const iconPath = path.join(srcRoot, 'common/icon.png')
+  const png = fs.readFileSync(iconPath)
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+  assert.equal(png.readUInt32BE(16), 114)
+  assert.equal(png.readUInt32BE(20), 114)
+
+  const assertAsset = relUrl => {
+    const diskPath = path.join(srcRoot, relUrl.replace(/^\//, ''))
+    assert.equal(fs.existsSync(diskPath), true, `missing bundled asset ${relUrl}`)
+  }
+
+  assertAsset(DEFAULT_CAR_IMAGE)
+  assertAsset(resolveRoundCarImage('极氪 009', 'ZEEKR'))
+  assertAsset(resolveRoundCarImage('小米 SU7', 'XIAOMI_EXTERNAL'))
+  assertAsset(resolveRoundCarImage('深蓝 S07', 'DEEPAL_EXTERNAL'))
+  assertAsset(resolveRoundCarImage('我的座驾', ''))
+
+  for (const [sceneId] of THEME_SCENES) {
+    if (sceneId === 'classic') continue
+    for (const variant of ['day', 'night']) {
+      for (const isRound of [false, true]) {
+        assertAsset(resolveThemeArt({ themeId: sceneId, mode: 'fixed', variant }, variant, isRound))
+      }
+    }
+  }
+
+  for (const [actionId] of ACTIONS) {
+    for (const themeDay of [false, true]) {
+      assertAsset(resolveActionIcon(actionId, 'open', '', false, themeDay))
+      assertAsset(resolveConfirmIcon(actionId, 'open', '', false, themeDay))
+    }
+  }
+  for (const util of ['refresh.png', 'settings.png', 'back.png', 'chevron-down.png', 'energy-electric.png', 'energy-fuel.png']) {
+    assertAsset('/common/images/' + util)
+    assertAsset('/common/day-icons/' + util)
+  }
+})
