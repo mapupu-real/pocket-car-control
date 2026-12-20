@@ -1,14 +1,11 @@
 package com.otrong.carcontrol.phone;
 
 import android.app.Activity;
-import android.app.ActivityManager;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Insets;
 import android.os.Build;
-import android.os.PowerManager;
 import android.text.InputFilter;
-import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -20,6 +17,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.otrong.carcontrol.appearance.LauncherIcons;
 import com.otrong.carcontrol.appearance.ThemeDialogs;
@@ -234,23 +232,19 @@ final class SettingsPageController {
             app.setHideFromRecents(hide);
             applyRecentTaskVisibility(hide);
             updateLockGuideStatus();
+            if (hide && VendorKeepAlive.isColorOsFamily()) {
+                Toast.makeText(activity, VendorKeepAlive.COLOROS_RECENTS_HIDE_WARNING_TOAST,
+                        Toast.LENGTH_LONG).show();
+            }
         });
         ui.add(item, hideFromRecentsSwitch, 0);
-        ui.add(item, ui.text("开启后，回到桌面再查看最近任务时会隐藏口袋车控卡片。仍可通过桌面图标打开应用。",
+        ui.add(item, ui.text(VendorKeepAlive.hideFromRecentsSummary(VendorKeepAlive.isColorOsFamily()),
                 13, PhoneUiKit.MUTED, false), 0);
         return item;
     }
 
     void applyRecentTaskVisibility(boolean hide) {
-        ActivityManager activityManager = activity.getSystemService(ActivityManager.class);
-        if (activityManager == null) return;
-        for (ActivityManager.AppTask task : activityManager.getAppTasks()) {
-            try {
-                task.setExcludeFromRecents(hide);
-            } catch (IllegalArgumentException removed) {
-                Log.d("MainActivity", "Recent task already removed", removed);
-            }
-        }
+        VendorKeepAlive.applyRecentTaskVisibility(activity, hide);
     }
 
     private void chooseHomeFeaturePosition(HomeFeature feature) {
@@ -298,15 +292,16 @@ final class SettingsPageController {
                 : app.widgets.needsConfiguration(card) ? "待配置"
                 : app.widgets.canConfigure(card) ? "配置或重新绑定" : "重新绑定");
         refreshLauncherIconTitle();
-        PowerManager power = activity.getSystemService(PowerManager.class);
-        boolean exempt = power != null && power.isIgnoringBatteryOptimizations(activity.getPackageName());
-        batteryStatus.setText(exempt ? "Android 电池优化已豁免" : "Android 电池优化未豁免");
+        boolean exempt = VendorKeepAlive.isIgnoringBatteryOptimizations(activity);
+        batteryStatus.setText(VendorKeepAlive.batterySettingsSubtitle(
+                exempt, VendorKeepAlive.isColorOsFamily()));
         hideFromRecentsSwitch.setChecked(app.hideFromRecents());
         updateLockGuideStatus();
     }
 
     private void updateLockGuideStatus() {
-        lockGuideStatus.setText(app.hideFromRecents() ? "请先关闭隐藏" : "在最近任务中锁定应用");
+        lockGuideStatus.setText(VendorKeepAlive.lockGuideSubtitle(
+                app.hideFromRecents(), VendorKeepAlive.isColorOsFamily()));
     }
 
     private void editVehicleName() {

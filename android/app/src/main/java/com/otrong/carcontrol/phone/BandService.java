@@ -1,5 +1,6 @@
 package com.otrong.carcontrol.phone;
 
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -8,30 +9,35 @@ import android.app.Service;
 import android.content.Intent;
 import android.graphics.drawable.Icon;
 import android.os.IBinder;
+import android.os.SystemClock;
 
 public final class BandService extends Service {
-    private static final String CHANNEL = "band_connection";
+    static final String CHANNEL_ID = "band_connection";
     private static final String STOP = "com.garage.bandcontrol.STOP_BAND_SERVICE";
+    private static final String RESTART = "com.garage.bandcontrol.RESTART_BAND_SERVICE";
     private static final int NOTIFICATION_ID = 1;
+    private static final int RESTART_REQUEST_CODE = 2;
+    static final long TASK_REMOVED_RESTART_DELAY_MS = 1_800L;
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         GarageApp app = (GarageApp) getApplication();
-        if (intent != null && STOP.equals(intent.getAction())) {
+        String action = intent == null ? null : intent.getAction();
+        if (STOP.equals(action)) {
             app.setWearServiceEnabled(false);
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (intent == null && !app.wearServiceEnabled()) {
+        if ((intent == null || RESTART.equals(action)) && !app.wearServiceEnabled()) {
             stopSelf();
             return START_NOT_STICKY;
         }
         NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel(CHANNEL, "穿戴设备通信", NotificationManager.IMPORTANCE_LOW));
+        manager.createNotificationChannel(new NotificationChannel(CHANNEL_ID, "穿戴设备通信", NotificationManager.IMPORTANCE_LOW));
         int pendingFlags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), pendingFlags);
         PendingIntent stop = PendingIntent.getService(this, 0,
                 new Intent(this, BandService.class).setAction(STOP), pendingFlags);
-        Notification notice = new Notification.Builder(this, CHANNEL)
+        Notification notice = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_garage)
                 .setContentTitle(getString(R.string.app_name))
                 .setContentText("正在运行穿戴设备通信")
@@ -43,8 +49,10 @@ public final class BandService extends Service {
         try {
             startForeground(NOTIFICATION_ID, notice);
         } catch (RuntimeException denied) {
-            app.note("穿戴通信待恢复", denied instanceof SecurityException
-                    ? "请检查系统「附近设备」权限" : "系统限制后台启动，请打开 App 恢复通信", true);
+            if (!RESTART.equals(action)) {
+                app.note("穿戴通信待恢复", denied instanceof SecurityException
+                        ? "请检查系统「附近设备」权限" : "系统限制后台启动，请打开 App 恢复通信", true);
+            }
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -52,6 +60,33 @@ public final class BandService extends Service {
         app.setService(true);
         MiHomeNotificationListener.recoverIfNeeded(app);
         return START_STICKY;
+    }
+
+    @Override public void onTaskRemoved(Intent rootIntent) {
+        GarageApp app = (GarageApp) getApplication();
+        if (shouldScheduleTaskRemovedRestart(app != null && app.wearServiceEnabled())) {
+            scheduleTaskRemovedRestart();
+        }
+        super.onTaskRemoved(rootIntent);
+    }
+
+    static boolean shouldScheduleTaskRemovedRestart(boolean wearServiceEnabled) {
+        return wearServiceEnabled;
+    }
+
+    private void scheduleTaskRemovedRestart() {
+        try {
+            AlarmManager alarms = getSystemService(AlarmManager.class);
+            if (alarms == null) return;
+            Intent restart = new Intent(this, BandService.class).setAction(RESTART);
+            PendingIntent pending = PendingIntent.getService(
+                    this, RESTART_REQUEST_CODE, restart,
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            alarms.set(AlarmManager.ELAPSED_REALTIME,
+                    SystemClock.elapsedRealtime() + TASK_REMOVED_RESTART_DELAY_MS, pending);
+        } catch (RuntimeException ignored) {
+            // Silent best-effort fallback when ROM restricts background alarm scheduling.
+        }
     }
 
     @Override public void onDestroy() {

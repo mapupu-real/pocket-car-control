@@ -8,7 +8,6 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
-import android.os.PowerManager;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -53,6 +52,7 @@ final class WearableSectionController {
     private TextView connectedDevices;
     private Button deviceModeButton;
     private Button connection;
+    private Button notificationKeepAliveHint;
     private Button batteryKeepAliveHint;
     private Button authorize;
     private Button blueOsWatchButton;
@@ -98,6 +98,10 @@ final class WearableSectionController {
         ui.add(bandPanel, deviceModeButton, 12);
         connection = ui.button("启动通信", this::toggleService);
         ui.add(bandPanel, connection, 8);
+        notificationKeepAliveHint = ui.button(VendorKeepAlive.FOREGROUND_NOTIFICATION_HINT_LABEL,
+                () -> VendorKeepAlive.openAppNotificationSettings(activity, toast));
+        notificationKeepAliveHint.setVisibility(View.GONE);
+        ui.add(bandPanel, notificationKeepAliveHint, 8);
         batteryKeepAliveHint = ui.button(BATTERY_RESTRICTION_HINT_LABEL, showBatteryGuide);
         batteryKeepAliveHint.setVisibility(View.GONE);
         ui.add(bandPanel, batteryKeepAliveHint, 8);
@@ -202,10 +206,20 @@ final class WearableSectionController {
         connectedDevices.setVisibility(devices.isEmpty() ? View.GONE : View.VISIBLE);
         connection.setText(app.hasService() ? "停止通信" : "启动通信");
         connection.setActivated(!app.hasService());
-        PowerManager power = activity.getSystemService(PowerManager.class);
-        boolean batteryExempt = power != null && power.isIgnoringBatteryOptimizations(activity.getPackageName());
-        batteryKeepAliveHint.setVisibility(shouldShowBatteryOptimizationHint(app.hasService(), batteryExempt)
-                ? View.VISIBLE : View.GONE);
+        boolean wearActive = app.hasService() || app.wearServiceEnabled();
+        notificationKeepAliveHint.setVisibility(
+                VendorKeepAlive.isWearNotificationBlocked(activity, wearActive)
+                        ? View.VISIBLE : View.GONE);
+        boolean batteryExempt = VendorKeepAlive.isIgnoringBatteryOptimizations(activity);
+        String keepAliveLabel = VendorKeepAlive.wearableKeepAliveHintLabel(
+                app.hasService(), batteryExempt,
+                VendorKeepAlive.isColorOsFamily(), app.colorOsKeepAliveConfirmed());
+        if (!keepAliveLabel.isEmpty()) {
+            batteryKeepAliveHint.setText(keepAliveLabel);
+            batteryKeepAliveHint.setVisibility(View.VISIBLE);
+        } else {
+            batteryKeepAliveHint.setVisibility(View.GONE);
+        }
         boolean showAuthorize = mode.runsVela() && (app.link.canAuthorize() || app.link.isAuthorizing());
         authorize.setVisibility(showAuthorize ? View.VISIBLE : View.GONE);
         authorize.setEnabled(app.link.canAuthorize());
