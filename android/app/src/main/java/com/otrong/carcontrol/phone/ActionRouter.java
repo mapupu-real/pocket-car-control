@@ -789,7 +789,7 @@ final class ActionRouter {
             return new DispatchResult("blocked", control.blockedReason());
         }
         long now = SystemClock.elapsedRealtime();
-        if (request == null || !request.consume(action, control, now)) {
+        if (request == null || !request.consume(action, control, now, confirmations.switchStateCheckEnabled())) {
             return new DispatchResult("blocked", "操作已过期或卡片已变化，请重新点击");
         }
         CarAction dispatchAction = resolved.dispatchAction() == null ? action : resolved.dispatchAction();
@@ -813,7 +813,7 @@ final class ActionRouter {
         }
         var current = control(action);
         long now = SystemClock.elapsedRealtime();
-        if (now < nextTileAt || request == null || !request.consume(action, current, now)) {
+        if (now < nextTileAt || request == null || !request.consume(action, current, now, confirmations.switchStateCheckEnabled())) {
             result.accept("blocked", "操作已过期或卡片已变化，请重新点击");
             return;
         }

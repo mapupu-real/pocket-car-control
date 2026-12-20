@@ -243,7 +243,8 @@ final class QuickTiles {
                 return;
             }
             BrandAdapter.Control control = resolveControl(app.brand, app.activeBrand().resolve(), action);
-            var view = QuickSettingsTilePolicy.evaluate(action, true, control);
+            boolean switchStateCheck = app.actions.confirmations.switchStateCheckEnabled();
+            var view = QuickSettingsTilePolicy.evaluate(action, true, control, switchStateCheck);
             if (view.state() == QuickSettingsTilePolicy.TileState.UNAVAILABLE
                     || !control.target().key().equals(displayedKey)) {
                 feedbackSubtitle = "状态已变化，请重新点击";
@@ -253,37 +254,24 @@ final class QuickTiles {
             var request = new QuickSettingsTilePolicy.Request(action, control.target(), android.os.SystemClock.elapsedRealtime());
             pending = request;
             BrandConfig brand = app.brand;
+            var primaryCard = app.widgets.primary();
+            boolean hasVehicleName = brand.externalControl() && brand.ownerButtons == null && !brand.mileageValue.isEmpty();
+            String vehicle = hasVehicleName ? app.widgets.liVehicle() : "";
             Runnable activate = () -> {
                 if (pending != request || brand != app.brand) return;
                 if (!brand.externalControl()) {
                     executeAction(app, request);
                     return;
                 }
-                boolean hasVehicleName = brand.ownerButtons == null && !brand.mileageValue.isEmpty();
-                String vehicle = brand.ownerButtons != null
-                        ? "官方小组件当前绑定车辆"
-                        : (hasVehicleName ? app.widgets.liVehicle() : "");
-                var primaryCard = app.widgets.primary();
-                var confirmation = new android.app.AlertDialog.Builder(this)
-                        .setTitle(control.target().title())
-                        .setMessage(vehicle.isEmpty() ? brand.name : brand.name + " · " + vehicle)
-                        .setNegativeButton("取消", null)
-                        .setPositiveButton("确认执行", (dialog, which) -> {
-                            if (pending != request || brand != app.brand) return;
-                            pending = null;
-                            if (primaryCard == null || primaryCard != app.widgets.primary()
-                                    || app.widgets.showsSetup(primaryCard)
-                                    || (hasVehicleName && !vehicle.equals(app.widgets.liVehicle()))) {
-                                reportResult(app, new ActionRouter.DispatchResult("blocked", "车辆已变化，请重新点击"));
-                                return;
-                            }
-                            app.actions.confirmLiTile(brand, action, request,
-                                    (state, note) -> reportResult(app, new ActionRouter.DispatchResult(state, note)));
-                        }).create();
-                confirmation.setOnDismissListener(dialog -> {
-                    if (pending == request) pending = null;
-                });
-                showDialog(confirmation);
+                pending = null;
+                if (primaryCard == null || primaryCard != app.widgets.primary()
+                        || app.widgets.showsSetup(primaryCard)
+                        || (hasVehicleName && !vehicle.equals(app.widgets.liVehicle()))) {
+                    reportResult(app, new ActionRouter.DispatchResult("blocked", "车辆已变化，请重新点击"));
+                    return;
+                }
+                app.actions.confirmLiTile(brand, action, request,
+                        (state, note) -> reportResult(app, new ActionRouter.DispatchResult(state, note)));
             };
             if (view.requiresUnlock() && isLocked()) unlockAndRun(activate);
             else activate.run();
@@ -327,8 +315,9 @@ final class QuickTiles {
             }
             BrandAdapter.Control control = app.widgets == null ? null
                     : resolveControl(app.brand, app.activeBrand().resolve(), action);
+            boolean switchStateCheck = app.actions != null && app.actions.confirmations.switchStateCheckEnabled();
             QuickSettingsTilePolicy.Presentation presentation =
-                    QuickSettingsTilePolicy.evaluate(action, app.isArmed(), control);
+                    QuickSettingsTilePolicy.evaluate(action, app.isArmed(), control, switchStateCheck);
             if (presentation.state() != QuickSettingsTilePolicy.TileState.UNAVAILABLE) {
                 displayedKey = control.target().key();
             } else feedbackSubtitle = "";
