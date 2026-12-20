@@ -57,4 +57,42 @@ public final class PhoneControllersTest {
         assertFalse(WearableSectionController.shouldShowBatteryOptimizationHint(false, false));
         assertFalse(WearableSectionController.shouldShowBatteryOptimizationHint(false, true));
     }
+
+    @Test public void wearDeviceModeMigrationAndChannelIsolation() {
+        // Unset preference migrates smoothly from existing persisted device footprints.
+        assertEquals(WearDeviceMode.BLUEOS, WearDeviceMode.resolve("", true, false));
+        assertEquals(WearDeviceMode.BLUEOS, WearDeviceMode.resolve("", true, true));
+        assertEquals(WearDeviceMode.ANDROID_WATCH, WearDeviceMode.resolve("", false, true));
+        assertEquals(WearDeviceMode.AUTO, WearDeviceMode.resolve("", false, false));
+
+        // Explicit user selection overrides legacy inferred state.
+        assertEquals(WearDeviceMode.XIAOMI_VELA, WearDeviceMode.resolve("vela", true, true));
+        assertEquals(WearDeviceMode.ANDROID_WATCH, WearDeviceMode.resolve("android_watch", true, false));
+        assertEquals(WearDeviceMode.BLUEOS, WearDeviceMode.resolve("blueos", false, false));
+        assertEquals(WearDeviceMode.AUTO, WearDeviceMode.resolve("auto", true, true));
+
+        // BlueOS UI and BLE GATT transport are strictly isolated to BLUEOS mode.
+        assertFalse(WearDeviceMode.XIAOMI_VELA.showsBlueOsControls());
+        assertFalse(WearDeviceMode.ANDROID_WATCH.showsBlueOsControls());
+        assertFalse(WearDeviceMode.AUTO.showsBlueOsControls());
+        assertTrue(WearDeviceMode.BLUEOS.showsBlueOsControls());
+
+        assertTrue(WearDeviceMode.XIAOMI_VELA.runsVela());
+        assertFalse(WearDeviceMode.XIAOMI_VELA.runsSpp());
+        assertFalse(WearDeviceMode.XIAOMI_VELA.runsBlueOs());
+
+        assertFalse(WearDeviceMode.ANDROID_WATCH.runsVela());
+        assertTrue(WearDeviceMode.ANDROID_WATCH.runsSpp());
+        assertFalse(WearDeviceMode.ANDROID_WATCH.runsBlueOs());
+        assertFalse(WearDeviceMode.ANDROID_WATCH.showsVelaBandControls());
+        assertTrue(WearDeviceMode.ANDROID_WATCH.showsThemePreview());
+
+        assertFalse(WearDeviceMode.BLUEOS.runsVela());
+        assertFalse(WearDeviceMode.BLUEOS.runsSpp());
+        assertTrue(WearDeviceMode.BLUEOS.runsBlueOs());
+        assertFalse(WearDeviceMode.BLUEOS.showsThemePreview());
+
+        assertEquals("穿戴设备类型 · 安卓手表 APK", WearDeviceMode.buttonLabel(WearDeviceMode.ANDROID_WATCH));
+        assertEquals(4, WearDeviceMode.dialogChoiceLabels().length);
+    }
 }

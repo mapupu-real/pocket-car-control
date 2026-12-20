@@ -51,11 +51,13 @@ final class WearableSectionController {
 
     private TextView linkStatus;
     private TextView connectedDevices;
+    private Button deviceModeButton;
     private Button connection;
     private Button batteryKeepAliveHint;
     private Button authorize;
     private Button blueOsWatchButton;
     private TextView blueOsWatchStatus;
+    private View wearableThemeSection;
     private FrameLayout themePreview;
     private GradientDrawable themePreviewBackground;
     private ImageView themeImage;
@@ -67,6 +69,7 @@ final class WearableSectionController {
     private Button triggerModeButton;
     private Button bandDisplayButton;
     private Button autoExitButton;
+    private LinearLayout hapticsRow;
     private Switch hapticsToggle;
 
     WearableSectionController(Activity activity, GarageApp app, ThemeDialogs dialogs, PhoneUiKit ui,
@@ -91,8 +94,10 @@ final class WearableSectionController {
         connectedDevices = ui.text("", 14, PhoneUiKit.INK, false);
         connectedDevices.setLineSpacing(ui.dp(3), 1f);
         ui.add(bandPanel, connectedDevices, 4);
+        deviceModeButton = ui.button("穿戴设备类型", this::chooseDeviceMode);
+        ui.add(bandPanel, deviceModeButton, 12);
         connection = ui.button("启动通信", this::toggleService);
-        ui.add(bandPanel, connection, 12);
+        ui.add(bandPanel, connection, 8);
         batteryKeepAliveHint = ui.button(BATTERY_RESTRICTION_HINT_LABEL, showBatteryGuide);
         batteryKeepAliveHint.setVisibility(View.GONE);
         ui.add(bandPanel, batteryKeepAliveHint, 8);
@@ -103,14 +108,15 @@ final class WearableSectionController {
         blueOsWatchStatus = ui.text("", 12, PhoneUiKit.MUTED, false);
         blueOsWatchStatus.setVisibility(View.GONE);
         ui.add(bandPanel, blueOsWatchStatus, 4);
-        ui.add(bandPanel, buildWearableThemePreview(), 8);
+        wearableThemeSection = buildWearableThemePreview();
+        ui.add(bandPanel, wearableThemeSection, 8);
         triggerModeButton = ui.button("车控触发方式", this::chooseTriggerMode);
         ui.add(bandPanel, triggerModeButton, 8);
         bandDisplayButton = ui.button("手环布局", this::chooseBandDisplay);
         ui.add(bandPanel, bandDisplayButton, 8);
         autoExitButton = ui.button("息屏自动退出", this::chooseAutoExitSeconds);
         ui.add(bandPanel, autoExitButton, 8);
-        LinearLayout hapticsRow = ui.row();
+        hapticsRow = ui.row();
         hapticsRow.setPadding(ui.dp(13), ui.dp(10), ui.dp(12), ui.dp(10));
         ui.bindSurface(hapticsRow, PhoneUiKit.CONTROL, 12);
         LinearLayout hapticsCopy = ui.column();
@@ -164,17 +170,29 @@ final class WearableSectionController {
     }
 
     void refreshStatus() {
+        WearDeviceMode mode = app.wearDeviceMode();
+        deviceModeButton.setText(WearDeviceMode.buttonLabel(mode));
+
         var sync = app.wearableThemeSync();
         if (!sync.text().contentEquals(wearableThemeSyncStatus.getText())) {
             wearableThemeSyncStatus.setText(sync.text());
         }
-        wearableThemeSyncStatus.setVisibility(sync.text().isEmpty() ? View.GONE : View.VISIBLE);
-        retryWearableTheme.setVisibility(sync.canRetry() ? View.VISIBLE : View.GONE);
+        wearableThemeSection.setVisibility(mode.showsThemePreview() ? View.VISIBLE : View.GONE);
+        wearableThemeSyncStatus.setVisibility(mode.showsThemePreview() && !sync.text().isEmpty() ? View.GONE : View.GONE);
+        if (mode.showsThemePreview() && !sync.text().isEmpty()) {
+            wearableThemeSyncStatus.setVisibility(View.VISIBLE);
+        }
+        retryWearableTheme.setVisibility(mode.showsThemePreview() && sync.canRetry() ? View.VISIBLE : View.GONE);
         triggerModeButton.setText(triggerModeButtonLabel(app.wearableLongPress()));
+
+        boolean showVelaControls = mode.showsVelaBandControls();
         bandDisplayButton.setText("手环布局 · " + (app.bandDisplay().twoPage() ? "双屏" : "单屏"));
+        bandDisplayButton.setVisibility(showVelaControls ? View.VISIBLE : View.GONE);
         int autoExit = app.wearableAutoExitSeconds();
         autoExitButton.setText("息屏自动退出 · " + (autoExit <= 0 ? "关闭" : autoExit + " 秒"));
+        autoExitButton.setVisibility(showVelaControls ? View.VISIBLE : View.GONE);
         hapticsToggle.setChecked(app.wearableHaptics());
+        hapticsRow.setVisibility(showVelaControls ? View.VISIBLE : View.GONE);
 
         String link = app.link.status();
         String compact = WearDiagnostics.compactLinkStatus(link, app.hasService());
@@ -188,19 +206,48 @@ final class WearableSectionController {
         boolean batteryExempt = power != null && power.isIgnoringBatteryOptimizations(activity.getPackageName());
         batteryKeepAliveHint.setVisibility(shouldShowBatteryOptimizationHint(app.hasService(), batteryExempt)
                 ? View.VISIBLE : View.GONE);
-        boolean showAuthorize = app.link.canAuthorize() || app.link.isAuthorizing();
+        boolean showAuthorize = mode.runsVela() && (app.link.canAuthorize() || app.link.isAuthorizing());
         authorize.setVisibility(showAuthorize ? View.VISIBLE : View.GONE);
         authorize.setEnabled(app.link.canAuthorize());
         authorize.setText(app.link.isAuthorizing() ? "正在等待小米运动健康授权…" : "授权小米设备通信");
-        updateBlueOsWatchUi();
+        updateBlueOsWatchUi(mode);
     }
 
-    private void updateBlueOsWatchUi() {
+    private void chooseDeviceMode() {
+        WearDeviceMode[] modes = WearDeviceMode.values();
+        WearDeviceMode current = app.wearDeviceMode();
+        int selected = 0;
+        for (int i = 0; i < modes.length; i++) {
+            if (modes[i] == current) {
+                selected = i;
+                break;
+            }
+        }
+        dialogs.builder().setTitle("选择穿戴设备类型")
+                .setSingleChoiceItems(WearDeviceMode.dialogChoiceLabels(), selected, (dialog, which) -> {
+                    WearDeviceMode chosen = modes[which];
+                    app.setWearDeviceMode(chosen);
+                    dialog.dismiss();
+                    if (chosen == WearDeviceMode.BLUEOS && !app.link.hasBlueOsTarget()) {
+                        openBlueOsWatchMenu();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void updateBlueOsWatchUi(WearDeviceMode mode) {
         if (blueOsWatchButton == null || blueOsWatchStatus == null) return;
+        if (!mode.showsBlueOsControls()) {
+            blueOsWatchButton.setVisibility(View.GONE);
+            blueOsWatchStatus.setVisibility(View.GONE);
+            return;
+        }
+        blueOsWatchButton.setVisibility(View.VISIBLE);
         boolean bound = app.link.hasBlueOsTarget();
         blueOsWatchButton.setText(bound
                 ? "蓝河手表 · " + app.link.blueOsTargetSummary()
-                : "蓝河手表直连（vivo / iQOO）");
+                : "选择要连接的蓝河手表");
         String statusText = app.link.blueOsStatus();
         blueOsWatchStatus.setText(statusText);
         blueOsWatchStatus.setVisibility(bound && !statusText.isEmpty() ? View.VISIBLE : View.GONE);
