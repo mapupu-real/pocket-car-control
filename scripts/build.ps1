@@ -2,6 +2,7 @@ param(
     [switch]$IncludeVelaIconVariants,
     [switch]$FailOnSizeBudget,
     [switch]$IncludeInstaller,
+    [switch]$RequireV3Rotation,
     [ValidateSet('Release', 'Debug')]
     [string]$Variant = 'Release'
 )
@@ -21,6 +22,13 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Android build or tests failed.' }
 } finally {
     Pop-Location
+}
+
+if ($Variant -eq 'Release') {
+    & (Join-Path $PSScriptRoot 'sign-apk-v3-rotation.ps1') -ApkPaths @(
+        (Join-Path $project 'android\app\build\outputs\apk\release\app-release.apk'),
+        (Join-Path $project 'android\watch\build\outputs\apk\release\watch-release.apk')
+    ) -RequireV3Rotation:$RequireV3Rotation
 }
 
 $bandDir = Join-Path $project 'band'
