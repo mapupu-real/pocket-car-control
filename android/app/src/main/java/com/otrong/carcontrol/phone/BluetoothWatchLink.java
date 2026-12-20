@@ -34,7 +34,14 @@ import java.util.function.Consumer;
 final class BluetoothWatchLink implements WearTransport {
     static final String NODE_PREFIX = "bt:";
     static final String SERVICE_NAME = "GalaxyWatchControl";
+    static final String COMPAT_SERVICE_NAME = "GalaxyWatchControlCompat";
     static final UUID SERVICE_UUID = UUID.fromString("9e7c3e5a-4b1d-4d6e-9f2a-8c3b1a7e5d01");
+    /**
+     * Secondary RFCOMM record for dual-mode watches (e.g. Wear OS / HyperOS watches paired via
+     * BLE in Mi Fitness) where encrypted BR/EDR link-key upgrade fails on some phone stacks.
+     * System bond state (BOND_BONDED) is still strictly enforced before accepting any session.
+     */
+    static final UUID INSECURE_SERVICE_UUID = UUID.fromString("9e7c3e5a-4b1d-4d6e-9f2a-8c3b1a7e5d02");
     private static final String TAG = "BluetoothWatchLink";
 
     private final Context context;
@@ -51,13 +58,19 @@ final class BluetoothWatchLink implements WearTransport {
             synchronized (bluetoothState) {
                 bluetoothState.notifyAll();
             }
+            if (active) {
+                main.removeCallbacks(healthCheck);
+                main.post(healthCheck);
+            }
         }
     };
 
     private volatile boolean active;
     private volatile int generation;
     private volatile BluetoothServerSocket serverSocket;
+    private volatile BluetoothServerSocket compatServerSocket;
     private Thread acceptThread;
+    private Thread compatAcceptThread;
     private String status = "";
 
     BluetoothWatchLink(Context context, Handler main, Receiver receiver,
@@ -106,34 +119,50 @@ final class BluetoothWatchLink implements WearTransport {
         if (active) return;
         BluetoothAdapter adapter = adapter();
         IntentFilter filter = new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
+        filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
+        filter.addAction(Intent.ACTION_SCREEN_ON);
+        filter.addAction(Intent.ACTION_USER_PRESENT);
         if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(stateReceiver, filter, Context.RECEIVER_EXPORTED);
         else context.registerReceiver(stateReceiver, filter);
         active = true;
         int currentGeneration = ++generation;
-        startListener(adapter, currentGeneration);
+        startListeners(adapter, currentGeneration);
         checkHealth();
     }
 
-    private void startListener(BluetoothAdapter adapter, int currentGeneration) {
-        acceptThread = new Thread(() -> acceptLoop(adapter, currentGeneration), "GalaxyWatchAccept");
-        acceptThread.setDaemon(true);
-        acceptThread.start();
+    private void startListeners(BluetoothAdapter adapter, int currentGeneration) {
+        if (acceptThread == null || !acceptThread.isAlive()) {
+            acceptThread = new Thread(() -> acceptLoop(adapter, currentGeneration, true), "GalaxyWatchAccept");
+            acceptThread.setDaemon(true);
+            acceptThread.start();
+        }
+        if (compatAcceptThread == null || !compatAcceptThread.isAlive()) {
+            compatAcceptThread = new Thread(() -> acceptLoop(adapter, currentGeneration, false), "GalaxyWatchAcceptCompat");
+            compatAcceptThread.setDaemon(true);
+            compatAcceptThread.start();
+        }
     }
 
     private void checkHealth() {
+        main.removeCallbacks(healthCheck);
         if (!active) return;
         Availability availability = probe();
+        boolean secureAlive = acceptThread != null && acceptThread.isAlive();
+        boolean compatAlive = compatAcceptThread != null && compatAcceptThread.isAlive();
         SppRecovery.Decision decision = SppRecovery.decide(active,
                 availability != Availability.MISSING_PERMISSION, availability == Availability.READY,
-                acceptThread != null && acceptThread.isAlive());
+                secureAlive, compatAlive);
         if (decision == SppRecovery.Decision.WAIT_PERMISSION || decision == SppRecovery.Decision.WAIT_BLUETOOTH) {
             closeQuietly(serverSocket);
+            closeQuietly(compatServerSocket);
             listenerUnavailable(generation, decision == SppRecovery.Decision.WAIT_PERMISSION
                     ? "请允许附近设备权限" : "请开启手机蓝牙", decision == SppRecovery.Decision.WAIT_PERMISSION
                     ? "permission_revoked" : "bluetooth_unavailable");
         } else if (decision == SppRecovery.Decision.RESTART) {
-            listenerUnavailable(generation, "监听线程退出，正在恢复", "listener_failed");
-            startListener(adapter(), generation);
+            if (!secureAlive && !compatAlive) {
+                listenerUnavailable(generation, "监听线程退出，正在恢复", "listener_failed");
+            }
+            startListeners(adapter(), generation);
         }
         main.postDelayed(healthCheck, 3_000);
     }
@@ -166,10 +195,16 @@ final class BluetoothWatchLink implements WearTransport {
         generation++;
         context.unregisterReceiver(stateReceiver);
         closeQuietly(serverSocket);
+        closeQuietly(compatServerSocket);
         serverSocket = null;
+        compatServerSocket = null;
         if (acceptThread != null) {
             acceptThread.interrupt();
             acceptThread = null;
+        }
+        if (compatAcceptThread != null) {
+            compatAcceptThread.interrupt();
+            compatAcceptThread = null;
         }
         for (ClientSession session : sessions.values()) {
             session.close();
@@ -194,13 +229,16 @@ final class BluetoothWatchLink implements WearTransport {
     }
 
     @SuppressLint("MissingPermission")
-    private void acceptLoop(BluetoothAdapter adapter, int requestGeneration) {
+    private void acceptLoop(BluetoothAdapter adapter, int requestGeneration, boolean secure) {
         while (active && generation == requestGeneration) {
             BluetoothServerSocket listener = null;
             try {
                 if (!awaitBluetooth(adapter, requestGeneration)) return;
-                listener = adapter.listenUsingRfcommWithServiceRecord(SERVICE_NAME, SERVICE_UUID);
-                serverSocket = listener;
+                listener = secure
+                        ? adapter.listenUsingRfcommWithServiceRecord(SERVICE_NAME, SERVICE_UUID)
+                        : adapter.listenUsingInsecureRfcommWithServiceRecord(COMPAT_SERVICE_NAME, INSECURE_SERVICE_UUID);
+                if (secure) serverSocket = listener;
+                else compatServerSocket = listener;
                 main.post(() -> {
                     if (active && generation == requestGeneration && sessions.isEmpty()) setStatus("等待手表连接（蓝牙直连）");
                 });
@@ -221,12 +259,16 @@ final class BluetoothWatchLink implements WearTransport {
                 sleepQuietly(1_500);
             } catch (IOException io) {
                 if (active && generation == requestGeneration) {
-                    listenerUnavailable(requestGeneration, "监听失效，正在重试", "listener_failed");
+                    boolean otherHealthy = secure ? compatServerSocket != null : serverSocket != null;
+                    if (!otherHealthy) {
+                        listenerUnavailable(requestGeneration, "监听失效，正在重试", "listener_failed");
+                    }
                     sleepQuietly(1_500);
                 }
             } finally {
                 closeQuietly(listener);
-                if (serverSocket == listener) serverSocket = null;
+                if (secure && serverSocket == listener) serverSocket = null;
+                if (!secure && compatServerSocket == listener) compatServerSocket = null;
             }
         }
     }
@@ -255,6 +297,12 @@ final class BluetoothWatchLink implements WearTransport {
         if (remote == null || remote.getBondState() != BluetoothDevice.BOND_BONDED) {
             Log.w(TAG, "Rejected unbonded Bluetooth watch connection");
             closeQuietly(socket);
+            main.post(() -> {
+                if (!active || generation != requestGeneration) return;
+                String notice = "蓝牙直连受阻：请先在手机系统蓝牙中完成手表配对";
+                if (!notice.equals(status)) logReason("unbonded_rejected");
+                if (sessions.isEmpty()) setStatus(notice);
+            });
             return;
         }
         String address = remote.getAddress();

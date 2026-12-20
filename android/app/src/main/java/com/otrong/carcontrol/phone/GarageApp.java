@@ -157,6 +157,7 @@ public final class GarageApp extends Application {
         brand = modules.brand();
         link = new WearLink(this, prefs, main, this::onBandMessage, this::onWearDisconnected, this::changed, this::note);
         actions = new ActionRouter(this, prefs, main);
+        main.post(this::tryResumeWearCommunication);
         if (modules.hasBrand()) {
             widgets = createWidgets();
             restoreControlAuthorization();
@@ -837,7 +838,10 @@ public final class GarageApp extends Application {
         updateWidgetListening();
         if (visible && carKey != null) carKey.recheckMonitoring();
         if (opening && lynkKey.run() != null) lynkKey.recheckMonitoring();
-        if (visible) tryResumeKeyMonitoring();
+        if (visible) {
+            tryResumeWearCommunication();
+            tryResumeKeyMonitoring();
+        }
     }
 
     void tryResumeWearCommunication() {

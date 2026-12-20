@@ -28,6 +28,7 @@ import java.util.function.BooleanSupplier;
 
 final class BluetoothPhoneClient {
     static final UUID SERVICE_UUID = UUID.fromString("9e7c3e5a-4b1d-4d6e-9f2a-8c3b1a7e5d01");
+    static final UUID INSECURE_SERVICE_UUID = UUID.fromString("9e7c3e5a-4b1d-4d6e-9f2a-8c3b1a7e5d02");
 
     interface Listener {
         void onConnected(String deviceName);
@@ -36,7 +37,11 @@ final class BluetoothPhoneClient {
         void onError(String message);
     }
 
-    record PairedDevice(String address, String name, boolean phoneLikely) {}
+    record PairedDevice(String address, String name, boolean phoneLikely, boolean peripheral) {
+        PairedDevice(String address, String name, boolean phoneLikely) {
+            this(address, name, phoneLikely, false);
+        }
+    }
 
     private final Context context;
     private final Handler main;
@@ -83,19 +88,29 @@ final class BluetoothPhoneClient {
         if (bonded == null) return list;
         for (BluetoothDevice device : bonded) {
             BluetoothClass btClass = device.getBluetoothClass();
-            boolean phone = btClass != null && btClass.getMajorDeviceClass() == BluetoothClass.Device.Major.PHONE;
-            String name = device.getName();
-            list.add(new PairedDevice(device.getAddress(), name == null || name.isEmpty() ? device.getAddress() : name, phone));
+            boolean hasBtClass = btClass != null;
+            int major = hasBtClass ? btClass.getMajorDeviceClass() : 0;
+            String rawName = device.getName();
+            String displayName = rawName == null || rawName.isEmpty() ? device.getAddress() : rawName;
+            boolean phone = PhoneCandidates.isPhoneLikely(major, hasBtClass, rawName);
+            boolean peripheral = PhoneCandidates.isPeripheralMajor(major, hasBtClass);
+            list.add(new PairedDevice(device.getAddress(), displayName, phone, peripheral));
         }
-        return orderedDevices(list, "");
+        return orderedDevices(list, "", false);
     }
 
-    private List<PairedDevice> orderedDevices(List<PairedDevice> list, String manual) {
-        List<PhoneCandidates.Device> paired = new ArrayList<>();
-        for (PairedDevice d : list) paired.add(new PhoneCandidates.Device(d.address(), d.name(), d.phoneLikely()));
-        List<PhoneCandidates.Device> ordered = PhoneCandidates.order(paired, manual, lastSuccessfulAddress);
+    private List<PairedDevice> orderedDevices(List<PairedDevice> list, String manual, boolean forConnect) {
+        List<PhoneCandidates.Device> paired = new ArrayList<>(list.size());
+        for (PairedDevice d : list) {
+            paired.add(new PhoneCandidates.Device(d.address(), d.name(), d.phoneLikely(), d.peripheral()));
+        }
+        List<PhoneCandidates.Device> ordered = forConnect
+                ? PhoneCandidates.connectOrder(paired, manual, lastSuccessfulAddress)
+                : PhoneCandidates.order(paired, manual, lastSuccessfulAddress);
         list.clear();
-        for (PhoneCandidates.Device d : ordered) list.add(new PairedDevice(d.address(), d.name(), d.phoneLikely()));
+        for (PhoneCandidates.Device d : ordered) {
+            list.add(new PairedDevice(d.address(), d.name(), d.phoneLikely(), d.peripheral()));
+        }
         return list;
     }
 
@@ -165,13 +180,13 @@ final class BluetoothPhoneClient {
 
     @SuppressLint("MissingPermission")
     private void connectAndRead(BluetoothAdapter adapter, int requestGeneration) {
-        List<PairedDevice> candidates;
+        List<PairedDevice> rawBonded;
         try {
-            candidates = orderedDevices(bondedDevices(), preferredAddress);
+            rawBonded = bondedDevices();
         } catch (SecurityException revoked) {
-            candidates = List.of();
+            rawBonded = List.of();
         }
-        if (candidates.isEmpty()) {
+        if (rawBonded.isEmpty()) {
             main.post(() -> {
                 if (active && generation == requestGeneration) {
                     active = false;
@@ -180,31 +195,31 @@ final class BluetoothPhoneClient {
             });
             return;
         }
+        List<PairedDevice> candidates = orderedDevices(new ArrayList<>(rawBonded), preferredAddress, true);
+        if (candidates.isEmpty()) {
+            reportDisconnected(requestGeneration, "指定的手机未在手表已配对列表中，请在设置中重新选择");
+            return;
+        }
         BluetoothSocket connected = null;
         String connectedName = "";
         for (PairedDevice candidate : candidates) {
             if (!active || generation != requestGeneration) return;
-            BluetoothSocket socket = null;
+            BluetoothDevice device;
             try {
-                BluetoothDevice device = adapter.getRemoteDevice(candidate.address());
-                socket = device.createRfcommSocketToServiceRecord(SERVICE_UUID);
-                synchronized (this) {
-                    if (!active || generation != requestGeneration) {
-                        closeQuietly(socket);
-                        return;
-                    }
-                    activeSocket = socket;
-                }
-                adapter.cancelDiscovery();
-                socket.connect();
-                connected = socket;
+                device = adapter.getRemoteDevice(candidate.address());
+            } catch (IllegalArgumentException invalidAddress) {
+                continue;
+            }
+            connected = tryConnectSocket(adapter, device, SERVICE_UUID, true, requestGeneration);
+            if (connected == null && active && generation == requestGeneration) {
+                connected = tryConnectSocket(adapter, device, INSECURE_SERVICE_UUID, false, requestGeneration);
+            }
+            if (connected != null) {
                 connectedName = candidate.name();
                 lastSuccessfulAddress = candidate.address();
                 context.getSharedPreferences("watch_connection", Context.MODE_PRIVATE).edit()
                         .putString(LAST_PHONE, lastSuccessfulAddress).apply();
                 break;
-            } catch (IOException | SecurityException failed) {
-                closeQuietly(socket);
             }
         }
         if (connected == null) {
@@ -238,6 +253,30 @@ final class BluetoothPhoneClient {
         } catch (IOException | SecurityException ignored) {
         } finally {
             reportDisconnected(requestGeneration, "手机连接已断开");
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private BluetoothSocket tryConnectSocket(BluetoothAdapter adapter, BluetoothDevice device,
+                                             UUID uuid, boolean secure, int requestGeneration) {
+        BluetoothSocket socket = null;
+        try {
+            socket = secure
+                    ? device.createRfcommSocketToServiceRecord(uuid)
+                    : device.createInsecureRfcommSocketToServiceRecord(uuid);
+            synchronized (this) {
+                if (!active || generation != requestGeneration) {
+                    closeQuietly(socket);
+                    return null;
+                }
+                activeSocket = socket;
+            }
+            adapter.cancelDiscovery();
+            socket.connect();
+            return socket;
+        } catch (IOException | SecurityException failed) {
+            closeQuietly(socket);
+            return null;
         }
     }
 

@@ -1,6 +1,7 @@
 package com.otrong.carcontrol.phone;
 
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -17,7 +18,8 @@ public final class KeyMonitorRestartReceiver extends BroadcastReceiver {
         if (Intent.ACTION_BOOT_COMPLETED.equals(action)
                 || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
                 || Intent.ACTION_USER_UNLOCKED.equals(action)
-                || BluetoothAdapter.ACTION_STATE_CHANGED.equals(action)) {
+                || BluetoothAdapter.ACTION_STATE_CHANGED.equals(action)
+                || BluetoothDevice.ACTION_ACL_CONNECTED.equals(action)) {
             GarageApp app = (GarageApp) context.getApplicationContext();
             app.tryResumeKeyMonitoring();
             app.tryResumeWearCommunication();
