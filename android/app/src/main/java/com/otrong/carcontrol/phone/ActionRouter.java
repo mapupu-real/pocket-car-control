@@ -9,6 +9,7 @@ import android.appwidget.AppWidgetManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Handler;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -61,12 +62,13 @@ final class ActionRouter {
     private record VoiceObservation(String title, long previousReadingAt) {}
     private record Dispatch(int cardId, long widgetRevision, long dispatchedWall, CarAction action, String slot, String targetKey,
                             LegacyLynkConfirmation.Attempt lynkAttempt, VoiceObservation voice,
-                            ControlDirection phoneLockDirection, LegacyEntry entry, boolean foregroundLaunch) {
+                            ControlDirection phoneLockDirection, LegacyEntry entry,
+                            boolean foregroundLaunch, boolean foregroundWakeAttempt) {
         Dispatch(int cardId, long widgetRevision, long dispatchedWall, CarAction action, String slot, String targetKey,
                  LegacyLynkConfirmation.Attempt lynkAttempt, VoiceObservation voice,
                  ControlDirection phoneLockDirection, LegacyEntry entry) {
             this(cardId, widgetRevision, dispatchedWall, action, slot, targetKey, lynkAttempt, voice,
-                    phoneLockDirection, entry, false);
+                    phoneLockDirection, entry, false, false);
         }
     }
     private final class PendingControl {
@@ -1207,18 +1209,23 @@ if (app.brand.externalControl())
             default -> null;
         };
         boolean foregroundLaunch = app.brand.controls != null && confirmations.foregroundLaunchEnabled();
+        boolean foregroundWakeAttempt = false;
         if (foregroundLaunch) {
             ForegroundLaunchPolicy.Readiness readiness = ForegroundLaunchPolicy.checkReadiness(
                     true, app.widgets.isScreenInteractive(), app.widgets.isKeyguardLocked());
-            if (readiness != ForegroundLaunchPolicy.Readiness.READY) {
+            if (ForegroundLaunchPolicy.shouldBlock(readiness)) {
                 return new DispatchResult("blocked", ForegroundLaunchPolicy.blockedHint(readiness, externalCarApp()));
             }
+            foregroundWakeAttempt = ForegroundLaunchPolicy.needsWakeAttempt(readiness);
         }
         Dispatch dispatch = new Dispatch(target.cardId(), target.revision(), System.currentTimeMillis(), action,
                 target.slot(), target.key(), attempt, voice,
-                phoneLock, authorized.entry(), foregroundLaunch);
+                phoneLock, authorized.entry(), foregroundLaunch, foregroundWakeAttempt);
+        PowerManager.WakeLock wakeLock = foregroundWakeAttempt ? acquireForegroundWakeLock() : null;
+        boolean clicked = false;
         try {
-            if (!app.widgets.clickAuthorizedControl(action, target, authorized.allowStaleLock())) {
+            clicked = app.widgets.clickAuthorizedControl(action, target, authorized.allowStaleLock());
+            if (!clicked) {
                 return new DispatchResult("blocked", "官方按钮当前不可点击");
             }
         } catch (RuntimeException unavailable) {
@@ -1226,6 +1233,14 @@ if (app.brand.externalControl())
                 observeControl(dispatch, function, exclusive, false);
             }
             return new DispatchResult("unknown", "转交结果未知，请到" + app.brand.appName + " App 查看");
+        } finally {
+            if (wakeLock != null) {
+                if (clicked) {
+                    scheduleReleaseWakeLock(wakeLock);
+                } else {
+                    releaseWakeLockQuietly(wakeLock);
+                }
+            }
         }
         if (authorized.entry() != LegacyEntry.PROXIMITY && authorized.entry() != LegacyEntry.LYNK_PROXIMITY
                 && (action == CarAction.LOCK || action == CarAction.LYNK_UNLOCK || target.isLynkLock())) {
@@ -1241,12 +1256,41 @@ if (app.brand.externalControl())
         confirmations.clearWearable();
         confirmations.clearMiHome();
         String note = foregroundLaunch
-                ? ForegroundLaunchPolicy.dispatchedNote(externalCarApp())
+                ? ForegroundLaunchPolicy.dispatchedNote(externalCarApp(), foregroundWakeAttempt)
                 : switch (authorized.entry()) {
                     case PROXIMITY, LYNK_PROXIMITY -> "已点按官方小组件，等待锁态回读";
                     default -> DISPATCHED;
                 };
         return new DispatchResult("dispatched", note);
+    }
+
+    @SuppressWarnings("deprecation")
+    private PowerManager.WakeLock acquireForegroundWakeLock() {
+        PowerManager power = app.getSystemService(PowerManager.class);
+        if (power == null) return null;
+        try {
+            PowerManager.WakeLock lock = power.newWakeLock(
+                    PowerManager.SCREEN_DIM_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                    "PocketCar:ForegroundLaunchWake");
+            lock.setReferenceCounted(false);
+            lock.acquire(ForegroundLaunchPolicy.WAKE_LOCK_TIMEOUT_MS);
+            return lock;
+        } catch (RuntimeException denied) {
+            Log.w(TAG, "foreground launch wake lock denied: " + denied.getMessage());
+            return null;
+        }
+    }
+
+    private void scheduleReleaseWakeLock(PowerManager.WakeLock lock) {
+        main.postDelayed(() -> releaseWakeLockQuietly(lock), ForegroundLaunchPolicy.WAKE_LOCK_TIMEOUT_MS);
+    }
+
+    private static void releaseWakeLockQuietly(PowerManager.WakeLock lock) {
+        try {
+            if (lock.isHeld()) lock.release();
+        } catch (RuntimeException ignored) {
+            // Already released or timed out by system.
+        }
     }
 
     private boolean canDispatchLynkWidget(AuthorizedTarget authorized) {
@@ -1371,7 +1415,7 @@ if (app.brand.externalControl())
                 && app.widgets.read().updatedAt() > voice.previousReadingAt()) {
             app.reportMiHomeControl(voice.title(), ControlStage.READ_BACK, "官方卡片返回新车况");
         } else if (finished.foregroundLaunch() && timedOut) {
-            String note = ForegroundLaunchPolicy.timeoutNote(externalCarApp());
+            String note = ForegroundLaunchPolicy.timeoutNote(externalCarApp(), finished.foregroundWakeAttempt());
             if (voice == null) app.setResult(note);
             else app.reportMiHomeControl(voice.title(), ControlStage.DISPATCHED, note);
         } else if (finished.entry() == LegacyEntry.LYNK_PROXIMITY) {
