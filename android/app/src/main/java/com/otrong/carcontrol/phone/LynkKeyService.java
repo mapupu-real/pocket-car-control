@@ -3,8 +3,6 @@ package com.otrong.carcontrol.phone;
 import android.annotation.SuppressLint;
 import android.app.AlarmManager;
 import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.bluetooth.BluetoothAdapter;
@@ -14,7 +12,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
-import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -33,23 +30,13 @@ public final class LynkKeyService extends Service {
     private static final String WINDOW = "com.otrong.carcontrol.phone.LYNK_KEY_WINDOW";
     private static final String STOP = "com.otrong.carcontrol.phone.LYNK_KEY_STOP";
     private static final int NOTICE_ID = 6108;
-    private static final long RANGE_WAKE_MS = 20_000L;
-    private static final long WAKE_RENEW_MS = 8_000L;
-    private static final long DISCONNECT_LOCK_GRACE_MS = 12_000L;
-    private static final long DISCONNECT_NEAR_MAX_AGE_MS = 20_000L;
+
     private static final String CONNECTION = "connection";
     private static final GalaxyProximityPolicy.Tuning TUNING = GalaxyProximityPolicy.Tuning.VEHICLE_RESILIENT;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final BleCarTransport transport = new BleCarTransport();
-    private final ChargingGate charging = new ChargingGate();
-    private final NetworkSuppressionGate network = new NetworkSuppressionGate();
-    private final KeyPeerEncryption peerEncryption = new KeyPeerEncryption();
-    private boolean chargingPaused;
-    private long chargingSuppressions;
-    private final NetworkProximityArbiter arbiter = new NetworkProximityArbiter();
-    private boolean networkPaused;
-    private long networkSuppressions;
+    private final ProximityMonitorRuntime runtime = new ProximityMonitorRuntime();
     private final Runnable tick = this::tick;
     private final GalaxyKeyScanHealthPolicy.StartBudget scanBudget = new GalaxyKeyScanHealthPolicy.StartBudget();
     private final KeyRangingWindow window = new KeyRangingWindow();
@@ -101,11 +88,7 @@ public final class LynkKeyService extends Service {
     private GalaxyConnectedRssi connectedRssi;
     private CarProximityEngine engine;
     private GalaxyUnlockProfiles profiles;
-    private GalaxyUnlockLocation location;
-    private boolean locationForeground;
-    private boolean triedLocationForeground;
-    private PowerManager.WakeLock rangingWake;
-    private long nextWakeRenewAt;
+
     private final KeyLockRefreshCoordinator refreshCoordinator = new KeyLockRefreshCoordinator();
     private PendingDisconnectLock pendingDisconnectLock;
     private boolean disconnectRefreshInFlight;
@@ -167,7 +150,7 @@ public final class LynkKeyService extends Service {
             return false;
         }
         engine = new CarProximityEngine(TUNING);
-        pocket = new PocketDetector(this, main, charging::charging, this::scheduleNow,
+        pocket = new PocketDetector(this, main, runtime.charging::charging, this::scheduleNow,
                 () -> app.note("口袋补偿传感器降级", "1.5 秒内未收到接近传感器数据，继续普通测距", false));
         broadcastDistance = new CarProximityEngine(TUNING);
         long now = SystemClock.elapsedRealtime();
@@ -192,7 +175,7 @@ public final class LynkKeyService extends Service {
                 .setAction(WINDOW).putExtra(LynkKeyAutomation.RUN_ID, selected.id()),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         profiles = app.lynkKey.unlockProfiles();
-        location = new GalaxyUnlockLocation(this);
+        runtime.initLocation(this);
         sameVehicle = false;
         manualOverride = preserveManualOverride;
         manualDispatchSeq = app.actions.nonProximityDispatchSeq();
@@ -201,11 +184,8 @@ public final class LynkKeyService extends Service {
             if (app.lynkKey.current(selected) && run == selected) record(rssi, at);
         }, this::scheduleNow);
         PowerManager power = getSystemService(PowerManager.class);
-        if (power != null) {
-            screenOn = power.isInteractive();
-            rangingWake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PocketCar:LynkKeyRanging");
-            rangingWake.setReferenceCounted(false);
-        }
+        if (power != null) screenOn = power.isInteractive();
+        runtime.initWakeLock(this, "PocketCar:LynkKeyRanging");
         try {
             var clockFilter = new IntentFilter(Intent.ACTION_TIME_CHANGED);
             clockFilter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
@@ -222,12 +202,10 @@ public final class LynkKeyService extends Service {
                 registerReceiver(btStateChanged, btFilter, senderPermission, main);
             }
             observingBtState = true;
-            charging.start(this, this::tick);
-            network.start(this, () -> main.post(this::scheduleNow));
-            peerEncryption.start(this, main);
+            runtime.startEnvironmentObservers(this, main, this::tick, () -> main.post(this::scheduleNow));
             app.lynkKey.setMonitorObserver(this::scheduleNow);
             transport.observeConnection(this, run.address(), connected -> {
-                if (!app.lynkKey.current(selected) || chargingPaused || networkPaused) return;
+                if (!app.lynkKey.current(selected) || runtime.environmentPaused()) return;
                 if (!connected) loseConnection(SystemClock.elapsedRealtime());
                 scheduleNow();
             });
@@ -241,21 +219,15 @@ public final class LynkKeyService extends Service {
     @Override public IBinder onBind(Intent intent) { return null; }
 
     private Notification notification() {
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel(CHANNEL, "领克钥匙息屏监测", NotificationManager.IMPORTANCE_LOW));
-        int flags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
-        PendingIntent stop = PendingIntent.getService(this, NOTICE_ID, new Intent(this, LynkKeyService.class)
-                .setAction(STOP).putExtra(LynkKeyAutomation.RUN_ID, run.id()), flags);
-        PendingIntent open = GalaxyLiveIsland.openKeyPanel(this, NOTICE_ID);
-        return new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_garage)
-                .setContentTitle("领克钥匙息屏监测").setContentText("监测已核对的本车，通过首页顶部小组件控锁")
-                .setContentIntent(open).setOngoing(true).setVisibility(Notification.VISIBILITY_PRIVATE)
-                .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_garage), "停止监测", stop).build())
-                .build();
+        Intent stopIntent = new Intent(this, LynkKeyService.class)
+                .setAction(STOP).putExtra(LynkKeyAutomation.RUN_ID, run.id());
+        return ProximityMonitorRuntime.buildMonitorNotification(
+                this, CHANNEL, "领克钥匙息屏监测", true, NOTICE_ID,
+                "领克钥匙息屏监测", "监测已核对的本车，通过首页顶部小组件控锁", stopIntent, false);
     }
 
     private void scheduleNow() {
-        if (officialWake != null && location != null) syncWakeAvailability(chooseUnlockProfile(LocalDateTime.now()));
+        if (officialWake != null && runtime.location() != null) syncWakeAvailability(chooseUnlockProfile(LocalDateTime.now()));
         main.removeCallbacks(tick);
         main.post(tick);
     }
@@ -275,31 +247,25 @@ public final class LynkKeyService extends Service {
             app.lynkKey.pauseForUnauthorized();
             return;
         }
-        if (charging.blocksAutomation(app.pauseKeyWhileCharging())) {
-            arbiter.reset();
-            networkPaused = false;
-            pauseForCharging();
+        var env = runtime.evaluateEnvironment(
+                app,
+                run.lock(),
+                pendingDisconnectLock != null
+                        || (engine.observed() != null && engine.observed().direction() == ControlDirection.LOCK),
+                SystemClock.elapsedRealtime());
+        if (env.outcome() == ProximityMonitorRuntime.GateOutcome.PAUSED_CHARGING) {
+            pauseForCharging(env);
             return;
         }
-        chargingPaused = false;
-        var networks = app.smartNetworkSuppression() ? app.networkSuppressionSsids() : java.util.List.<String>of();
-        boolean smart = !networks.isEmpty();
-        var wifi = network.snapshot();
-        boolean wasHome = arbiter.home();
-        arbiter.update(smart, wifi, smart && NetworkSuppressionGate.matchesNetwork(wifi.ssid(), networks),
-                run.lock(), pendingDisconnectLock != null
-                        || engine.observed() != null && engine.observed().direction() == ControlDirection.LOCK,
-                SystemClock.elapsedRealtime(), app.networkSuppressionMinDbm());
-        if (wasHome != arbiter.home()) {
+        if (env.homeChanged()) {
             engine.suspendAutomation(SystemClock.elapsedRealtime());
             refreshCoordinator.resetAll();
             pocket.reset();
         }
-        if (strictNetworkPause()) {
-            pauseForNetwork();
+        if (env.outcome() == ProximityMonitorRuntime.GateOutcome.PAUSED_NETWORK) {
+            pauseForNetwork(env);
             return;
         }
-        networkPaused = false;
         ZonedDateTime time = ZonedDateTime.now();
         window.update(time, run.unlock(), run.lock(), profiles);
         if (!Objects.equals(scheduledWake, window.wake())) {
@@ -311,7 +277,7 @@ public final class LynkKeyService extends Service {
         advance();
         main.removeCallbacks(tick);
         if (!app.lynkKey.current(run)) return;
-        long delay = !arbiter.home() && (sameVehicle || pendingDisconnectLock != null) ? 500L : GalaxyKeyPowerSavePolicy.IDLE_TICK_INTERVAL_MS;
+        long delay = !runtime.arbiter.home() && (sameVehicle || pendingDisconnectLock != null) ? 500L : GalaxyKeyPowerSavePolicy.IDLE_TICK_INTERVAL_MS;
         main.postDelayed(tick, window.nextDelay(time.toInstant(), delay));
     }
 
@@ -330,10 +296,10 @@ public final class LynkKeyService extends Service {
         engine.selectLockProfile(lockChoice);
         var sample = new CarTransport.Sample(run.address(), rssi, at, now, CONNECTION);
         if (engine.acceptsSample(sample) && app.lynkKey.verifiedAddress(run.address())) {
-            arbiter.sample(CONNECTION, rssi, choice == null ? GalaxyUnlockProfiles.DEFAULT_DBM : choice.dbm(), at, now);
+            runtime.arbiter.sample(CONNECTION, rssi, choice == null ? GalaxyUnlockProfiles.DEFAULT_DBM : choice.dbm(), at, now);
         }
-        if (engine.recordSample(sample, !arbiter.home() && lockChoice != null, choice != null, true, () -> choice)) {
-            if (arbiter.home()) return;
+        if (engine.recordSample(sample, !runtime.arbiter.home() && lockChoice != null, choice != null, true, () -> choice)) {
+            if (runtime.arbiter.home()) return;
             if (rssi > engine.farDbm()) clearDisconnectLockGrace();
             if (window.phase() == KeyRangingWindow.Phase.ACTIVE && !manualOverride
                     && manualDispatchSeq == app.actions.nonProximityDispatchSeq()
@@ -371,10 +337,10 @@ public final class LynkKeyService extends Service {
         broadcastDistanceSampleAt = sample.atElapsedMs();
         if (window.phase() == KeyRangingWindow.Phase.ACTIVE && run.address().equals(sample.address())
                 && app.lynkKey.verifiedAddress(run.address())) {
-            arbiter.sample("BEACON", sample.rssi(), choice == null ? GalaxyUnlockProfiles.DEFAULT_DBM : choice.dbm(),
+            runtime.arbiter.sample("BEACON", sample.rssi(), choice == null ? GalaxyUnlockProfiles.DEFAULT_DBM : choice.dbm(),
                     sample.atElapsedMs(), now);
         }
-        if (arbiter.home()) return;
+        if (runtime.arbiter.home()) return;
         broadcast.accepted(sample.atElapsedMs());
         engine.syncUnlockSelection(profiles.selectionRevision());
         if (window.phase() == KeyRangingWindow.Phase.ACTIVE && run.address().equals(sample.address())
@@ -392,7 +358,7 @@ public final class LynkKeyService extends Service {
     }
 
     private boolean syncWakeAvailability(GalaxyUnlockProfiles.Choice choice) {
-        boolean next = !arbiter.blockUnlock() && !automationBlockedByEnvironment()
+        boolean next = !runtime.arbiter.blockUnlock() && !automationBlockedByEnvironment()
                 && window.phase() == KeyRangingWindow.Phase.ACTIVE && choice != null
                 && app.lynkKey.officialWakeEnabled()
                 && !manualOverride && manualDispatchSeq == app.actions.nonProximityDispatchSeq();
@@ -428,41 +394,12 @@ public final class LynkKeyService extends Service {
         }
     }
 
-    @SuppressLint("MissingPermission")
     private void updateLocation() {
-        if (arbiter.home()) {
-            location.stop();
-            return;
-        }
-        boolean unlockPlaces = run.unlock() && profiles.hasEnabledPlaces(ControlDirection.UNLOCK);
-        boolean lockPlaces = run.lock() && profiles.hasEnabledPlaces(ControlDirection.LOCK);
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !(unlockPlaces || lockPlaces)
-                || !GalaxyUnlockLocation.allowed(this)) {
-            location.stop();
-            triedLocationForeground = false;
-            return;
-        }
-        if (!locationForeground) {
-            if (!app.phoneVisible()) {
-                triedLocationForeground = false;
-                return;
-            }
-            if (triedLocationForeground) return;
-            triedLocationForeground = true;
-            try {
-                startForeground(NOTICE_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-                        | ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
-                locationForeground = true;
-            } catch (SecurityException | IllegalStateException unavailable) {
-                return;
-            }
-        }
-        var time = LocalDateTime.now();
-        boolean activePlaces = unlockPlaces && profiles.hasActivePlaces(time, ControlDirection.UNLOCK)
-                || lockPlaces && profiles.hasActivePlaces(time, ControlDirection.LOCK);
-        if ((sameVehicle || broadcastDistance.sampleFresh(SystemClock.elapsedRealtime())) && activePlaces) {
-            location.startIfAvailable();
-        } else location.stop();
+        runtime.syncLocationTracking(
+                this, app, NOTICE_ID, this::notification, profiles,
+                run.unlock(), run.lock(), false,
+                sameVehicle || broadcastDistance.sampleFresh(SystemClock.elapsedRealtime()),
+                runtime.arbiter.home(), true);
     }
 
     @SuppressLint("MissingPermission")
@@ -488,7 +425,7 @@ public final class LynkKeyService extends Service {
             if (sameVehicle || connectedRssi.measuring()) loseConnection(now);
             broadcast.pause(GalaxyProximity.ScanState.PAUSED);
             broadcastDistance.resetRanging(now);
-            location.stop();
+            runtime.stopLocation();
             publishStatus(now);
             return;
         }
@@ -501,7 +438,7 @@ public final class LynkKeyService extends Service {
             if (app.lynkKey.verifiedAddress(run.address())) {
                 broadcast.update(now, true, false, this::recordBroadcast, this::recordReconnectBroadcast);
             } else broadcast.pause(GalaxyProximity.ScanState.PAUSED);
-            location.stop();
+            runtime.stopLocation();
             publishStatus(now);
             return;
         }
@@ -513,7 +450,7 @@ public final class LynkKeyService extends Service {
             var previousEngine = engine;
             var next = app.lynkKey.run();
             var visit = run.unlock() && next.unlock() && !manualOverride && manualDispatchSeq == app.actions.nonProximityDispatchSeq()
-                    ? engine.returnForAddressChange(run.address(), next.address(), peerEncryption.verified(next.address())) : null;
+                    ? engine.returnForAddressChange(run.address(), next.address(), runtime.peerEncryption.verified(next.address())) : null;
             if (startMonitoring(next)) {
                 engine.restoreAbsenceFrom(previousEngine);
                 engine.syncUnlockSelection(profiles.selectionRevision());
@@ -546,7 +483,7 @@ public final class LynkKeyService extends Service {
         if (verified && engine.sampleFresh(now)) broadcast.pause(GalaxyProximity.ScanState.CONNECTED);
         else if (snapshot.state() == CarKeyConnections.State.BLUETOOTH_OFF) broadcast.pause(GalaxyProximity.ScanState.PAUSED);
         else if (discoverByName || app.lynkKey.verifiedAddress(run.address())) {
-            broadcast.update(now, arbiter.home(), discoverByName, this::recordBroadcast, this::recordReconnectBroadcast);
+            broadcast.update(now, runtime.arbiter.home(), discoverByName, this::recordBroadcast, this::recordReconnectBroadcast);
             broadcast.checkHealth(now, sameVehicle && connectedRssi.connected(), screenOn, false);
         } else broadcast.pause(GalaxyProximity.ScanState.PAUSED);
         engine.observeBoundLink(verified ? GalaxyKeyAcl.GattState.PRESENT : GalaxyKeyAcl.GattState.ABSENT, now);
@@ -568,7 +505,7 @@ public final class LynkKeyService extends Service {
     @SuppressLint("MissingPermission")
     private void updateConnectedRssi(long now, boolean verified) {
         BluetoothManager bluetooth = getSystemService(BluetoothManager.class);
-        connectedRssi.setPollIntervalMs(GalaxyKeyPowerSavePolicy.connectedRssiIntervalMs(arbiter.home()));
+        connectedRssi.setPollIntervalMs(GalaxyKeyPowerSavePolicy.connectedRssiIntervalMs(runtime.arbiter.home()));
         connectedRssi.update(bluetooth == null ? null : bluetooth.getAdapter(), now, verified,
                 this::boundPeerConnected);
     }
@@ -595,7 +532,7 @@ public final class LynkKeyService extends Service {
     }
 
     private void evaluate(long now) {
-        if (arbiter.home()) {
+        if (runtime.arbiter.home()) {
             releaseWake();
             publishStatus(now);
             return;
@@ -616,7 +553,7 @@ public final class LynkKeyService extends Service {
             engine.suppressPocketVisit(now);
             ControlDirection manualDir = app.actions.lastNonProximityLockDirection();
             if (manualDir == ControlDirection.LOCK) {
-                arbiter.locked();
+                runtime.arbiter.locked();
                 engine.onLocalLockTriggered();
             }
             else if (manualDir == ControlDirection.UNLOCK) engine.onFreshUnlockedObserved();
@@ -624,8 +561,8 @@ public final class LynkKeyService extends Service {
         }
         if (app.lynkKey.cardState() == LynkKeyAutomation.CardState.READY) {
             var snapshot = observeCurrentWidgetSnapshot(System.currentTimeMillis());
-            if (snapshot.state() == KeyLockRefreshCoordinator.LockState.LOCKED) arbiter.observeLocked(snapshot.observedWallMs());
-            if (arbiter.home()) {
+            if (snapshot.state() == KeyLockRefreshCoordinator.LockState.LOCKED) runtime.arbiter.observeLocked(snapshot.observedWallMs());
+            if (runtime.arbiter.home()) {
                 releaseWake();
                 publishStatus(now);
                 return;
@@ -642,7 +579,7 @@ public final class LynkKeyService extends Service {
             engine.updatePocketDepartureEvidence(pocketLockEvidence(wall), wall);
         }
         var proposal = engine.nextProposal(now);
-        if (arbiter.blockUnlock() && proposal != null && proposal.direction() == ControlDirection.UNLOCK) proposal = null;
+        if (runtime.arbiter.blockUnlock() && proposal != null && proposal.direction() == ControlDirection.UNLOCK) proposal = null;
         var previous = engine.observed();
         String ended = engine.observeProposal(proposal, now);
         if (previous != null && !ended.isEmpty()) {
@@ -652,7 +589,7 @@ public final class LynkKeyService extends Service {
             evaluateProposal(proposal, now);
         } else {
             refreshCoordinator.clearProposalOnly();
-            if (!arbiter.blockUnlock()) maybePreRefreshUnlockCard(now, time, app.lynkKey.cardState());
+            if (!runtime.arbiter.blockUnlock()) maybePreRefreshUnlockCard(now, time, app.lynkKey.cardState());
             evaluatePendingDisconnectLock(now);
             if (!app.lynkKey.current(run)) return;
         }
@@ -692,12 +629,12 @@ public final class LynkKeyService extends Service {
             status = app.lynkKey.cardState() == LynkKeyAutomation.CardState.LOADING
                     ? "等待顶部小组件加载车辆信息" : (waitingReason.isEmpty() ? "息屏监测中，等待本车钥匙连接" : waitingReason);
         }
-        if (window.phase() == KeyRangingWindow.Phase.ACTIVE && !arbiter.status().isEmpty()) status = arbiter.status();
+        if (window.phase() == KeyRangingWindow.Phase.ACTIVE && !runtime.arbiter.status().isEmpty()) status = runtime.arbiter.status();
         String profile = BluetoothKeyDisplay.planMatchStatus(ControlDirection.UNLOCK, run.unlock(), profiles,
-                choice, location, this, time);
+                choice, runtime.location(), this, time);
         StringBuilder details = new StringBuilder(status).append("\n解锁方案 · ").append(profile);
         if (run.lock()) details.append("\n上锁方案 · ").append(BluetoothKeyDisplay.planMatchStatus(ControlDirection.LOCK,
-                true, profiles, chooseLockProfile(display, time, choice), location, this, time));
+                true, profiles, chooseLockProfile(display, time, choice), runtime.location(), this, time));
         if (wakeAllowed && officialWake.state() != LynkOfficialWake.State.IDLE) {
             details.append("\n官方唤醒 · ").append(officialWake.state().label);
         }
@@ -752,7 +689,7 @@ public final class LynkKeyService extends Service {
             return;
         }
         long dispatchWall = System.currentTimeMillis();
-        WidgetSnapshot snapshot = observeCurrentWidgetSnapshot(dispatchWall);
+        ProximityMonitorRuntime.WidgetSnapshot snapshot = observeCurrentWidgetSnapshot(dispatchWall);
         boolean widgetStaleAllowed = allowStale && refreshCoordinator.canFallbackToStaleState(
                 direction, proposal.quickRelock(), true, false, engine.isInferredLocked(), dispatchWall);
         boolean allowInferredStaleUnlock = widgetStaleAllowed && engine.isInferredLocked();
@@ -768,7 +705,7 @@ public final class LynkKeyService extends Service {
         long selectionRevision = profiles.selectionRevision();
         long dispatchSequence = app.actions.nonProximityDispatchSeq();
         long rangingRevision = engine.rangingRevision();
-        long chargingSequence = chargingSuppressions;
+        long chargingSequence = runtime.chargingSuppressions();
         int departureDbm = proposal.pocketDeparture() ? engine.pocketDepartureDbm() : Integer.MIN_VALUE;
         boolean staleUnlockFallback = direction == ControlDirection.UNLOCK && widgetStaleAllowed
                 && app.widgets instanceof LynkWidgets lynkWidgets
@@ -781,7 +718,7 @@ public final class LynkKeyService extends Service {
                         proposal, LocalDateTime.now()),
                 () -> app.lynkKey.current(requestedRun) && run == requestedRun && engine == requestedEngine
                         && selectionRevision == profiles.selectionRevision()
-                        && chargingSequence == chargingSuppressions
+                        && chargingSequence == runtime.chargingSuppressions()
                         && dispatchSequence == app.actions.nonProximityDispatchSeq() && eligible(proposal)
                         && canConfirmProposal(proposal, rangingRevision, departureDbm, widgetStaleAllowed,
                                 allowInferredStaleUnlock),
@@ -824,7 +761,7 @@ public final class LynkKeyService extends Service {
         }
         if (direction == ControlDirection.LOCK && (delivered || "satisfied".equals(result.state()))) {
             engine.suppressPocketVisit(SystemClock.elapsedRealtime());
-            arbiter.lockResult("satisfied".equals(result.state()), System.currentTimeMillis(), SystemClock.elapsedRealtime());
+            runtime.arbiter.lockResult("satisfied".equals(result.state()), System.currentTimeMillis(), SystemClock.elapsedRealtime());
             engine.onLocalLockTriggered();
         }
         reportAction(action, result);
@@ -851,7 +788,7 @@ public final class LynkKeyService extends Service {
         }
         long nowWall = System.currentTimeMillis();
         if (!((LynkWidgets) app.widgets).checkAutomaticLock(nowWall).needsRefresh()) return;
-        WidgetSnapshot snapshot = observeCurrentWidgetSnapshot(nowWall);
+        ProximityMonitorRuntime.WidgetSnapshot snapshot = observeCurrentWidgetSnapshot(nowWall);
         var requestedRun = run;
         long token = refreshCoordinator.startPreRefresh(
                 now, engine.currentApproachStartedWallMs(), snapshot.state(), snapshot.observedWallMs());
@@ -869,7 +806,7 @@ public final class LynkKeyService extends Service {
     }
 
     private void triggerProposalRefresh(LynkKeyAutomation.Run expectedRun, GalaxyProximityPolicy.Proposal proposal,
-                                        long now, WidgetSnapshot snapshot) {
+                                        long now, ProximityMonitorRuntime.WidgetSnapshot snapshot) {
         long token = refreshCoordinator.startOrAdoptProposalRefresh(
                 proposal, now, engine.currentApproachStartedWallMs(), snapshot.state(), snapshot.observedWallMs());
         if (token == 0L) return;
@@ -884,16 +821,10 @@ public final class LynkKeyService extends Service {
                 || vehicleDriving()) {
             return;
         }
-        var lockPolicy = engine.activePolicy(ControlDirection.LOCK);
-        boolean pendingLock = engine.observed() != null && engine.observed().direction() == ControlDirection.LOCK;
-        boolean recentNear = lockPolicy.lastNearAt() >= 0L && now - lockPolicy.lastNearAt() <= DISCONNECT_NEAR_MAX_AGE_MS;
-        int smoothed = lockPolicy.smoothedRssi();
-        boolean leavingSignal = lockPolicy.signalBand() == GalaxyProximityPolicy.Band.FAR
-                || smoothed != Integer.MIN_VALUE && smoothed <= engine.farDbm() + 6;
         var time = LocalDateTime.now();
         var lockPlan = chooseLockProfile(engine, time, chooseUnlockProfile(time));
-        if (arbiter.home() || lockPlan == null || (!pendingLock && !(recentNear && leavingSignal))) return;
-        pendingDisconnectLock = new PendingDisconnectLock(now + DISCONNECT_LOCK_GRACE_MS,
+        if (lockPlan == null || !runtime.hasDisconnectLockSignal(engine, now)) return;
+        pendingDisconnectLock = new PendingDisconnectLock(now + ProximityMonitorRuntime.DISCONNECT_LOCK_GRACE_MS,
                 app.actions.nonProximityDispatchSeq(), lockPlan);
         disconnectRefreshInFlight = false;
         disconnectRefreshFailed = false;
@@ -952,7 +883,7 @@ public final class LynkKeyService extends Service {
         clearDisconnectLockGrace();
         if ("dispatched".equals(result.state()) || "satisfied".equals(result.state())) {
             engine.suppressPocketVisit(SystemClock.elapsedRealtime());
-            arbiter.lockResult("satisfied".equals(result.state()), System.currentTimeMillis(), SystemClock.elapsedRealtime());
+            runtime.arbiter.lockResult("satisfied".equals(result.state()), System.currentTimeMillis(), SystemClock.elapsedRealtime());
             engine.onLocalLockTriggered();
         }
         reportAction("离车断连上锁", result);
@@ -966,7 +897,7 @@ public final class LynkKeyService extends Service {
                     && engine.matchesPocketApproach(chooseUnlockProfile(now), pocket.coveredSince());
         }
         var choice = engine.activePolicy(ControlDirection.UNLOCK).sensitivity();
-        var current = profiles.choose(location.current(), now);
+        var current = profiles.choose(runtime.location().current(), now);
         if (engine.unlockSelectionRevision() != profiles.selectionRevision() || current == null
                 || profiles.pausedByPlug(choice)) return false;
         if (choice.activeAt(now) && Objects.equals(choice, current)) return true;
@@ -976,13 +907,13 @@ public final class LynkKeyService extends Service {
     }
 
     private GalaxyUnlockProfiles.Choice chooseUnlockProfile(LocalDateTime time) {
-        return run.unlock() ? profiles.choose(location.current(), time) : null;
+        return run.unlock() ? profiles.choose(runtime.location().current(), time) : null;
     }
 
     private GalaxyUnlockProfiles.Choice chooseLockProfile(CarProximityEngine distance, LocalDateTime time,
                                                          GalaxyUnlockProfiles.Choice unlock) {
         if (!run.lock()) return null;
-        return profiles.chooseLock(location.current(), time, unlock, unlock == null ? null : distance.effectiveUnlockProfile());
+        return profiles.chooseLock(runtime.location().current(), time, unlock, unlock == null ? null : distance.effectiveUnlockProfile());
     }
 
     private boolean lockChoiceStillMatches() {
@@ -995,7 +926,7 @@ public final class LynkKeyService extends Service {
         ControlDirection direction = proposal.direction();
         long now = SystemClock.elapsedRealtime();
         return !automationBlockedByEnvironment()
-                && !arbiter.home() && (direction == ControlDirection.LOCK || !arbiter.blockUnlock())
+                && !runtime.arbiter.home() && (direction == ControlDirection.LOCK || !runtime.arbiter.blockUnlock())
                 && app.lynkKey.current(run) && run.enabled(direction) && !manualOverride
                 && (!(proposal.pocketUnlock() || proposal.pocketResume() || proposal.lateConnection())
                         || manualDispatchSeq == app.actions.nonProximityDispatchSeq())
@@ -1030,31 +961,25 @@ public final class LynkKeyService extends Service {
                         pocketLockEvidence(wall, null), engine.pocketUnlockDispatchWall(), wall);
     }
 
-    private record WidgetSnapshot(KeyLockRefreshCoordinator.LockState state, long observedWallMs) {}
-
-    private WidgetSnapshot observeCurrentWidgetSnapshot(long nowWall) {
+    private ProximityMonitorRuntime.WidgetSnapshot observeCurrentWidgetSnapshot(long nowWall) {
         if (!app.lynkKey.matchesWidget() || !(app.widgets instanceof LynkWidgets widgets)) {
-            return new WidgetSnapshot(KeyLockRefreshCoordinator.LockState.UNKNOWN, 0L);
+            return ProximityMonitorRuntime.WidgetSnapshot.UNKNOWN;
         }
         var check = widgets.checkAutomaticLock(nowWall);
+        KeyLockRefreshCoordinator.LockState freshState = KeyLockRefreshCoordinator.LockState.UNKNOWN;
+        long freshAt = 0L;
         if (check.locked() != null && check.observedAt() > 0L) {
-            var state = check.locked()
+            freshState = check.locked()
                     ? KeyLockRefreshCoordinator.LockState.LOCKED
                     : KeyLockRefreshCoordinator.LockState.UNLOCKED;
-            refreshCoordinator.observeWidgetSnapshot(state, check.observedAt());
-            if (state == KeyLockRefreshCoordinator.LockState.UNLOCKED
-                    && engine.currentApproachStartedWallMs() > 0L
-                    && check.observedAt() >= engine.currentApproachStartedWallMs()) {
-                engine.onFreshUnlockedObserved();
-            }
-            return new WidgetSnapshot(state, check.observedAt());
+            freshAt = check.observedAt();
         }
         var cachedLocked = widgets.checkAutomaticLock(nowWall, ControlDirection.UNLOCK, false);
-        if (cachedLocked.target() != null && Boolean.TRUE.equals(cachedLocked.locked()) && cachedLocked.observedAt() > 0L) {
-            refreshCoordinator.observeWidgetSnapshot(KeyLockRefreshCoordinator.LockState.LOCKED, cachedLocked.observedAt());
-            return new WidgetSnapshot(KeyLockRefreshCoordinator.LockState.LOCKED, cachedLocked.observedAt());
-        }
-        return new WidgetSnapshot(refreshCoordinator.preRefreshLockState(), refreshCoordinator.preRefreshLockStateAtMs());
+        boolean hasCachedLocked = cachedLocked.target() != null
+                && Boolean.TRUE.equals(cachedLocked.locked())
+                && cachedLocked.observedAt() > 0L;
+        return ProximityMonitorRuntime.reconcileWidgetLock(
+                refreshCoordinator, engine, freshState, freshAt, hasCachedLocked, cachedLocked.observedAt());
     }
 
     private boolean canConfirmProposal(GalaxyProximityPolicy.Proposal proposal, long rangeRevision, int departureDbm,
@@ -1090,12 +1015,7 @@ public final class LynkKeyService extends Service {
     }
 
     private boolean vehicleDriving() {
-        var widgets = app.widgets;
-        var card = widgets == null ? null : widgets.primary();
-        if (card == null) return false;
-        long now = System.currentTimeMillis();
-        long observedAt = widgets.freshLockObservedAt(card, now);
-        return observedAt > 0L && observedAt <= now && widgets.read().motion().contains("行驶");
+        return ProximityMonitorRuntime.isVehicleDriving(app.widgets, System.currentTimeMillis(), true);
     }
 
     private void reportAction(String action, ActionRouter.DispatchResult result) {
@@ -1109,15 +1029,11 @@ public final class LynkKeyService extends Service {
     }
 
     private void keepAwakeForRanging(long now) {
-        if (rangingWake != null && (!rangingWake.isHeld() || now >= nextWakeRenewAt)) {
-            rangingWake.acquire(RANGE_WAKE_MS);
-            nextWakeRenewAt = now + WAKE_RENEW_MS;
-        }
+        runtime.updateWakeLock(true, now);
     }
 
     private void releaseWake() {
-        nextWakeRenewAt = 0L;
-        if (rangingWake != null && rangingWake.isHeld()) rangingWake.release();
+        runtime.releaseWakeLock();
     }
 
     private void stop(String status) {
@@ -1127,14 +1043,7 @@ public final class LynkKeyService extends Service {
     }
 
     private void endRanging() {
-        charging.stop(this);
-        network.stop(this);
-        arbiter.reset();
-        peerEncryption.stop(this);
-        chargingPaused = false;
-        chargingSuppressions = 0L;
-        networkPaused = false;
-        networkSuppressions = 0L;
+        runtime.stopEnvironmentObservers(this);
         main.removeCallbacks(tick);
         if (pocket != null) pocket.reset();
         reconnectDiscovery.clear();
@@ -1153,9 +1062,7 @@ public final class LynkKeyService extends Service {
             observingBtState = false;
         }
         if (officialWake != null) officialWake.cancel();
-        if (location != null) location.stop();
-        locationForeground = false;
-        triedLocationForeground = false;
+        runtime.resetLocationState();
         transport.stop(this);
         if (connectedRssi != null) connectedRssi.stop();
         refreshCoordinator.resetAll();
@@ -1163,10 +1070,7 @@ public final class LynkKeyService extends Service {
         releaseWake();
     }
 
-    private void pauseForCharging() {
-        if (chargingPaused) return;
-        chargingPaused = true;
-        long now = SystemClock.elapsedRealtime();
+    private void suspendLynkRangingForEnvironment(long now) {
         if (scheduledWake != null) getSystemService(AlarmManager.class).cancel(windowAlarm);
         scheduledWake = null;
         window.invalidate();
@@ -1182,52 +1086,30 @@ public final class LynkKeyService extends Service {
         connectedRssi.stop();
         broadcast.pause(GalaxyProximity.ScanState.PAUSED);
         releaseWake();
-        location.stop();
+        runtime.stopLocation();
         engine.suspendAutomation(now);
         broadcastDistance.suspendAutomation(now);
         broadcastDistanceSampleAt = -1L;
-        engine.recordChargingSuppression(charging.plug(), ++chargingSuppressions);
-        app.lynkKey.report(run, "充电中 · 自动解闭锁已暂停", GalaxyProximity.ScanState.PAUSED, null,
-                engine.recentTransitions(), broadcastDistance.recentTransitions());
     }
-    private boolean strictNetworkPause() {
-        return !app.smartNetworkSuppression()
-                && network.blocksAutomation(app.networkSuppressionEnabled(), app.networkSuppressionSsids(),
-                        app.networkSuppressionMinDbm());
+
+    private void pauseForCharging(ProximityMonitorRuntime.GateEvaluation env) {
+        if (!env.enteredPause()) return;
+        suspendLynkRangingForEnvironment(SystemClock.elapsedRealtime());
+        engine.recordChargingSuppression(runtime.charging.plug(), env.suppressionSequence());
+        app.lynkKey.report(run, env.statusText(), GalaxyProximity.ScanState.PAUSED, null,
+                engine.recentTransitions(), broadcastDistance.recentTransitions());
     }
 
     private boolean automationBlockedByEnvironment() {
-        return charging.blocksAutomation(app.pauseKeyWhileCharging())
-                || strictNetworkPause();
+        return runtime.automationBlockedByEnvironment(app);
     }
 
-    private void pauseForNetwork() {
-        String ssid = network.connectedSsid();
-        if (!networkPaused) {
-            networkPaused = true;
-            long now = SystemClock.elapsedRealtime();
-            if (scheduledWake != null) getSystemService(AlarmManager.class).cancel(windowAlarm);
-            scheduledWake = null;
-            window.invalidate();
-            pocket.reset();
-            sameVehicle = false;
-            wakeAllowed = false;
-            wakeVisit.reset();
-            officialWake.cancel();
-            reconnectDiscovery.clear();
-            app.lynkKey.clearObservation();
-            refreshCoordinator.resetAll();
-            clearDisconnectLockGrace();
-            connectedRssi.stop();
-            broadcast.pause(GalaxyProximity.ScanState.PAUSED);
-            releaseWake();
-            location.stop();
-            engine.suspendAutomation(now);
-            broadcastDistance.suspendAutomation(now);
-            broadcastDistanceSampleAt = -1L;
-            engine.recordNetworkSuppression(ssid, ++networkSuppressions);
+    private void pauseForNetwork(ProximityMonitorRuntime.GateEvaluation env) {
+        if (env.enteredPause()) {
+            suspendLynkRangingForEnvironment(SystemClock.elapsedRealtime());
+            engine.recordNetworkSuppression(env.ssid(), env.suppressionSequence());
         }
-        app.lynkKey.report(run, "已连上「" + ssid + "」· 自动解闭锁已暂停", GalaxyProximity.ScanState.PAUSED, null,
+        app.lynkKey.report(run, env.statusText(), GalaxyProximity.ScanState.PAUSED, null,
                 engine.recentTransitions(), broadcastDistance.recentTransitions());
     }
 
