@@ -254,22 +254,43 @@ $indexHtml = @"
     .pkg-link { font-weight: 600; font-size: 15px; display: inline-block; }
     .badge { font-size: 11px; font-weight: 600; color: #101318; background: #75dcc2; border-radius: 999px; padding: 2px 8px; margin-left: 8px; vertical-align: middle; }
     .desc { display: block; color: #9aa7b5; font-size: 13px; margin-top: 3px; line-height: 1.5; }
+    .nav-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .nav-pill { display: inline-block; font-size: 13px; font-weight: 600; color: #75dcc2; background: #181d24; border: 1px solid rgba(117, 220, 194, 0.35); border-radius: 999px; padding: 5px 12px; }
+    .nav-pill:hover { background: rgba(117, 220, 194, 0.12); text-decoration: none; }
+    .guide-steps { padding-left: 18px; margin: 4px 0 0; color: #c7d1dc; font-size: 13px; line-height: 1.65; }
+    .guide-steps li { margin: 6px 0; }
+    .guide-steps strong { color: #e8edf2; }
     .meta-links { font-size: 14px; }
     .hint { color: #9aa7b5; font-size: 13px; margin-top: 14px; line-height: 1.6; }
   </style>
 </head>
 <body>
   <h1>口袋车控与腕上车控</h1>
-  <p class="subtitle">Cloudflare Pages 国内加速分发节点</p>
+  <p class="subtitle">Cloudflare Pages 国内加速分发镜像 · 完整图文教程与选包向导请访问 <a href="https://otrong.com">官方网站 otrong.com ↗</a></p>
+  <nav class="nav-links" aria-label="官方网站导航">
+    <a class="nav-pill" href="https://otrong.com/?tab=download">官网下载向导 ↗</a>
+    <a class="nav-pill" href="https://otrong.com/?tab=guide">分步使用指南 ↗</a>
+    <a class="nav-pill" href="https://otrong.com/brands">品牌中心与许愿池 ↗</a>
+    <a class="nav-pill" href="https://otrong.com/?tab=compatibility">设备兼容性 ↗</a>
+  </nav>
 
   <div class="card card-featured">
-    <p class="section-title">推荐 · 新手首选</p>
+    <p class="section-title">推荐 · 第一步先装安装助手</p>
     <ul>
       <li id="installer" class="pkg">
-        <a class="pkg-link" href="./$InstallerTag/$installerName">车控安装助手 $installerVersion</a><span class="badge">推荐</span>
-        <span class="desc">自动检查并校验手机/穿戴端稳定版（支持离线内置包），按设备型号匹配安装包；手环通过蓝牙直推安装 RPK，小米 Watch 5 / 6 等手表通过局域网无线调试安装 APK，减少手动选包与电脑 ADB 折腾。</span>
+        <a class="pkg-link" href="./$InstallerTag/$installerName">车控安装助手 $installerVersion</a><span class="badge">推荐首选</span>
+        <span class="desc">自动检查并校验手机/穿戴端稳定版（支持离线内置包），按设备型号一键安装或更新；手环通过蓝牙直推安装 RPK，小米 Watch 5 / 6 等手表通过局域网无线调试安装 APK，省去手动选包与电脑 ADB 折腾。</span>
       </li>
     </ul>
+  </div>
+
+  <div class="card">
+    <p class="section-title">上手操作指引（三步完成）</p>
+    <ol class="guide-steps">
+      <li><strong>安装应用</strong>：推荐在 Android 手机先装上方「车控安装助手」一键部署手机与穿戴端；也可前往 <a href="https://otrong.com/?tab=download">官网下载中心</a> 按设备向导选包，或在下方手动下载对应安装包。</li>
+      <li><strong>选品牌并绑定官方小组件</strong>：内置 4 个品牌开箱即用；理想、比亚迪、深蓝、蔚来、小米汽车等在线品牌适配包统一在手机端 App「品牌资源中心」内一键下载导入，支持车型详见 <a href="https://otrong.com/brands">官网品牌中心</a>。</li>
+      <li><strong>连接穿戴与开启车控</strong>：小组件配置、Vela 手环蓝牙直装、小米 Watch 5 / 6 无线调试配对、小爱语音与控制中心快捷磁贴设置，请对照 <a href="https://otrong.com/?tab=guide">官网使用指南</a> 逐步完成。</li>
+    </ol>
   </div>
 
   <div class="card">
@@ -301,7 +322,7 @@ $indexHtml = @"
     </ul>
   </div>
 
-  <p class="hint">在线品牌适配包统一在手机端「品牌资源中心」内下载，无需在此手动获取；可访问 <a href="https://otrong.com/brands">项目官网</a> 查看已适配品牌列表。</p>
+  <p class="hint">本页为高速文件分发镜像；查看在线日夜主题、版本更新说明或提交问题反馈，请前往 <a href="https://otrong.com">口袋车控官方网站（otrong.com）</a>。</p>
 </body>
 </html>
 "@
