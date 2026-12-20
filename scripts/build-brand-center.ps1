@@ -60,6 +60,23 @@ function ConvertTo-CertSha256([string]$PemPath) {
     }
 }
 
+function Resolve-BuildTool([string]$CommandName, [string[]]$FileNames) {
+    $cmd = Get-Command $CommandName -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $sdkRoots = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT)
+    if ($env:LOCALAPPDATA) { $sdkRoots += (Join-Path $env:LOCALAPPDATA 'Android\Sdk') }
+    foreach ($sdkRoot in $sdkRoots) {
+        $buildToolsDir = if ($sdkRoot) { Join-Path $sdkRoot 'build-tools' } else { $null }
+        if ($buildToolsDir -and (Test-Path -LiteralPath $buildToolsDir)) {
+            $candidate = Get-ChildItem -LiteralPath $buildToolsDir -Recurse -File -ErrorAction SilentlyContinue |
+                Where-Object { $FileNames -contains $_.Name } |
+                Sort-Object FullName -Descending | Select-Object -First 1
+            if ($candidate) { return $candidate.FullName }
+        }
+    }
+    return $null
+}
+
 $fingerprintPattern = '^([0-9A-F]{2}:){31}[0-9A-F]{2}$'
 $explicitCertProvided = $PSBoundParameters.ContainsKey('CertificateSha256')
 $fingerprints = @()
@@ -126,14 +143,7 @@ if ($Mode -eq 'release') {
     }
     if ($ApkPath) {
         if (!(Test-Path -LiteralPath $ApkPath -PathType Leaf)) { throw "Missing APK: $ApkPath" }
-        $apksigner = Get-Command apksigner -ErrorAction SilentlyContinue
-        if (!$apksigner -and $env:ANDROID_HOME) {
-            $candidate = Get-ChildItem -Path (Join-Path $env:ANDROID_HOME 'build-tools') -Filter 'apksigner.bat' -Recurse -ErrorAction SilentlyContinue |
-                Sort-Object FullName -Descending | Select-Object -First 1
-            if ($candidate) { $apksigner = $candidate.FullName }
-        } else {
-            $apksigner = $apksigner.Source
-        }
+        $apksigner = Resolve-BuildTool 'apksigner' @('apksigner.bat', 'apksigner')
         if (!$apksigner) { throw 'apksigner not found; set ANDROID_HOME or add build-tools to PATH to verify -ApkPath.' }
         $certOut = (& $apksigner verify --print-certs $ApkPath 2>&1 | Out-String)
         if ($LASTEXITCODE -ne 0) { throw "apksigner failed for $ApkPath`n$certOut" }
@@ -146,6 +156,17 @@ if ($Mode -eq 'release') {
             if ($fingerprints -notcontains $apkFp) {
                 throw "APK certificate fingerprint ($apkFp) does not match -CertificateSha256."
             }
+        }
+
+        $aapt = Resolve-BuildTool 'aapt' @('aapt.exe', 'aapt')
+        if (!$aapt) { throw 'aapt not found; set ANDROID_HOME or add build-tools to PATH to verify release APK manifest.' }
+        $badgingOut = (& $aapt dump badging $ApkPath 2>&1 | Out-String)
+        if ($LASTEXITCODE -ne 0) { throw "aapt dump badging failed for $ApkPath`n$badgingOut" }
+        $xmlTreeOut = (& $aapt dump xmltree $ApkPath AndroidManifest.xml 2>&1 | Out-String)
+        if ($LASTEXITCODE -ne 0) { throw "aapt dump xmltree failed for $ApkPath`n$xmlTreeOut" }
+        if (($badgingOut -match '(?m)^application-debuggable\b') -or
+            ($xmlTreeOut -match 'android:debuggable\(0x0101000f\)=\(type 0x12\)0xffffffff')) {
+            throw "Debuggable APK is forbidden in release mode: $ApkPath"
         }
     }
 } else {

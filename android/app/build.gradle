@@ -49,6 +49,13 @@ android {
             buildConfigField 'String', 'BRAND_CATALOG_URL', '"' + brandCatalog + '"'
             signingConfig signingConfigs.localPair
         }
+        release {
+            signingConfig signingConfigs.localPair
+            debuggable false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
     }
     buildFeatures {
         buildConfig = true

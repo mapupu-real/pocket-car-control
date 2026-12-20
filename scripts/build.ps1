@@ -1,16 +1,23 @@
 param(
     [switch]$IncludeVelaIconVariants,
     [switch]$FailOnSizeBudget,
-    [switch]$IncludeInstaller
+    [switch]$IncludeInstaller,
+    [ValidateSet('Release', 'Debug')]
+    [string]$Variant = 'Release'
 )
 
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 & (Join-Path $PSScriptRoot 'prepare.ps1')
 
+$variantLower = $Variant.ToLowerInvariant()
 Push-Location (Join-Path $project 'android')
 try {
-    & .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :watch:assembleDebug :watch:testDebugUnitTest :watch:lintDebug
+    if ($Variant -eq 'Release') {
+        & .\gradlew.bat :app:assembleRelease :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintRelease :watch:assembleRelease :watch:testDebugUnitTest :watch:testReleaseUnitTest :watch:lintRelease
+    } else {
+        & .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :watch:assembleDebug :watch:testDebugUnitTest :watch:lintDebug
+    }
     if ($LASTEXITCODE -ne 0) { throw 'Android build or tests failed.' }
 } finally {
     Pop-Location
@@ -38,8 +45,8 @@ New-Item -ItemType Directory -Force -Path $artifacts | Out-Null
 $rpk = '{0}.debug.{1}.rpk' -f $manifest.package,$manifest.versionName
 $liteRpk = '{0}.lite.{1}.rpk' -f $manifest.package,$liteVersion.versionName
 $packages = [ordered]@{
-    'pocket-car-control.apk' = Join-Path $project 'android\app\build\outputs\apk\debug\app-debug.apk'
-    'wrist-car-control-watch.apk' = Join-Path $project 'android\watch\build\outputs\apk\debug\watch-debug.apk'
+    'pocket-car-control.apk' = Join-Path $project ("android\app\build\outputs\apk\{0}\app-{0}.apk" -f $variantLower)
+    'wrist-car-control-watch.apk' = Join-Path $project ("android\watch\build\outputs\apk\{0}\watch-{0}.apk" -f $variantLower)
     'wrist-car-control.rpk' = Join-Path $bandDir "dist\$rpk"
     'wrist-car-control-lite.rpk' = Join-Path $bandDir "dist\$liteRpk"
 }
@@ -86,5 +93,5 @@ if ($FailOnSizeBudget -and $overBudget.Count -gt 0) {
 }
 
 if ($IncludeInstaller) {
-    & (Join-Path $PSScriptRoot 'build-installer.ps1') -PackageDirectory $artifacts
+    & (Join-Path $PSScriptRoot 'build-installer.ps1') -PackageDirectory $artifacts -Variant $Variant
 }

@@ -1,10 +1,49 @@
-# Run after build.ps1 -IncludeInstaller. Verifies mirror bundle excludes brand packs.
+# Run after build.ps1 -IncludeInstaller. Verifies mirror bundle excludes brand packs and built APKs are non-debuggable.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $manifest = Get-Content -LiteralPath "$root/band/src/manifest.json" -Raw | ConvertFrom-Json
 $tag = 'v' + $manifest.versionName
-$installer = Get-Content -LiteralPath "$root/android/installer/build/outputs/apk/debug/output-metadata.json" -Raw | ConvertFrom-Json
-$installerTag = 'installer-v' + $installer.elements[0].versionName
+$installer = Get-Content -LiteralPath "$root/android/installer/build/outputs/apk/release/output-metadata.json" -Raw | ConvertFrom-Json
+$installerVersion = $installer.elements[0].versionName
+$installerTag = 'installer-v' + $installerVersion
+
+$aaptCmd = Get-Command aapt -ErrorAction SilentlyContinue
+$aapt = if ($aaptCmd) { $aaptCmd.Source } else { $null }
+if (!$aapt) {
+    $sdkRoots = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT)
+    if ($env:LOCALAPPDATA) { $sdkRoots += (Join-Path $env:LOCALAPPDATA 'Android\Sdk') }
+    foreach ($sdkRoot in $sdkRoots) {
+        $buildToolsDir = if ($sdkRoot) { Join-Path $sdkRoot 'build-tools' } else { $null }
+        if ($buildToolsDir -and (Test-Path -LiteralPath $buildToolsDir)) {
+            $candidate = Get-ChildItem -LiteralPath $buildToolsDir -Recurse -File -ErrorAction SilentlyContinue |
+                Where-Object { @('aapt.exe', 'aapt') -contains $_.Name } |
+                Sort-Object FullName -Descending | Select-Object -First 1
+            if ($candidate) { $aapt = $candidate.FullName; break }
+        }
+    }
+}
+if (!$aapt) {
+    throw 'aapt not found; set ANDROID_HOME or add build-tools to PATH to verify release APKs.'
+}
+$releaseApks = @(
+    "$root/artifacts/v$($manifest.versionName)/pocket-car-control.apk",
+    "$root/artifacts/v$($manifest.versionName)/wrist-car-control-watch.apk",
+    "$root/artifacts/installer-v$installerVersion/wrist-car-control-installer.apk"
+)
+foreach ($apk in $releaseApks) {
+    if (!(Test-Path -LiteralPath $apk -PathType Leaf)) {
+        throw "Expected release APK is missing: $apk"
+    }
+    $badging = (& $aapt dump badging $apk 2>&1 | Out-String)
+    if ($LASTEXITCODE -ne 0) { throw "aapt dump badging failed for $apk`n$badging" }
+    $xmlTree = (& $aapt dump xmltree $apk AndroidManifest.xml 2>&1 | Out-String)
+    if ($LASTEXITCODE -ne 0) { throw "aapt dump xmltree failed for $apk`n$xmlTree" }
+    if (($badging -match '(?m)^application-debuggable\b') -or
+        ($xmlTree -match 'android:debuggable\(0x0101000f\)=\(type 0x12\)0xffffffff')) {
+        throw "Release APK must not have android:debuggable=true: $apk"
+    }
+}
+
 $output = Join-Path $root 'artifacts/brand-pack-preview'
 if (Test-Path -LiteralPath $output) {
     Remove-Item -LiteralPath $output -Recurse -Force

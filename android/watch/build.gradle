@@ -37,6 +37,13 @@ android {
         debug {
             signingConfig signingConfigs.localPair
         }
+        release {
+            signingConfig signingConfigs.localPair
+            debuggable false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
         oppoPreview {
             initWith debug
             buildConfigField 'long', 'WATCH_HELLO_TIMEOUT_MS', '8000L'

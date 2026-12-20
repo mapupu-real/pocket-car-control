@@ -51,10 +51,20 @@ android {
                 keyPassword installerSigning.getProperty('keyPassword', installerSigning.getProperty('password'))
             }
         }
-        buildTypes {
-            debug {
+    }
+
+    buildTypes {
+        debug {
+            if (installerStore.isFile()) {
                 signingConfig signingConfigs.installerKey
             }
+        }
+        release {
+            signingConfig installerStore.isFile() ? signingConfigs.installerKey : signingConfigs.debug
+            debuggable false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 

@@ -1,7 +1,9 @@
 param(
     [string]$PackageDirectory,
     [string]$GradleUserHome,
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    [ValidateSet('Release', 'Debug')]
+    [string]$Variant = 'Release'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,8 +12,13 @@ $installer = Join-Path $project 'android\installer'
 $manifest = Get-Content -LiteralPath (Join-Path $project 'band\src\manifest.json') -Raw | ConvertFrom-Json
 if (!$PackageDirectory) { $PackageDirectory = Join-Path $project ('artifacts\v' + $manifest.versionName) }
 $source = (Resolve-Path -LiteralPath $PackageDirectory).Path
-$gradleArguments = @('-p', $installer, "-PwearablePackageDir=$source",
-    ':testDebugUnitTest', ':lintDebug', ':assembleDebug')
+$variantLower = $Variant.ToLowerInvariant()
+$tasks = if ($Variant -eq 'Release') {
+    @(':testDebugUnitTest', ':testReleaseUnitTest', ':lintRelease', ':assembleRelease')
+} else {
+    @(':testDebugUnitTest', ':lintDebug', ':assembleDebug')
+}
+$gradleArguments = @('-p', $installer, "-PwearablePackageDir=$source") + $tasks
 if ($GradleUserHome) {
     $gradleArguments = @('--gradle-user-home', $GradleUserHome) + $gradleArguments
 }
@@ -19,7 +26,7 @@ if ($GradleUserHome) {
 & (Join-Path $project 'android\gradlew.bat') @gradleArguments
 if ($LASTEXITCODE -ne 0) { throw 'Wearable installer build or checks failed.' }
 
-$apkDirectory = Join-Path $installer 'build\outputs\apk\debug'
+$apkDirectory = Join-Path $installer ("build\outputs\apk\{0}" -f $variantLower)
 $metadata = Get-Content -LiteralPath (Join-Path $apkDirectory 'output-metadata.json') -Raw | ConvertFrom-Json
 $built = $metadata.elements[0]
 $apkName = $built.outputFile
