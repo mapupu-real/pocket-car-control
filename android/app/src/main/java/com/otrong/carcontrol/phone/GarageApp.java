@@ -1334,22 +1334,26 @@ public final class GarageApp extends Application {
                 if (actions.wearFunctionPending(entry.getKey(), entry.getValue())) busy.add(entry.getKey());
             }
         }
-        putControlDisplay(response, controls, brand == BrandConfig.LYNKCO, busy);
+        putControlDisplay(response, controls, brand == BrandConfig.LYNKCO, busy, switchStateCheck);
+        JSONArray tapActions = new JSONArray();
         for (Map.Entry<CarAction, BrandAdapter.Control> entry : controls.entrySet()) {
             String id = entry.getKey().id;
             BrandAdapter.Control control = entry.getValue();
-            boolean directionBlocked = !switchStateCheck && !control.ready() && control.target() != null
-                    && control.blockedReason() != null && control.blockedReason().contains("方向");
+            boolean directionBlocked = !switchStateCheck && isDirectionUnknownBlock(control);
             if (control.ready() || directionBlocked) {
                 BrandAdapter.Target target = control.target();
                 if (entry.getKey() == CarAction.LOCK) response.put("lockState", target.lockState());
                 if (control.wearDirection() != null) directions.put(id, control.wearDirection().id);
+                if (control.statelessTap() && (entry.getKey().isWindow() || entry.getKey().isSwitch())) {
+                    tapActions.put(id);
+                }
             }
             if (!notice.isEmpty()) continue;
             if (busy.contains(entry.getKey())) blocked.put(id, ActionRouter.ControlPause.FUNCTION.message);
             else if (control.ready() || directionBlocked) available.put(id);
             else blocked.put(id, control.blockedReason());
         }
+        if (tapActions.length() > 0) response.put("tapActions", tapActions);
         if (!notice.isEmpty()) response.put("controlNotice", notice);
         if (blocked.length() > 0) response.put("blocked", blocked);
         Map<String, CarImage.Packaged> icons = widgets.controlIcons(controls, themeDay);
@@ -1380,14 +1384,20 @@ public final class GarageApp extends Application {
         GalaxyWidgets.LynkSample sample = widgets.lynkSample(card);
         if (sample == null) return null;
         JSONObject report = sample.details();
-        putControlDisplay(report, sample.controls(), true, Set.of());
+        putControlDisplay(report, sample.controls(), true, Set.of(), true);
         ActionRouter.ControlPause pause = actions.controlPause();
         return report.put("phoneConfirmation", pause == ActionRouter.ControlPause.PHONE_CONFIRM)
                 .put("controlPending", pause != ActionRouter.ControlPause.NONE);
     }
 
+    static boolean isDirectionUnknownBlock(BrandAdapter.Control control) {
+        return control != null && !control.ready() && control.target() != null
+                && ("unknown".equals(control.slotState())
+                || (control.blockedReason() != null && control.blockedReason().contains("方向")));
+    }
+
     private static void putControlDisplay(JSONObject response, Map<CarAction, BrandAdapter.Control> controls,
-                                          boolean lynk, Set<CarAction> busy) throws JSONException {
+                                          boolean lynk, Set<CarAction> busy, boolean switchStateCheck) throws JSONException {
         JSONArray mapped = new JSONArray();
         JSONObject labels = new JSONObject();
         JSONObject states = new JSONObject();
@@ -1396,7 +1406,8 @@ public final class GarageApp extends Application {
             BrandAdapter.Control control = entry.getValue();
             mapped.put(id);
             if (!control.slotLabel().isEmpty()) labels.put(id, control.slotLabel());
-            String state = busy.contains(entry.getKey()) ? "loading" : control.slotState();
+            boolean directionBlocked = !switchStateCheck && isDirectionUnknownBlock(control);
+            String state = busy.contains(entry.getKey()) ? "loading" : (directionBlocked ? "" : control.slotState());
             if (!state.isEmpty()) states.put(id, state);
         }
         response.put("mapped", mapped);

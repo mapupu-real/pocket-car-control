@@ -73,6 +73,7 @@ final class MiHomeCommandList {
         if (control == null) return missing;
         BrandAdapter.Target target = control.target();
         if (target.direction() == null && MiHomeVoice.requiredDirection(brand.namespace, command) == null
+                && !control.statelessTap()
                 && (command == MiHomeVoice.Command.LOCK_TOGGLE
                 || command == MiHomeVoice.Command.WINDOW_TOGGLE || action.isSwitch())) {
             return "已配置 · 当前方向待确认";

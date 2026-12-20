@@ -454,7 +454,9 @@ final class ActionRouter {
         }
         if (!legacyWear(session) || !app.link.isCurrent(session)) return;
         if (!app.brand.id.equals(request.brand())
-                || (confirmations.switchStateCheckEnabled() && missingRequiredDirection(request))) {
+                || (confirmations.switchStateCheckEnabled()
+                && !app.brand.controls.isStatelessTap(request.action())
+                && missingRequiredDirection(request))) {
             app.reply(session, request, "blocked", "请核对品牌和车控方向后重新选择");
             return;
         }
@@ -820,20 +822,22 @@ final class ActionRouter {
             result.accept("blocked", blocked);
             return;
         }
-        var current = control(action);
+        QuickTiles.ResolvedTile resolved = QuickTiles.resolveTile(brand, app.activeBrand().resolve(), action);
+        var current = resolved == null ? null : resolved.control();
         long now = SystemClock.elapsedRealtime();
         if (now < nextTileAt || request == null || !request.consume(action, current, now, confirmations.switchStateCheckEnabled())) {
             result.accept("blocked", "操作已过期或卡片已变化，请重新点击");
             return;
         }
+        CarAction dispatchAction = resolved.dispatchAction() == null ? action : resolved.dispatchAction();
         nextTileAt = now + 2000L;
         if (brand.ownerButtons != null) {
             DispatchResult sent = dispatchOwnerControl(new AuthorizedTarget(
-                    LegacyEntry.QUICK_TILE, null, action, current.target(), null, null));
+                    LegacyEntry.QUICK_TILE, null, dispatchAction, current.target(), null, null));
             result.accept(sent.state(), sent.note());
             return;
         }
-        confirmLi(brand, action, current, LegacyEntry.QUICK_TILE, this::tileAuthorized, result);
+        confirmLi(brand, dispatchAction, current, LegacyEntry.QUICK_TILE, this::tileAuthorized, result);
     }
 
     DispatchResult executeGalaxyQuickNoticeControl(GalaxyProximity.Binding selected, ControlDirection direction) {

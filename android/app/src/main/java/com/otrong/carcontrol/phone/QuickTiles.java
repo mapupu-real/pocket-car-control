@@ -63,6 +63,12 @@ final class QuickTiles {
             for (Map.Entry<CarAction, BrandAdapter.Control> entry : raw.entrySet()) {
                 resolved.put(entry.getKey(), new ResolvedTile(entry.getKey(), entry.getValue()));
             }
+            if (!resolved.containsKey(CarAction.CLIMATE) && raw.containsKey(CarAction.CLIMATE_TOGGLE)) {
+                resolved.put(CarAction.CLIMATE, new ResolvedTile(CarAction.CLIMATE_TOGGLE, raw.get(CarAction.CLIMATE_TOGGLE)));
+            }
+            if (!resolved.containsKey(CarAction.WINDOW_OPEN) && raw.containsKey(CarAction.WINDOW_TOGGLE)) {
+                resolved.put(CarAction.WINDOW_OPEN, new ResolvedTile(CarAction.WINDOW_TOGGLE, raw.get(CarAction.WINDOW_TOGGLE)));
+            }
             return resolved;
         }
         Set<CarAction> duplicates = new HashSet<>();

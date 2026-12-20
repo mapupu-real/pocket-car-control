@@ -149,6 +149,38 @@ public final class QuickSettingsTilePolicyTest {
         assertTrue(seamlessTile.requiresUnlock());
         var seamlessReq = new QuickSettingsTilePolicy.Request(CarAction.LOCK, directionless.target(), 0);
         assertTrue(seamlessReq.consume(CarAction.LOCK, directionless, 100, false));
+
+        // Stateless single-tap switch controls remain clickable even with switchStateCheck=true,
+        // and CLIMATE_TOGGLE / WINDOW_TOGGLE bridge to system CLIMATE / WINDOW_OPEN tiles.
+        var target = new BrandAdapter.Target(
+                BrandConfig.Brand.GALAXY, 1, 1L, "slot_defrost", "fp_defrost", "前除霜", "", null, null, 0L);
+        var statelessDefrost = new BrandAdapter.Control(target, "", "", "", null, true);
+        var defrostTile = QuickSettingsTilePolicy.evaluate(CarAction.DEFROST, true, statelessDefrost, true);
+        assertEquals(QuickSettingsTilePolicy.TileState.INACTIVE, defrostTile.state());
+        assertEquals("点击切换除霜", defrostTile.subtitle());
+        assertTrue(defrostTile.requiresUnlock());
+        assertTrue(new QuickSettingsTilePolicy.Request(CarAction.DEFROST, target, 0)
+                .consume(CarAction.DEFROST, statelessDefrost, 100, true));
+
+        Map<CarAction, BrandAdapter.Control> toggleRaw = new LinkedHashMap<>();
+        var climateToggleCtrl = new BrandAdapter.Control(
+                new BrandAdapter.Target(BrandConfig.Brand.GALAXY, 1, 1L, "s3", "fp3", "空调", "", null, null, 0L),
+                "", "", "", null, true);
+        var windowToggleCtrl = new BrandAdapter.Control(
+                new BrandAdapter.Target(BrandConfig.Brand.GALAXY, 1, 1L, "s4", "fp4", "切换车窗", "", null, null, 0L),
+                "", "", "", null, true);
+        toggleRaw.put(CarAction.CLIMATE_TOGGLE, climateToggleCtrl);
+        toggleRaw.put(CarAction.WINDOW_TOGGLE, windowToggleCtrl);
+        var bridged = QuickTiles.resolveTiles(BrandConfig.GALAXY, toggleRaw);
+        assertEquals(CarAction.CLIMATE_TOGGLE, bridged.get(CarAction.CLIMATE).dispatchAction());
+        assertEquals(QuickSettingsTilePolicy.TileState.INACTIVE,
+                QuickSettingsTilePolicy.evaluate(CarAction.CLIMATE, true, bridged.get(CarAction.CLIMATE).control(), true).state());
+        assertEquals(CarAction.WINDOW_TOGGLE, bridged.get(CarAction.WINDOW_OPEN).dispatchAction());
+        assertEquals(QuickSettingsTilePolicy.TileState.INACTIVE,
+                QuickSettingsTilePolicy.evaluate(CarAction.WINDOW_OPEN, true, bridged.get(CarAction.WINDOW_OPEN).control(), true).state());
+
+        var unknownSlotControl = new BrandAdapter.Control(target, "请核对尾门状态", "unknown", "");
+        assertTrue(GarageApp.isDirectionUnknownBlock(unknownSlotControl));
     }
 
     private static BrandAdapter.Control control(ControlDirection direction, String blockedReason) {

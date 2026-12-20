@@ -2918,3 +2918,29 @@ test('Full RPK long_press charges across round, square, two-page, and capsule sh
   })
   assert.equal(guarded.types().includes('execute'), false)
 })
+
+test('stateless tapActions and li_wheel on non-Li external brandpacks work with switchStateCheck enabled', () => {
+  const link = start()
+  link.hello({ brand: 'HAJIRUI', brandName: '哈基瑞（奇瑞）' })
+  link.reply({
+    brand: 'HAJIRUI',
+    brandName: '哈基瑞（奇瑞）',
+    brandControls: true,
+    refreshBeforePrepare: false,
+    mapped: ['lock', 'unlock', 'trunk', 'li_wheel'],
+    available: ['lock', 'unlock', 'trunk', 'li_wheel'],
+    tapActions: ['li_wheel'],
+    controlDirections: { lock: 'lock' },
+    vehicle: { totalKm: 417, electricPercent: 85, motion: '已锁车 · 车窗已关', updatedAt: 1762164000000 }
+  })
+  assert.deepEqual(Array.from(link.page.mapped), ['lock', 'unlock', 'trunk', 'li_wheel'])
+  assert.deepEqual(Array.from(link.page.available), ['lock', 'unlock', 'trunk', 'li_wheel'])
+  assert.equal(link.page.canChargeAction('trunk'), true)
+  assert.equal(link.page.canChargeAction('li_wheel'), true)
+  link.page.select('li_wheel')
+  const prepare = link.sent.at(-1).data
+  assert.equal(prepare.type, 'prepare')
+  assert.equal(prepare.brand, 'HAJIRUI')
+  assert.equal(prepare.action, 'li_wheel')
+  assert.equal(prepare.controlDirection, undefined)
+})
