@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.os.PowerManager;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -45,11 +46,13 @@ final class WearableSectionController {
     private final int bluetoothRequestCode;
     private final int blueOsBluetoothRequestCode;
     private final Runnable refreshThemeClock;
+    private final Runnable showBatteryGuide;
     private final Consumer<String> toast;
 
     private TextView linkStatus;
     private TextView connectedDevices;
     private Button connection;
+    private Button batteryKeepAliveHint;
     private Button authorize;
     private Button blueOsWatchButton;
     private TextView blueOsWatchStatus;
@@ -68,7 +71,7 @@ final class WearableSectionController {
 
     WearableSectionController(Activity activity, GarageApp app, ThemeDialogs dialogs, PhoneUiKit ui,
                               int bluetoothRequestCode, int blueOsBluetoothRequestCode,
-                              Runnable refreshThemeClock, Consumer<String> toast) {
+                              Runnable refreshThemeClock, Runnable showBatteryGuide, Consumer<String> toast) {
         this.activity = activity;
         this.app = app;
         this.dialogs = dialogs;
@@ -76,6 +79,7 @@ final class WearableSectionController {
         this.bluetoothRequestCode = bluetoothRequestCode;
         this.blueOsBluetoothRequestCode = blueOsBluetoothRequestCode;
         this.refreshThemeClock = refreshThemeClock;
+        this.showBatteryGuide = showBatteryGuide;
         this.toast = toast;
     }
 
@@ -89,6 +93,9 @@ final class WearableSectionController {
         ui.add(bandPanel, connectedDevices, 4);
         connection = ui.button("启动通信", this::toggleService);
         ui.add(bandPanel, connection, 12);
+        batteryKeepAliveHint = ui.button(BATTERY_RESTRICTION_HINT_LABEL, showBatteryGuide);
+        batteryKeepAliveHint.setVisibility(View.GONE);
+        ui.add(bandPanel, batteryKeepAliveHint, 8);
         authorize = ui.button("授权小米设备通信", () -> app.link.authorize());
         ui.add(bandPanel, authorize, 8);
         blueOsWatchButton = ui.button("蓝河手表直连（vivo / iQOO）", this::openBlueOsWatchMenu);
@@ -177,6 +184,10 @@ final class WearableSectionController {
         connectedDevices.setVisibility(devices.isEmpty() ? View.GONE : View.VISIBLE);
         connection.setText(app.hasService() ? "停止通信" : "启动通信");
         connection.setActivated(!app.hasService());
+        PowerManager power = activity.getSystemService(PowerManager.class);
+        boolean batteryExempt = power != null && power.isIgnoringBatteryOptimizations(activity.getPackageName());
+        batteryKeepAliveHint.setVisibility(shouldShowBatteryOptimizationHint(app.hasService(), batteryExempt)
+                ? View.VISIBLE : View.GONE);
         boolean showAuthorize = app.link.canAuthorize() || app.link.isAuthorizing();
         authorize.setVisibility(showAuthorize ? View.VISIBLE : View.GONE);
         authorize.setEnabled(app.link.canAuthorize());
@@ -362,6 +373,12 @@ final class WearableSectionController {
             if (syncWearable) app.setWearableTheme(app.wearableTheme().withOnline(selection));
             refreshThemeClock.run();
         });
+    }
+
+    static final String BATTERY_RESTRICTION_HINT_LABEL = "省电策略受限（锁屏易冻结蓝牙）· 设为无限制";
+
+    static boolean shouldShowBatteryOptimizationHint(boolean serviceRunning, boolean batteryOptimizationExempt) {
+        return serviceRunning && !batteryOptimizationExempt;
     }
 
     static String triggerModeButtonLabel(boolean longPress) {

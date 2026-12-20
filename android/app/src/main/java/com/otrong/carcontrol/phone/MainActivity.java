@@ -205,7 +205,7 @@ public final class MainActivity extends Activity {
         wearableSection = new WearableSectionController(this, app, dialogs, ui,
                 BLUETOOTH_REQUEST, BLUEOS_BLUETOOTH_REQUEST, () -> {
             if (themeClock != null) themeClock.refresh();
-        }, this::toast);
+        }, runtimeLogs::showBatteryGuide, this::toast);
         bluetoothKeySection = new BluetoothKeyPanelController(this, app, homeDisplay, dialogs, ui,
                 GALAXY_PROXIMITY_REQUEST, new BluetoothKeyPanelController.Host() {
             @Override public boolean isResumed() { return resumed; }

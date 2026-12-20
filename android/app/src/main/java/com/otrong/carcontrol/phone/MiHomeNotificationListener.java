@@ -70,6 +70,7 @@ public class MiHomeNotificationListener extends NotificationListenerService {
         bound = this;
         tryComponentToggle = false;
         app().setVoiceListenerConnected(true);
+        app().tryResumeWearCommunication();
         syncGalaxyKey();
     }
 

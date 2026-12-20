@@ -57,4 +57,30 @@ public final class WatchRecoveryTest {
         assertEquals(3, PhoneCandidates.order(paired, "", "last").size());
         assertTrue(PhoneCandidates.order(List.of(), "", "last").isEmpty());
     }
+
+    @Test public void bleBondedUncategorizedXiaomiPhoneRanksAheadOfEarbudsAndSkipsPeripheralsDuringConnect() {
+        // 0x1F00 = UNCATEGORIZED (typical for BLE-bonded phones via Mi Fitness), 0x0400 = AUDIO_VIDEO
+        assertTrue(PhoneCandidates.isPhoneLikely(0x1F00, true, "Xiaomi 17"));
+        assertTrue(PhoneCandidates.isPhoneLikely(0x1F00, true, "小米17 Pro"));
+        assertFalse(PhoneCandidates.isPhoneLikely(0x1F00, true, "Xiaomi Buds 5"));
+        assertFalse(PhoneCandidates.isPhoneLikely(0x1F00, true, "Xiaomi Watch 6"));
+        assertTrue(PhoneCandidates.isPeripheralMajor(0x0400, true));
+        assertTrue(PhoneCandidates.isPeripheralMajor(0x0700, true));
+        assertFalse(PhoneCandidates.isPeripheralMajor(0x0200, true));
+
+        var buds = new PhoneCandidates.Device("buds", "AirPods Pro", false, true);
+        var xiaomi17 = new PhoneCandidates.Device("mi17", "Xiaomi 17",
+                PhoneCandidates.isPhoneLikely(0x1F00, true, "Xiaomi 17"), false);
+        var carBt = new PhoneCandidates.Device("car", "Car Multimedia", false, false);
+
+        // Manual picker order keeps all bonded devices but puts Xiaomi 17 first and earbuds last.
+        assertEquals(List.of(xiaomi17, carBt, buds), PhoneCandidates.order(List.of(buds, carBt, xiaomi17), "", ""));
+        // Auto-connect skips obvious audio/wearable peripherals so RFCOMM does not stall 15s on earbuds.
+        assertEquals(List.of(xiaomi17, carBt), PhoneCandidates.connectOrder(List.of(buds, carBt, xiaomi17), "", ""));
+        // Manual address override is always respected even if device class was misreported as peripheral.
+        assertEquals(List.of(buds), PhoneCandidates.connectOrder(List.of(buds, xiaomi17), "buds", ""));
+        // If every bonded device was misreported as peripheral, fallback still tries them rather than returning empty.
+        assertEquals(List.of(buds), PhoneCandidates.connectOrder(List.of(buds), "", ""));
+        assertNotEquals(BluetoothPhoneClient.SERVICE_UUID, BluetoothPhoneClient.INSECURE_SERVICE_UUID);
+    }
 }

@@ -5,6 +5,8 @@ import org.junit.Test;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 public final class PhoneControllersTest {
 
@@ -47,5 +49,12 @@ public final class PhoneControllersTest {
     @Test public void wearableTriggerModeButtonLabelReflectsDialogAndLongPressModes() {
         assertEquals("车控触发方式 · 弹框确认", WearableSectionController.triggerModeButtonLabel(false));
         assertEquals("车控触发方式 · 长按触发", WearableSectionController.triggerModeButtonLabel(true));
+    }
+
+    @Test public void wearableBatteryOptimizationHintShowsOnlyWhenServiceRunningAndNotExempt() {
+        assertTrue(WearableSectionController.shouldShowBatteryOptimizationHint(true, false));
+        assertFalse(WearableSectionController.shouldShowBatteryOptimizationHint(true, true));
+        assertFalse(WearableSectionController.shouldShowBatteryOptimizationHint(false, false));
+        assertFalse(WearableSectionController.shouldShowBatteryOptimizationHint(false, true));
     }
 }
