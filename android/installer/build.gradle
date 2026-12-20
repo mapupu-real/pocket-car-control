@@ -6,6 +6,17 @@ plugins {
     id 'com.android.application' version '8.13.2'
 }
 
+def workspace = projectDir.parentFile.parentFile
+def installerStore = new File(workspace, '.local/installer.p12')
+def installerPropsFile = new File(workspace, '.local/installer-signing.properties')
+def installerSigning = new Properties()
+if (installerStore.isFile()) {
+    if (!installerPropsFile.isFile()) {
+        throw new GradleException('Missing .local/installer-signing.properties for .local/installer.p12.')
+    }
+    installerPropsFile.withInputStream { installerSigning.load(it) }
+}
+
 def fullRpk = 'wrist-car-control.rpk'
 def liteRpk = 'wrist-car-control-lite.rpk'
 def watchApk = 'wrist-car-control-watch.apk'
@@ -28,6 +39,23 @@ android {
         targetSdk 35
         versionCode 86
         versionName '0.6.1'
+    }
+
+    if (installerStore.isFile()) {
+        signingConfigs {
+            installerKey {
+                storeFile installerStore
+                storeType installerSigning.getProperty('storeType', 'PKCS12')
+                storePassword installerSigning.getProperty('password')
+                keyAlias installerSigning.getProperty('alias', 'androiddebugkey')
+                keyPassword installerSigning.getProperty('keyPassword', installerSigning.getProperty('password'))
+            }
+        }
+        buildTypes {
+            debug {
+                signingConfig signingConfigs.installerKey
+            }
+        }
     }
 
     sourceSets.main.assets.srcDir assetsDir
