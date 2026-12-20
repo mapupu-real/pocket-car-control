@@ -860,6 +860,16 @@ public final class GarageApp extends Application {
         }
     }
 
+    WearDeviceMode wearDeviceMode() { return link.deviceMode(); }
+
+    void setWearDeviceMode(WearDeviceMode mode) {
+        WearDeviceMode target = mode == null ? WearDeviceMode.AUTO : mode;
+        if (target == link.deviceMode()) return;
+        appendEvent("穿戴设备类型已切换", target.shortLabel, false);
+        link.setDeviceMode(target, screenVisible);
+        changed();
+    }
+
     boolean wearServiceEnabled() { return modules.wearEnabled(); }
 
     void setWearServiceEnabled(boolean enabled) { modules.setWearEnabled(enabled); }

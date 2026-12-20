@@ -1,0 +1,87 @@
+package com.otrong.carcontrol.phone;
+
+/**
+ * User-selectable wearable device family controlling which phone-side transport(s) and UI settings run.
+ */
+enum WearDeviceMode {
+    XIAOMI_VELA(
+            "vela",
+            "小米手环 / Vela 手表",
+            "小米手环 / Vela 手表 · 手环 8/9/10 系列、Watch S4 等（小米运动健康）"
+    ),
+    ANDROID_WATCH(
+            "android_watch",
+            "安卓手表 APK",
+            "安卓手表 APK · 小米 Watch 5 / 6、Wear OS 等（经典蓝牙直连）"
+    ),
+    BLUEOS(
+            "blueos",
+            "蓝河手表（vivo / iQOO）",
+            "蓝河手表（vivo / iQOO） · vivo / iQOO 手表（BLE 低功耗直连）"
+    ),
+    AUTO(
+            "auto",
+            "自动（手环 / 安卓手表）",
+            "自动兼容 · 同时开启小米运动健康与安卓手表蓝牙直连"
+    );
+
+    final String id;
+    final String shortLabel;
+    final String choiceLabel;
+
+    WearDeviceMode(String id, String shortLabel, String choiceLabel) {
+        this.id = id;
+        this.shortLabel = shortLabel;
+        this.choiceLabel = choiceLabel;
+    }
+
+    boolean runsVela() {
+        return this == XIAOMI_VELA || this == AUTO;
+    }
+
+    boolean runsSpp() {
+        return this == ANDROID_WATCH || this == AUTO;
+    }
+
+    boolean runsBlueOs() {
+        return this == BLUEOS;
+    }
+
+    boolean showsBlueOsControls() {
+        return this == BLUEOS;
+    }
+
+    boolean showsVelaBandControls() {
+        return this == XIAOMI_VELA || this == AUTO;
+    }
+
+    boolean showsThemePreview() {
+        return this != BLUEOS;
+    }
+
+    static String buttonLabel(WearDeviceMode mode) {
+        WearDeviceMode resolved = mode == null ? AUTO : mode;
+        return "穿戴设备类型 · " + resolved.shortLabel;
+    }
+
+    static WearDeviceMode resolve(String savedId, boolean hasBlueOsTarget, boolean autoWatchDetected) {
+        if (savedId != null) {
+            String normalized = savedId.trim();
+            for (WearDeviceMode candidate : values()) {
+                if (candidate.id.equals(normalized)) return candidate;
+            }
+        }
+        if (hasBlueOsTarget) return BLUEOS;
+        if (autoWatchDetected) return ANDROID_WATCH;
+        return AUTO;
+    }
+
+    static String[] dialogChoiceLabels() {
+        WearDeviceMode[] all = values();
+        String[] labels = new String[all.length];
+        for (int i = 0; i < all.length; i++) {
+            labels[i] = all[i].choiceLabel;
+        }
+        return labels;
+    }
+}

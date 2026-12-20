@@ -15,6 +15,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 final class WearLink {
+    static final String PREF_DEVICE_MODE = "wearDeviceMode";
     private static final String PREF_WATCH_ONLY_DETECTED = "wearAutoWatchDetected";
     private static final long VELA_DISCOVERY_MS = 30_000;
 
@@ -56,6 +57,34 @@ final class WearLink {
         this.diagnostics = diagnostics;
     }
 
+    WearDeviceMode deviceMode() {
+        return WearDeviceMode.resolve(
+                prefs.getString(PREF_DEVICE_MODE, ""),
+                hasBlueOsTarget(),
+                prefs.getBoolean(PREF_WATCH_ONLY_DETECTED, false)
+        );
+    }
+
+    void setDeviceMode(WearDeviceMode mode, boolean phoneVisible) {
+        WearDeviceMode target = mode == null ? WearDeviceMode.AUTO : mode;
+        prefs.edit().putString(PREF_DEVICE_MODE, target.id).apply();
+        if (discovery != null) {
+            if (target == WearDeviceMode.XIAOMI_VELA) {
+                discovery = new WearDiscovery(false);
+            } else if (target == WearDeviceMode.AUTO) {
+                discovery = new WearDiscovery(prefs.getBoolean(PREF_WATCH_ONLY_DETECTED, false));
+                if (phoneVisible && discovery.prefersWatch()) startDiscoveryWindow();
+            } else {
+                discoveringVela = false;
+                main.removeCallbacks(finishDiscovery);
+            }
+            syncModeTransports(target);
+            reconcileDiscovery();
+        } else {
+            onChange.run();
+        }
+    }
+
     String status() {
         return lastStatus;
     }
@@ -65,9 +94,10 @@ final class WearLink {
     }
 
     String diagnosticSummary() {
+        WearDeviceMode mode = deviceMode();
         XiaomiLink xiaomi = vela();
-        String base = xiaomi == null ? lastVelaEnvironment : xiaomi.environmentSummary();
-        if (!hasBlueOsTarget()) return base;
+        String base = "模式=" + mode.id + " | " + (xiaomi == null ? lastVelaEnvironment : xiaomi.environmentSummary());
+        if (!mode.showsBlueOsControls() && !hasBlueOsTarget()) return base;
         String blueStatus = blueOsStatus();
         return base + " | 蓝河手表: " + blueOsTargetSummary() + (blueStatus.isEmpty() ? "" : " (" + blueStatus + ")");
     }
@@ -135,15 +165,25 @@ final class WearLink {
 
     void start(boolean phoneVisible) {
         if (discovery != null) return;
-        discovery = new WearDiscovery(prefs.getBoolean(PREF_WATCH_ONLY_DETECTED, false));
-        open(ModuleRegistry.Wear.SPP);
-        open(ModuleRegistry.Wear.BLUEOS_BLE);
-        if (phoneVisible && discovery.prefersWatch()) startDiscoveryWindow();
+        WearDeviceMode mode = deviceMode();
+        discovery = new WearDiscovery(mode == WearDeviceMode.AUTO && prefs.getBoolean(PREF_WATCH_ONLY_DETECTED, false));
+        syncModeTransports(mode);
+        if (mode == WearDeviceMode.AUTO && phoneVisible && discovery.prefersWatch()) startDiscoveryWindow();
         reconcileDiscovery();
     }
 
+    private void syncModeTransports(WearDeviceMode mode) {
+        if (mode.runsSpp()) open(ModuleRegistry.Wear.SPP);
+        else close(ModuleRegistry.Wear.SPP);
+
+        if (mode.runsBlueOs()) open(ModuleRegistry.Wear.BLUEOS_BLE);
+        else close(ModuleRegistry.Wear.BLUEOS_BLE);
+
+        if (!mode.runsVela()) close(ModuleRegistry.Wear.VELA);
+    }
+
     void discoverVela() {
-        if (discovery == null || !discovery.prefersWatch()) return;
+        if (discovery == null || !deviceMode().runsVela() || !discovery.prefersWatch()) return;
         startDiscoveryWindow();
         queueDiscoveryUpdate();
     }
@@ -175,15 +215,23 @@ final class WearLink {
 
     private void reconcileDiscovery() {
         if (discovery == null) return;
+        WearDeviceMode mode = deviceMode();
+        if (!mode.runsVela()) {
+            close(ModuleRegistry.Wear.VELA);
+            refreshStatus();
+            return;
+        }
         XiaomiLink xiaomi = vela();
-        boolean watch = hasConfirmed(ModuleRegistry.Wear.SPP) || hasConfirmed(ModuleRegistry.Wear.BLUEOS_BLE);
+        boolean watch = mode == WearDeviceMode.AUTO
+                && (hasConfirmed(ModuleRegistry.Wear.SPP) || hasConfirmed(ModuleRegistry.Wear.BLUEOS_BLE));
         boolean velaReady = xiaomi != null && (hasConfirmed(ModuleRegistry.Wear.VELA) || xiaomi.hasVerifiedWearApp());
         boolean preferredWatch = discovery.prefersWatch();
-        if (discovery.updateConnections(watch, velaReady)) startDiscoveryWindow();
-        if (preferredWatch != discovery.prefersWatch()) {
+        if (mode == WearDeviceMode.AUTO && discovery.updateConnections(watch, velaReady)) startDiscoveryWindow();
+        if (mode == WearDeviceMode.AUTO && preferredWatch != discovery.prefersWatch()) {
             prefs.edit().putBoolean(PREF_WATCH_ONLY_DETECTED, discovery.prefersWatch()).apply();
         }
-        boolean runVela = discovery.shouldRunVela(discoveringVela, xiaomi != null && xiaomi.isAuthorizing());
+        boolean runVela = mode == WearDeviceMode.XIAOMI_VELA
+                || discovery.shouldRunVela(discoveringVela, xiaomi != null && xiaomi.isAuthorizing());
         if (runVela && xiaomi == null) open(ModuleRegistry.Wear.VELA);
         else if (!runVela && xiaomi != null) close(ModuleRegistry.Wear.VELA);
         refreshStatus();
@@ -194,6 +242,7 @@ final class WearLink {
     }
 
     private void open(ModuleRegistry.Wear entry) {
+        if (active.containsKey(entry)) return;
         long generation = ++connectionGeneration;
         generations.put(entry, generation);
         WearTransport transport = entry == ModuleRegistry.Wear.VELA ? xiaomiTransport : null;
@@ -215,7 +264,7 @@ final class WearLink {
         active.put(entry, transport);
         if (transport instanceof XiaomiLink xiaomi) {
             xiaomiTransport = xiaomi;
-            xiaomi.setPreferBluetoothWatch(discovery.prefersWatch());
+            xiaomi.setPreferBluetoothWatch(discovery != null && discovery.prefersWatch());
         }
         transport.connect();
     }
@@ -227,6 +276,7 @@ final class WearLink {
     }
 
     private void close(ModuleRegistry.Wear entry) {
+        if (!active.containsKey(entry)) return;
         if (entry == ModuleRegistry.Wear.VELA) lastVelaEnvironment = diagnosticSummary();
         generations.remove(entry);
         WearTransport transport = active.remove(entry);
@@ -293,8 +343,10 @@ final class WearLink {
         if (bluetooth.isEmpty() && blueOs != null && blueOs.hasTarget()) {
             bluetooth = blueOs.status();
         }
+        String fallbackBtStatus = blueOs != null && watch == null
+                ? "请在下方选择已配对的蓝河手表" : "等待手表重连（蓝牙直连）";
         String combined = xiaomi == null && (watch != null || blueOs != null)
-                ? (bluetooth.isEmpty() ? "等待手表重连（蓝牙直连）" : bluetooth)
+                ? (bluetooth.isEmpty() ? fallbackBtStatus : bluetooth)
                 : combineStatus(x, bluetooth, btConnected, (watch != null || blueOs != null) && preferBluetoothWatch);
         String blueStatus = blueOs == null ? "" : blueOs.status();
         List<String> devices = new ArrayList<>();
