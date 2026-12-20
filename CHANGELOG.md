@@ -1,5 +1,19 @@
 # pocket-car-control 更新日志
 
+## 手机 0.6.28（196）
+
+- 省电与后台保活专项优化（#165、#166、#167、#171）：
+  - `BluetoothWatchLink` 移除空转定时轮询改为纯事件驱动；`XiaomiLink` 灭屏待机时 `getConnectedNodes()` 退避至 `60s`；双蓝牙钥匙在居家 Wi-Fi 抑制态切换至 `SCAN_MODE_LOW_POWER` 并结合 `15s` 看门狗 `tick` 过滤强信号区 `1~2 dBm` 抖动（#165）。
+  - `GalaxyWidgets` 灭屏零延迟懒解析，`KeyMonitorRestartReceiver` 在后台功能全关时动态禁用组件，并补齐 `WearLink.broadcastConfig` 对在线 `BLUEOS_BLE` 会话的实时配置同步（#166）。
+  - 修复米家语音 / 通知监听假死与自愈链路：`MiHomeNotificationListener` 修正 `android:exported="true"`，补齐残留 `DISABLED` 兜底恢复、`15s` 轻量 `requestRebind` + `1.2s` 异步两段式重绑与 `forceRecover()`（#167）。
+  - 新增 OPPO / ColorOS（含一加 OnePlus、真我 realme）手机后台保活专项适配：`GarageApp.needsNotificationListener()` 纳入 `wearServiceEnabled()` 作为穿戴专属通知监听系统重绑锚点，新增 `VendorKeepAlive` 厂商引导与穿戴卡片常驻通知可见性检查，并补充 `BandService.onTaskRemoved()` 温和自救兜底（#171）。
+- 修复细线条矢量锁态图标识别与单态 `tap` 车控开关跨端兼容（#169）：手机端免重签 `.brandpack` 直接识别就绪，`WidgetIcons.alphaMatchForPixels` 对齐细线条判据，控制中心快捷开关桥接 `CLIMATE_TOGGLE` / `WINDOW_TOGGLE` 并放行单态开关，穿戴协议按需同步 `tapActions`。
+- 前台跳转执行增强（#170）：允许跳转官方 App 执行时在息屏 / 锁屏下短时唤醒尝试转交，并统一前台跳转执行设置项说明文案。
+
+## 腕上车控 0.6.15（139）
+
+- 单态 `tap` 车控开关跨端兼容（#169）：Android 手表 APK 与 Vela 完整版 / Lite 版 RPK 同步接收 `tapActions` 并放行所有已声明 `brandControls == true` 外置品牌包的 `li_*` 动作。
+
 ## 手机 0.6.27（195）
 
 - 穿戴设备类型选择器与通道按需隔离（#163）：
