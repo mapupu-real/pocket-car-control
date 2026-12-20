@@ -41,6 +41,7 @@ public final class GarageApp extends Application {
     private static final String PHONE_THEME_KEY = "phoneTheme";
     private static final String PHONE_THEME_DEFAULT_MIGRATED = "phoneThemeSystemDefaultMigrated";
     private static final String HIDE_FROM_RECENTS_KEY = "hideFromRecents";
+    private static final String COLOROS_KEEPALIVE_CONFIRMED_KEY = "colorOsKeepAliveConfirmed";
     private static final String QUICK_TILES_ENABLED_KEY = "quickTilesEnabled";
     private static final String WEARABLE_THEME_KEY = "wearableTheme";
     private static final String THEME_FOLLOW_KEY = "wearableThemeFollowToken";
@@ -552,7 +553,19 @@ public final class GarageApp extends Application {
     }
 
     void setHideFromRecents(boolean hide) {
+        if (hideFromRecents() == hide) return;
         prefs.edit().putBoolean(HIDE_FROM_RECENTS_KEY, hide).apply();
+        changed();
+    }
+
+    boolean colorOsKeepAliveConfirmed() {
+        return prefs.getBoolean(COLOROS_KEEPALIVE_CONFIRMED_KEY, false);
+    }
+
+    void setColorOsKeepAliveConfirmed(boolean confirmed) {
+        if (colorOsKeepAliveConfirmed() == confirmed) return;
+        prefs.edit().putBoolean(COLOROS_KEEPALIVE_CONFIRMED_KEY, confirmed).apply();
+        changed();
     }
 
     ThemeConfig wearableTheme() { return wearableTheme; }
@@ -770,8 +783,17 @@ public final class GarageApp extends Application {
         changed();
     }
 
+    static boolean shouldNeedNotificationListener(boolean voiceEnabled, boolean oppoEnabled,
+                                                  boolean wearServiceEnabled,
+                                                  boolean usesGalaxyKeyNotifications,
+                                                  boolean lynkKeyRunning) {
+        return voiceEnabled || oppoEnabled || wearServiceEnabled
+                || usesGalaxyKeyNotifications || lynkKeyRunning;
+    }
+
     boolean needsNotificationListener() {
-        return voiceEnabled() || oppoEnabled() || usesGalaxyKeyNotifications() || lynkKey.run() != null;
+        return shouldNeedNotificationListener(voiceEnabled(), oppoEnabled(),
+                wearServiceEnabled(), usesGalaxyKeyNotifications(), lynkKey.run() != null);
     }
 
     boolean usesGalaxyKeyNotifications() {
@@ -889,8 +911,10 @@ public final class GarageApp extends Application {
     boolean wearServiceEnabled() { return modules.wearEnabled(); }
 
     void setWearServiceEnabled(boolean enabled) {
+        boolean changed = modules.wearEnabled() != enabled;
         modules.setWearEnabled(enabled);
-        syncRestartReceiver();
+        if (changed) syncNotificationListener();
+        else syncRestartReceiver();
     }
 
     private void onWearDisconnected(WearTransport.Session session) {
@@ -912,6 +936,7 @@ public final class GarageApp extends Application {
             actions.finishControlObservation();
             link.stop();
         }
+        syncNotificationListener();
         updateWidgetListening();
         changed();
     }

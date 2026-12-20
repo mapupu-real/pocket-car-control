@@ -5,11 +5,11 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
-import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import android.view.MotionEvent;
 import android.view.View;
+import android.app.AlertDialog;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -244,19 +244,89 @@ final class RuntimeLogSectionController {
     }
 
     void showBatteryGuide() {
-        dialogs.builder()
+        boolean exempt = VendorKeepAlive.isIgnoringBatteryOptimizations(activity);
+        if (VendorKeepAlive.isColorOsFamily()) {
+            showColorOsBatteryGuide(exempt);
+            return;
+        }
+        AlertDialog.Builder builder = dialogs.builder()
                 .setTitle("省电策略设置")
                 .setMessage("在「口袋车控」的应用信息中，打开「电池用量」或「省电策略」，选择「无限制」。"
                         + "如果系统提供的是「允许后台活动」，请开启它。"
                         + "\n\n小米手机也可从「省电与电池 → 应用智能省电」为口袋车控选择「无限制」。"
                         + "\n\n使用 Android 电池优化列表时，选中口袋车控并设为「不优化」。")
-                .setNegativeButton("返回", null)
-                .setNeutralButton("电池优化列表", (dialog, which) -> openBatteryOptimizationSettings())
-                .setPositiveButton("打开应用信息", (dialog, which) -> openApplicationSettings())
-                .show();
+                .setNegativeButton("返回", null);
+        if (!exempt) {
+            builder.setNeutralButton("打开应用信息", (dialog, which) -> openApplicationSettings())
+                    .setPositiveButton("一键设为无限制",
+                            (dialog, which) -> VendorKeepAlive.requestIgnoreBatteryOptimizations(activity, toast));
+        } else {
+            builder.setNeutralButton("电池优化列表", (dialog, which) -> openBatteryOptimizationSettings())
+                    .setPositiveButton("打开应用信息", (dialog, which) -> openApplicationSettings());
+        }
+        builder.show();
+    }
+
+    private void showColorOsBatteryGuide(boolean exempt) {
+        ScrollView scroll = new ScrollView(dialogs.context());
+        LinearLayout body = ui.column();
+        body.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(8));
+        TextView intro = ui.text(
+                "ColorOS（OPPO / 一加 / 真我）即使已豁免 Android 电池优化，仍需开启以下专属保活项，"
+                        + "否则锁屏后易被系统冻结蓝牙通信或清理后台进程："
+                        + "\n\n1. 自启动：允许口袋车控自启动（手机管家 → 权限隐私 → 自启动）。"
+                        + "\n2. 耗电管理：进入应用信息 → 耗电管理，开启「完全允许后台行为」"
+                        + "（若系统「电池 → 更多设置 → 睡眠待机优化」导致夜间断连，可按需关闭）。"
+                        + "\n3. 最近任务锁定：在多任务界面点击口袋车控卡片右上角「⋮ → 锁定」"
+                        + "（请勿开启「从最近任务中隐藏」）。",
+                14, PhoneUiKit.MUTED, false);
+        intro.setLineSpacing(ui.dp(3), 1f);
+        ui.add(body, intro, 0);
+
+        if (!exempt) {
+            ui.add(body, ui.button("一键豁免 Android 电池优化（无限制）",
+                    () -> VendorKeepAlive.requestIgnoreBatteryOptimizations(activity, toast)), 12);
+        }
+        ui.add(body, ui.button("第 1 步 · 一键跳转「自启动管理」",
+                () -> VendorKeepAlive.openColorOsAutoStart(activity, toast)), exempt ? 12 : 8);
+        ui.add(body, ui.button("第 2 步 · 打开应用信息（开启完全允许后台行为）",
+                this::openApplicationSettings), 8);
+        if (!MiHomeNotificationListener.hasAccess(activity)) {
+            ui.add(body, ui.button("可选增强 · 开启通知使用权（冻结后系统自动重绑）",
+                    this::openNotificationAccess), 8);
+        }
+        scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
+
+        AlertDialog.Builder builder = dialogs.builder()
+                .setTitle("ColorOS 后台保活设置")
+                .setView(scroll)
+                .setNegativeButton("返回", null);
+        if (!app.colorOsKeepAliveConfirmed()) {
+            builder.setPositiveButton("我已完成 ColorOS 保活设置", (dialog, which) -> {
+                app.setColorOsKeepAliveConfirmed(true);
+                toast.accept("已收起首页保活提醒，可随时在设置页重新查看");
+            });
+        } else {
+            builder.setNeutralButton("恢复首页提醒", (dialog, which) -> app.setColorOsKeepAliveConfirmed(false));
+        }
+        builder.show();
     }
 
     void showNotificationKeepAliveGuide() {
+        if (VendorKeepAlive.isColorOsFamily()) {
+            dialogs.builder().setTitle("通知监听与后台重绑保活")
+                    .setMessage("在「通知使用权」中授予口袋车控权限后，除了用于语音控车，"
+                            + "当穿戴通信后台被 ColorOS 冻结或回收时，系统通知服务也会自动重新绑定并救活穿戴通信。"
+                            + "\n\nColorOS（OPPO / 一加 / 真我）请同时确认："
+                            + "\n1. 手机管家 → 权限隐私 → 自启动：开启口袋车控；"
+                            + "\n2. 应用信息 → 耗电管理：开启「完全允许后台行为」（若已开启仍提示读取失效，可在通知使用权中关闭再重开）。")
+                    .setNegativeButton("返回", null)
+                    .setNeutralButton("自启动管理",
+                            (dialog, which) -> VendorKeepAlive.openColorOsAutoStart(activity, toast))
+                    .setPositiveButton("通知使用权", (dialog, which) -> openNotificationAccess())
+                    .show();
+            return;
+        }
         dialogs.builder().setTitle("通知监听保活")
                 .setMessage("在通知使用权中授予口袋车控读取权限。若已经开启但仍提示读取失效，可关闭后重新开启。"
                         + "\n\n澎湃 OS、OriginOS、ColorOS 和 MagicOS 的入口会随型号变化。"
@@ -269,36 +339,41 @@ final class RuntimeLogSectionController {
     }
 
     void showLockGuide() {
+        boolean colorOs = VendorKeepAlive.isColorOsFamily();
         if (app.hideFromRecents()) {
+            String message = colorOs
+                    ? "当前已开启「从最近任务中隐藏」。在 ColorOS（OPPO / 一加 / 真我）上隐藏卡片会导致无法在多任务界面锁定口袋车控，且更容易被系统后台冻结或清理。"
+                    + "\n\n建议立即关闭隐藏，再打开多任务点击口袋车控卡片右上角「⋮ → 锁定」。"
+                    : "请先关闭「从最近任务中隐藏」，再打开最近任务并锁定口袋车控的卡片。";
             dialogs.builder().setTitle("应用锁定引导")
-                    .setMessage("请先关闭「从最近任务中隐藏」，再打开最近任务并锁定口袋车控的卡片。")
-                    .setPositiveButton("知道了", null)
+                    .setMessage(message)
+                    .setNegativeButton("返回", null)
+                    .setPositiveButton("立即关闭隐藏", (dialog, which) -> {
+                        app.setHideFromRecents(false);
+                        VendorKeepAlive.applyRecentTaskVisibility(activity, false);
+                        toast.accept("已关闭最近任务隐藏，请进入多任务锁定口袋车控卡片");
+                    })
                     .show();
             return;
         }
+        String message = colorOs
+                ? "打开 ColorOS 多任务（最近任务）界面，找到「口袋车控」卡片，点击卡片右上角「⋮」菜单并选择「锁定」。"
+                + "\n\n卡片顶部出现锁形图标后，一键清理与后台闲置回收时会保留口袋车控任务；请勿开启「从最近任务中隐藏」。"
+                : "打开最近任务，找到「口袋车控」。长按卡片或打开卡片菜单，选择「锁定」或锁形图标。"
+                + "\n\n部分小米手机可在「手机管家 → 设置 → 优化加速 → 锁定任务」中开启。"
+                + "锁定后，一键清理时会保留这个任务。入口随手机系统而异。";
         dialogs.builder()
                 .setTitle("应用锁定引导")
-                .setMessage("打开最近任务，找到「口袋车控」。长按卡片或打开卡片菜单，选择「锁定」或锁形图标。"
-                        + "\n\n部分小米手机可在「手机管家 → 设置 → 优化加速 → 锁定任务」中开启。"
-                        + "锁定后，一键清理时会保留这个任务。入口随手机系统而异。")
+                .setMessage(message)
                 .setPositiveButton("知道了", null)
                 .show();
     }
 
     private void openBatteryOptimizationSettings() {
-        try {
-            activity.startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
-        } catch (ActivityNotFoundException unavailable) {
-            openApplicationSettings();
-        }
+        VendorKeepAlive.openBatteryOptimizationSettings(activity, toast);
     }
 
     private void openApplicationSettings() {
-        try {
-            activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", activity.getPackageName(), null)));
-        } catch (ActivityNotFoundException unavailable) {
-            toast.accept("请在系统设置中搜索口袋车控");
-        }
+        VendorKeepAlive.openApplicationDetails(activity, toast);
     }
 }
