@@ -2,6 +2,7 @@ package com.otrong.carcontrol.phone;
 
 import android.app.Activity;
 import android.app.ActivityOptions;
+import android.app.KeyguardManager;
 import android.appwidget.AppWidgetHost;
 import android.appwidget.AppWidgetHostView;
 import android.appwidget.AppWidgetManager;
@@ -1234,6 +1235,16 @@ class GalaxyWidgets implements BrandAdapter {
                 || !hasNormalLayout(card) || card.view.revision <= target.revision()) return false;
         layoutForScan(card);
         return tree.confirmLi(card.view, target, providerVersion());
+    }
+
+    boolean isScreenInteractive() {
+        PowerManager power = context.getSystemService(PowerManager.class);
+        return power != null && power.isInteractive();
+    }
+
+    boolean isKeyguardLocked() {
+        KeyguardManager keyguard = context.getSystemService(KeyguardManager.class);
+        return keyguard == null || keyguard.isKeyguardLocked() || keyguard.isDeviceLocked();
     }
 
     boolean clickAuthorizedControl(CarAction action, Target authorized) {

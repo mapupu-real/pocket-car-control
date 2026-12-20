@@ -61,7 +61,14 @@ final class ActionRouter {
     private record VoiceObservation(String title, long previousReadingAt) {}
     private record Dispatch(int cardId, long widgetRevision, long dispatchedWall, CarAction action, String slot, String targetKey,
                             LegacyLynkConfirmation.Attempt lynkAttempt, VoiceObservation voice,
-                            ControlDirection phoneLockDirection, LegacyEntry entry) {}
+                            ControlDirection phoneLockDirection, LegacyEntry entry, boolean foregroundLaunch) {
+        Dispatch(int cardId, long widgetRevision, long dispatchedWall, CarAction action, String slot, String targetKey,
+                 LegacyLynkConfirmation.Attempt lynkAttempt, VoiceObservation voice,
+                 ControlDirection phoneLockDirection, LegacyEntry entry) {
+            this(cardId, widgetRevision, dispatchedWall, action, slot, targetKey, lynkAttempt, voice,
+                    phoneLockDirection, entry, false);
+        }
+    }
     private final class PendingControl {
         final Dispatch dispatch;
         final String function;
@@ -1190,9 +1197,17 @@ if (app.brand.externalControl())
                     ? authorized.proximityDirection() : target.direction();
             default -> null;
         };
+        boolean foregroundLaunch = app.brand.controls != null && confirmations.foregroundLaunchEnabled();
+        if (foregroundLaunch) {
+            ForegroundLaunchPolicy.Readiness readiness = ForegroundLaunchPolicy.checkReadiness(
+                    true, app.widgets.isScreenInteractive(), app.widgets.isKeyguardLocked());
+            if (readiness != ForegroundLaunchPolicy.Readiness.READY) {
+                return new DispatchResult("blocked", ForegroundLaunchPolicy.blockedHint(readiness, externalCarApp()));
+            }
+        }
         Dispatch dispatch = new Dispatch(target.cardId(), target.revision(), System.currentTimeMillis(), action,
                 target.slot(), target.key(), attempt, voice,
-                phoneLock, authorized.entry());
+                phoneLock, authorized.entry(), foregroundLaunch);
         try {
             if (!app.widgets.clickAuthorizedControl(action, target, authorized.allowStaleLock())) {
                 return new DispatchResult("blocked", "官方按钮当前不可点击");
@@ -1216,10 +1231,12 @@ if (app.brand.externalControl())
         }
         confirmations.clearWearable();
         confirmations.clearMiHome();
-        String note = switch (authorized.entry()) {
-            case PROXIMITY, LYNK_PROXIMITY -> "已点按官方小组件，等待锁态回读";
-            default -> DISPATCHED;
-        };
+        String note = foregroundLaunch
+                ? ForegroundLaunchPolicy.dispatchedNote(externalCarApp())
+                : switch (authorized.entry()) {
+                    case PROXIMITY, LYNK_PROXIMITY -> "已点按官方小组件，等待锁态回读";
+                    default -> DISPATCHED;
+                };
         return new DispatchResult("dispatched", note);
     }
 
@@ -1344,6 +1361,10 @@ if (app.brand.externalControl())
                 && app.widgets.hasValidReading(finished.cardId())
                 && app.widgets.read().updatedAt() > voice.previousReadingAt()) {
             app.reportMiHomeControl(voice.title(), ControlStage.READ_BACK, "官方卡片返回新车况");
+        } else if (finished.foregroundLaunch() && timedOut) {
+            String note = ForegroundLaunchPolicy.timeoutNote(externalCarApp());
+            if (voice == null) app.setResult(note);
+            else app.reportMiHomeControl(voice.title(), ControlStage.DISPATCHED, note);
         } else if (finished.entry() == LegacyEntry.LYNK_PROXIMITY) {
             if (!lynkObservationCurrent(pending)) return;
             if (lynkLockReadBack(finished)) reportLynkReadBack(finished);
