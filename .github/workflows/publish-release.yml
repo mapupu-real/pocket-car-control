@@ -54,10 +54,15 @@ jobs:
       - name: Restore and verify official release signing credentials
         shell: pwsh
         env:
+          CHANNEL: ${{ inputs.channel }}
           P12_B64: ${{ secrets.COMPANION_P12_BASE64 }}
           CERT_PEM: ${{ secrets.COMPANION_CERT_PEM }}
           KEY_PEM: ${{ secrets.COMPANION_KEY_PEM }}
           KEYSTORE_PASS: ${{ secrets.COMPANION_KEYSTORE_PASSWORD }}
+          INST_P12_B64: ${{ secrets.INSTALLER_P12_BASE64 }}
+          INST_KEYSTORE_PASS: ${{ secrets.INSTALLER_KEYSTORE_PASSWORD }}
+          INST_KEY_ALIAS: ${{ secrets.INSTALLER_KEY_ALIAS }}
+          INST_STORE_TYPE: ${{ secrets.INSTALLER_STORE_TYPE }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:P12_B64) -or
               [string]::IsNullOrWhiteSpace($env:CERT_PEM) -or
@@ -82,6 +87,22 @@ jobs:
             throw "签名证书 SHA-256 指纹 ($actualFp) 与正式发布白名单不匹配，禁止发版！"
           }
           Write-Host "Verified official signing certificate fingerprint: $actualFp"
+
+          if (![string]::IsNullOrWhiteSpace($env:INST_P12_B64) -and ![string]::IsNullOrWhiteSpace($env:INST_KEYSTORE_PASS)) {
+            $alias = if ([string]::IsNullOrWhiteSpace($env:INST_KEY_ALIAS)) { 'androiddebugkey' } else { $env:INST_KEY_ALIAS.Trim() }
+            $storeType = if ([string]::IsNullOrWhiteSpace($env:INST_STORE_TYPE)) { 'PKCS12' } else { $env:INST_STORE_TYPE.Trim() }
+            [IO.File]::WriteAllBytes((Join-Path $PWD '.local/installer.p12'), [Convert]::FromBase64String($env:INST_P12_B64.Trim()))
+            $instProps = @(
+              "storeType=$storeType",
+              "alias=$alias",
+              "password=$($env:INST_KEYSTORE_PASS.Trim())",
+              "keyPassword=$($env:INST_KEYSTORE_PASS.Trim())"
+            ) -join "`n"
+            [IO.File]::WriteAllText((Join-Path $PWD '.local/installer-signing.properties'), $instProps, [Text.Encoding]::ASCII)
+            Write-Host "Restored persistent installer signing keystore (alias=$alias, storeType=$storeType)."
+          } elseif ($env:CHANNEL -eq 'installer') {
+            throw '发布 installer 渠道需要配置 INSTALLER_P12_BASE64 与 INSTALLER_KEYSTORE_PASSWORD（对齐线上存量安装助手签名证书），已拒绝使用 CI 随机临时 debug 证书发版。'
+          }
       - name: Build and verify packages
         shell: powershell
         run: |
@@ -116,6 +137,7 @@ jobs:
           $phoneVer = Parse-GradleVersion $appGradle
           $watchVer = Parse-GradleVersion $watchGradle
           $instVer = Parse-GradleVersion $instGradle
+          $brandPackPaths = @(& ./scripts/Get-ActiveBrandPacks.ps1 | ForEach-Object { $_.PackPath })
 
           $stage = Join-Path $PWD 'artifacts/release-upload'
           if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
@@ -128,7 +150,7 @@ jobs:
               $title = "口袋车控 $version（构建号 $($phoneVer.code)）"
               $latestFlag = $false
               Copy-Item 'android/app/build/outputs/apk/debug/app-debug.apk' (Join-Path $stage 'pocket-car-control.apk')
-              Copy-Item 'brand-packs/lixiang-v3.brandpack', 'brand-packs/deepal-v4.brandpack', 'brand-packs/changan-v2.brandpack', 'brand-packs/gwm-v1.brandpack', 'brand-packs/nio-v1.brandpack', 'brand-packs/onvo-v1.brandpack', 'brand-packs/voyah-v1.brandpack', 'brand-packs/byd-v1.brandpack', 'brand-packs/chery-v1.brandpack', 'brand-packs/avatr-v1.brandpack', 'brand-packs/xpeng-v1.brandpack', 'brand-packs/mg-v1.brandpack', 'brand-packs/xiaomi-v1.brandpack', 'brand-packs/qiyuan-v1.brandpack', 'brand-packs/volvo-v1.brandpack', 'brand-packs/roewe-v1.brandpack', 'brand-packs/firefly-v1.brandpack', 'brand-packs/zhiji-v1.brandpack' $stage
+              Copy-Item -LiteralPath $brandPackPaths -Destination $stage
             }
             'wear' {
               $version = $velaManifest.versionName
@@ -148,21 +170,16 @@ jobs:
               $latestFlag = $true
               $velaDir = "artifacts/v$($velaManifest.versionName)"
               Copy-Item (Join-Path $velaDir 'pocket-car-control.apk'), (Join-Path $velaDir 'wrist-car-control-watch.apk'), (Join-Path $velaDir 'wrist-car-control.rpk'), (Join-Path $velaDir 'wrist-car-control-lite.rpk') $stage
-              Copy-Item 'brand-packs/lixiang-v3.brandpack', 'brand-packs/deepal-v4.brandpack', 'brand-packs/changan-v2.brandpack', 'brand-packs/gwm-v1.brandpack', 'brand-packs/nio-v1.brandpack', 'brand-packs/onvo-v1.brandpack', 'brand-packs/voyah-v1.brandpack', 'brand-packs/byd-v1.brandpack', 'brand-packs/chery-v1.brandpack', 'brand-packs/avatr-v1.brandpack', 'brand-packs/xpeng-v1.brandpack', 'brand-packs/mg-v1.brandpack', 'brand-packs/xiaomi-v1.brandpack', 'brand-packs/qiyuan-v1.brandpack', 'brand-packs/volvo-v1.brandpack', 'brand-packs/roewe-v1.brandpack', 'brand-packs/firefly-v1.brandpack', 'brand-packs/zhiji-v1.brandpack' $stage
+              Copy-Item -LiteralPath $brandPackPaths -Destination $stage
             }
             'installer' {
               $version = $instVer.name
               $tag = "installer-v$version"
               $title = "车控安装助手 $version（构建号 $($instVer.code)）"
               $latestFlag = $false
-              $velaDir = "artifacts/v$($velaManifest.versionName)"
-              Copy-Item (Join-Path $velaDir 'wrist-car-control-installer.apk') $stage
+              $instDir = "artifacts/installer-v$version"
+              Copy-Item -LiteralPath (Join-Path $instDir 'wrist-car-control-installer.apk') -Destination $stage
             }
-          }
-
-          $jiyuePack = 'brand-packs/jiyue-v2.brandpack'
-          if ($env:CHANNEL -in @('phone', 'companion') -and (Test-Path -LiteralPath $jiyuePack -PathType Leaf)) {
-            Copy-Item -LiteralPath $jiyuePack -Destination $stage
           }
 
           gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null | Out-Null

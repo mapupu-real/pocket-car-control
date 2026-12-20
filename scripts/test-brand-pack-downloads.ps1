@@ -1,4 +1,4 @@
-﻿# Run after build.ps1 -IncludeInstaller. Verifies mirror bundle excludes brand packs.
+# Run after build.ps1 -IncludeInstaller. Verifies mirror bundle excludes brand packs.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $manifest = Get-Content -LiteralPath "$root/band/src/manifest.json" -Raw | ConvertFrom-Json
@@ -37,4 +37,21 @@ foreach ($file in 'latest.json', 'updates/latest.json', 'installer/latest.json')
     if ($manifestText.Contains('wrist-car-control-vivo-')) {
         throw "Experimental vivo package leaked into application updates: $file"
     }
+}
+
+$activePacks = @(& "$PSScriptRoot/Get-ActiveBrandPacks.ps1")
+if ($activePacks.Count -lt 18) {
+    throw "Expected at least 18 active brand packs from active-brands.json, got $($activePacks.Count)."
+}
+if ((@($activePacks | ForEach-Object { $_.Slug })) -contains 'leapmotor') {
+    throw 'Delisted brand leapmotor must not appear in active brand packs.'
+}
+$previewCenter = Join-Path $root 'artifacts/brand-center-preview-check'
+if (Test-Path -LiteralPath $previewCenter) {
+    Remove-Item -LiteralPath $previewCenter -Recurse -Force
+}
+& "$PSScriptRoot/build-brand-center.ps1" -Mode preview -OutputDir $previewCenter
+$previewCatalog = Get-Content -LiteralPath "$previewCenter/brands/catalog.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+if (@($previewCatalog.brands).Count -ne $activePacks.Count) {
+    throw "Preview catalog brand count ($(@($previewCatalog.brands).Count)) does not match active packs ($($activePacks.Count))."
 }

@@ -4,6 +4,12 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      full_archive:
+        description: '是否全量拉取 0.4.0 以来全部历史版本（默认仅拉取当前活跃版本及近 8 个稳定版）'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -27,68 +33,101 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          FULL_ARCHIVE: ${{ inputs.full_archive }}
         run: |
           $repo = $env:GITHUB_REPOSITORY
-          $companionTag = gh api "repos/$repo/releases/latest" --jq '.tag_name'
+          $fullArchive = ($env:FULL_ARCHIVE -eq 'true')
+          $companionTag = (gh api "repos/$repo/releases/latest" --jq '.tag_name').Trim()
           if ($LASTEXITCODE -ne 0 -or $companionTag -notmatch '^v\d{1,6}\.\d{1,6}\.\d{1,6}$') {
             throw 'The latest GitHub release must be a companion release.'
           }
-          $refs = gh api "repos/$repo/git/matching-refs/tags/installer-v" --jq '.[].ref'
-          if ($LASTEXITCODE -ne 0) { throw 'Unable to read installer release tags.' }
-          $installerTag = $null
-          $tags = $refs | Where-Object { $_ -match '^refs/tags/installer-v\d{1,6}\.\d{1,6}\.\d{1,6}$' } |
-            ForEach-Object { $_.Substring('refs/tags/'.Length) } |
-            Sort-Object { [version]$_.Substring('installer-v'.Length) } -Descending
-          foreach ($tag in $tags) {
-            $data = gh release view $tag --repo $repo --json isDraft,isPrerelease,assets 2>$null
-            if ($LASTEXITCODE -ne 0) { continue }
-            $release = $data | ConvertFrom-Json
-            if (!$release.isDraft -and !$release.isPrerelease -and
-                'wrist-car-control-installer.apk' -in $release.assets.name -and 'SHA256SUMS.txt' -in $release.assets.name) {
-              $installerTag = $tag
-              break
-            }
+
+          $rawLines = @(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | @json')
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to read GitHub releases metadata.' }
+          $allReleases = @($rawLines | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
+          $releaseMap = @{}
+          foreach ($rel in $allReleases) {
+            $releaseMap[$rel.tag_name] = $rel
           }
+
+          $installerCandidates = @($allReleases | Where-Object {
+            !$_.draft -and !$_.prerelease -and
+            $_.tag_name -match '^installer-v\d{1,6}\.\d{1,6}\.\d{1,6}$' -and
+            ('wrist-car-control-installer.apk' -in @($_.assets.name)) -and
+            ('SHA256SUMS.txt' -in @($_.assets.name))
+          } | Sort-Object { [version]($_.tag_name.Substring('installer-v'.Length)) } -Descending)
+          $installerTag = if ($installerCandidates.Count -gt 0) { $installerCandidates[0].tag_name } else { $null }
           if (!$installerTag) { throw 'No stable installer release has the required assets.' }
-          $stableTags = gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select((.draft or .prerelease) | not) | .tag_name'
-          if ($LASTEXITCODE -ne 0) { throw 'Unable to read archived releases.' }
-          $archiveTags = @($stableTags | Where-Object {
-            $_ -match '^(?:(?:installer|phone|wear)-)?v(\d{1,6}\.\d{1,6}\.\d{1,6})$' -and
-              [version]$Matches[1] -ge [version]'0.4.0'
-          })
-          foreach ($tag in (@($companionTag, $installerTag) + $archiveTags | Select-Object -Unique)) {
+
+          $stableCandidates = @($allReleases | Where-Object {
+            !$_.draft -and !$_.prerelease -and
+            $_.tag_name -match '^(?:(?:installer|phone|wear)-)?v(\d{1,6}\.\d{1,6}\.\d{1,6})$' -and
+            [version]($_.tag_name -replace '^(?:installer-|phone-|wear-)?v', '') -ge [version]'0.4.0'
+          } | Sort-Object { [version]($_.tag_name -replace '^(?:installer-|phone-|wear-)?v', '') } -Descending)
+
+          if ($fullArchive) {
+            $archiveTags = @($stableCandidates | ForEach-Object { $_.tag_name })
+          } else {
+            $selected = [System.Collections.Generic.List[string]]::new()
+            $phoneMatches = @($stableCandidates | Where-Object {
+              $_.tag_name -match '^(?:phone-)?v\d' -and
+              ('pocket-car-control.apk' -in @($_.assets.name)) -and
+              ('SHA256SUMS.txt' -in @($_.assets.name))
+            })
+            if ($phoneMatches.Count -gt 0) { $selected.Add($phoneMatches[0].tag_name) }
+
+            foreach ($wearPkg in @('wrist-car-control-watch.apk', 'wrist-car-control.rpk', 'wrist-car-control-lite.rpk')) {
+              $wearMatches = @($stableCandidates | Where-Object {
+                $_.tag_name -match '^(?:wear-)?v\d' -and
+                ($wearPkg -in @($_.assets.name)) -and
+                ('SHA256SUMS.txt' -in @($_.assets.name))
+              })
+              if ($wearMatches.Count -gt 0) { $selected.Add($wearMatches[0].tag_name) }
+            }
+
+            $recentWindow = @($stableCandidates | Where-Object {
+              $_.tag_name -match '^(?:phone-|wear-)?v\d'
+            } | Select-Object -First 8)
+            foreach ($rec in $recentWindow) { $selected.Add($rec.tag_name) }
+            $archiveTags = @($selected | Select-Object -Unique)
+          }
+
+          $tagsToDownload = @(@($companionTag, $installerTag) + $archiveTags | Select-Object -Unique)
+          Write-Host "Downloading $($tagsToDownload.Count) active/retained releases (full_archive=$fullArchive): $($tagsToDownload -join ', ')"
+          $tagsToDownload | ForEach-Object -Parallel {
+            $tag = $_
             $dir = "artifacts/$tag"
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
-            gh release download $tag --repo $repo --dir $dir --pattern '*.apk' --pattern '*.rpk' --pattern '*.brandpack' --pattern 'vela-icon-variants.zip' --pattern SHA256SUMS.txt
+            gh release download $tag --repo $using:repo --dir $dir --pattern '*.apk' --pattern '*.rpk' --pattern '*.brandpack' --pattern 'vela-icon-variants.zip' --pattern SHA256SUMS.txt
             if ($LASTEXITCODE -ne 0) { throw "Asset download failed for $tag." }
+          } -ThrottleLimit 4
+
+          foreach ($tag in $tagsToDownload) {
             if ($tag -match '^(phone|wear|installer)-v' -or $tag -eq $companionTag) {
-              $notes = gh release view $tag --repo $repo --json body --jq .body
-              if ($LASTEXITCODE -ne 0) { throw "Release notes download failed for $tag." }
-              Set-Content -LiteralPath (Join-Path $dir 'RELEASE-NOTES.md') -Value $notes -Encoding utf8
+              $notes = if ($releaseMap.ContainsKey($tag) -and $null -ne $releaseMap[$tag].body) { [string]$releaseMap[$tag].body } else { '' }
+              Set-Content -LiteralPath (Join-Path "artifacts/$tag" 'RELEASE-NOTES.md') -Value $notes -Encoding utf8
             }
           }
+
           $vivoTag = $null
-          $vivoReleases = gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name'
-          if ($LASTEXITCODE -eq 0) {
-            $vivoCandidates = @($vivoReleases | Where-Object { $_ -match '^vivo-v\d{1,6}\.\d{1,6}\.\d{1,6}$' } |
-              Sort-Object { [version]$_.Substring('vivo-v'.Length) } -Descending)
-            foreach ($candidate in $vivoCandidates) {
-              $vVer = $candidate.Substring('vivo-v'.Length)
-              $vAsset = "wrist-car-control-vivo-$vVer.rpk"
-              $vData = gh release view $candidate --repo $repo --json isDraft,assets 2>$null
-              if ($LASTEXITCODE -ne 0) { continue }
-              $vRel = $vData | ConvertFrom-Json
-              if (!$vRel.isDraft -and $vAsset -in $vRel.assets.name -and 'SHA256SUMS.txt' -in $vRel.assets.name) {
-                $vDir = "artifacts/$candidate"
-                New-Item -ItemType Directory -Force -Path $vDir | Out-Null
-                gh release download $candidate --repo $repo --dir $vDir --pattern $vAsset --pattern SHA256SUMS.txt
-                if ($LASTEXITCODE -eq 0) {
-                  $vivoTag = $candidate
-                  break
-                }
+          $vivoCandidates = @($allReleases | Where-Object {
+            !$_.draft -and $_.tag_name -match '^vivo-v\d{1,6}\.\d{1,6}\.\d{1,6}$'
+          } | Sort-Object { [version]($_.tag_name.Substring('vivo-v'.Length)) } -Descending)
+          foreach ($vRel in $vivoCandidates) {
+            $candidate = $vRel.tag_name
+            $vVer = $candidate.Substring('vivo-v'.Length)
+            $vAsset = "wrist-car-control-vivo-$vVer.rpk"
+            if (($vAsset -in @($vRel.assets.name)) -and ('SHA256SUMS.txt' -in @($vRel.assets.name))) {
+              $vDir = "artifacts/$candidate"
+              New-Item -ItemType Directory -Force -Path $vDir | Out-Null
+              gh release download $candidate --repo $repo --dir $vDir --pattern $vAsset --pattern SHA256SUMS.txt
+              if ($LASTEXITCODE -eq 0) {
+                $vivoTag = $candidate
+                break
               }
             }
           }
+
           $publishParams = @{
             CompanionTag = $companionTag
             InstallerTag = $installerTag

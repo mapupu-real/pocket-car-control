@@ -70,6 +70,7 @@ jobs:
           path: |
             android/watch/build/outputs/apk/debug/watch-debug.apk
             band/dist/*.rpk
-            artifacts/v*/pocket-car-control-installer.apk
+            artifacts/installer-v*/wrist-car-control-installer.apk
+            artifacts/installer-v*/SHA256SUMS.txt
             artifacts/v*/SHA256SUMS.txt
           retention-days: 7
