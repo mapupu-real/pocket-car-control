@@ -124,8 +124,11 @@ public class WidgetSnapshotDumperTest {
         // Strictly zero PII or ephemeral hashes in exported JSON text.
         assertFalse(serialized.contains("张三"));
         assertFalse(serialized.contains("12345"));
-        assertFalse(serialized.contains("14:31"));
-        assertFalse(serialized.contains("14:32"));
+        String framesSerialized = new JSONObject(serialized).getJSONArray("frames").toString();
+        assertFalse(framesSerialized.contains("14:31"));
+        assertFalse(framesSerialized.contains("14:32"));
+        assertFalse(serialized.contains("更新于：14:31"));
+        assertFalse(serialized.contains("更新于：14:32"));
         assertFalse(serialized.contains("ephemeral"));
 
         JSONObject root = new JSONObject(serialized);

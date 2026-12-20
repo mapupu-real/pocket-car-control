@@ -116,7 +116,7 @@ jobs:
         run: |
           $releaseCfg = Get-Content -LiteralPath 'brand-packs/release-app-links.json' -Raw -Encoding UTF8 | ConvertFrom-Json
           $fps = @($releaseCfg.sha256CertFingerprints | ForEach-Object { [string]$_ })
-          ./scripts/build-brand-center.ps1 -Mode release -OutputDir 'artifacts/brand-center-verify' -CertificateSha256 $fps -ApkPath 'android/app/build/outputs/apk/debug/app-debug.apk'
+          ./scripts/build-brand-center.ps1 -Mode release -OutputDir 'artifacts/brand-center-verify' -CertificateSha256 $fps -ApkPath 'android/app/build/outputs/apk/release/app-release.apk'
       - name: Publish GitHub Release and trigger mirror/website sync
         shell: pwsh
         env:
@@ -149,7 +149,7 @@ jobs:
               $tag = "phone-v$version"
               $title = "口袋车控 $version（构建号 $($phoneVer.code)）"
               $latestFlag = $false
-              Copy-Item 'android/app/build/outputs/apk/debug/app-debug.apk' (Join-Path $stage 'pocket-car-control.apk')
+              Copy-Item 'android/app/build/outputs/apk/release/app-release.apk' (Join-Path $stage 'pocket-car-control.apk')
               Copy-Item -LiteralPath $brandPackPaths -Destination $stage
             }
             'wear' {
