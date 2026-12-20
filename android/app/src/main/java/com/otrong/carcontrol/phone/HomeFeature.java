@@ -1,0 +1,56 @@
+package com.otrong.carcontrol.phone;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Reorderable, toggleable feature cards shown on the phone home screen below the vehicle widget.
+ */
+enum HomeFeature {
+    BLUETOOTH_KEY("bluetooth_key", "蓝牙钥匙"),
+    QUICK_TILES("quick_tiles", "控制中心快捷开关"),
+    VOICE("voice", "语音助手"),
+    WEARABLE("wearable", "穿戴设备"),
+    LOGS("logs", "运行日志");
+
+    final String key;
+    final String label;
+
+    HomeFeature(String key, String label) {
+        this.key = key;
+        this.label = label;
+    }
+
+    static List<HomeFeature> parseOrder(String raw) {
+        List<HomeFeature> order = new ArrayList<>();
+        HomeFeature[] defaults = values();
+        if (raw != null && !raw.isEmpty()) {
+            List<String> keys = Arrays.asList(raw.split(","));
+            for (String key : keys) {
+                for (HomeFeature feature : defaults) {
+                    if (feature.key.equals(key) && !order.contains(feature)) {
+                        order.add(feature);
+                    }
+                }
+            }
+        }
+        for (HomeFeature feature : defaults) {
+            if (order.contains(feature)) continue;
+            if (feature == QUICK_TILES && order.contains(BLUETOOTH_KEY)) {
+                order.add(order.indexOf(BLUETOOTH_KEY) + 1, feature);
+            } else {
+                order.add(feature);
+            }
+        }
+        return order;
+    }
+
+    static String serializeOrder(List<HomeFeature> order) {
+        List<String> keys = new ArrayList<>(order.size());
+        for (HomeFeature item : order) {
+            keys.add(item.key);
+        }
+        return String.join(",", keys);
+    }
+}

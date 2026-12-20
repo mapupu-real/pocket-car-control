@@ -1,0 +1,1240 @@
+package com.otrong.carcontrol.watch;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.animation.AlphaAnimation;
+import android.view.animation.Animation;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import com.otrong.carcontrol.appearance.LauncherIcons;
+import com.otrong.carcontrol.appearance.ThemeConfig;
+import com.otrong.carcontrol.appearance.ThemeDialogs;
+import com.otrong.carcontrol.appearance.ThemeStyles;
+
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Builds and renders all Watch UI surfaces (startup, dual-page mileage/controls, compact single-page,
+ * secondary confirmation, settings, diagnostics, and transient toast overlay).
+ */
+final class WatchDashboardViews {
+    static final int BG = Color.rgb(11, 18, 30);
+    private static final int PANEL = Color.rgb(20, 31, 48);
+    private static final int META = Color.rgb(21, 34, 54);
+    private static final int ORB_UNASSIGNED = Color.rgb(18, 26, 38);
+    private static final int INK = Color.rgb(246, 249, 255);
+    private static final int SUB_INK = Color.rgb(200, 215, 235);
+    private static final int MUTED = Color.rgb(142, 166, 197);
+    private static final int MINT = Color.rgb(158, 233, 206);
+    private static final int ELECTRIC = Color.rgb(111, 231, 165);
+    private static final int FUEL = Color.rgb(116, 183, 255);
+
+    interface Host {
+        void onRetryVehicle();
+        void onTriggerRefresh();
+        void onSelectAction(String action);
+        void onExecuteConfirmation();
+        void onCancelConfirmation();
+        void onOpenThemeEditor();
+        void onHapticsChanged(boolean enabled);
+        void onTwoPageChanged(boolean twoPage);
+        void onSettingsOpenRequested();
+        void onSettingsClosed();
+        void onPhoneAddressSelected(String address);
+        void onCrownHaptic(boolean pageSwitched);
+        void onPullTextChanged();
+        boolean canPullRefresh();
+        void onNavigationStateChanged();
+        List<BluetoothPhoneClient.PairedDevice> bondedDevices();
+        String preferredPhoneAddress();
+        void onNoBondedDevices();
+    }
+
+    record ScreenState(boolean visible, boolean settingsOpen, boolean vehicleReady, boolean vehicleReceived,
+                       boolean vehicleWaitExpired, boolean linked, String compatibilityNotice,
+                       String connectionError, String confirmTitle, String confirmAction,
+                       String confirmIconAsset, ThemeConfig.Variant themeVariant) {}
+
+    record MetaState(String vehicleName, String updatedLabel, boolean linked, boolean syncing,
+                     boolean phoneConfirmation, boolean controlPending, boolean nonStatusRequestPending,
+                     String modeLabel, String motionLabel, String singleRangeSummary, boolean daylight) {}
+
+    record GridState(String brand, String brandName, boolean externalBrand, boolean brandControls,
+                     boolean linked, boolean phoneConfirmation, boolean controlPending,
+                     boolean lockUnlocked, String compatibilityNotice, List<String> mapped,
+                     List<String> available, Map<String, String> controlDirections,
+                     JSONObject lynkControlLabels, JSONObject controlStates) {}
+
+    record VehicleDisplayResult(boolean vehicleReady, String motionLabel, String updatedLabel,
+                                String singleRangeSummary) {}
+
+    private final Activity activity;
+    private final ThemeStyles themeStyles;
+    private final boolean roundScreen;
+    private final boolean narrowScreen;
+    private final int controlColumns;
+    private final WatchProtocol.WatchScale uiScale;
+    private final WatchAssetCache assetCache;
+    private final Host host;
+
+    private boolean twoPageMode;
+    private final boolean initialHaptics;
+    private String currentMotionLabel = "状态未知";
+
+    private FrameLayout watchRoot;
+    private Drawable classicRootBackground;
+    private FrameLayout homeShell;
+    private ImageView themeBackdrop;
+    private View mileagePage;
+    private Drawable classicMileageBackground;
+    private VerticalPagerView homePager;
+    private LinearLayout pagerDots;
+    private View pagerDot0;
+    private View pagerDot1;
+    private LinearLayout singlePage;
+    private TextView singleRefreshView;
+    private TextView singleRangeView;
+    private ImageView singleCarView;
+    private TextView singleEmptyView;
+    private LinearLayout singleGridContainer;
+
+    private LinearLayout startupScreen;
+    private TextView startupMessage;
+    private ImageView startupLogo;
+    private TextView startupRetry;
+    private TextView startupSettings;
+
+    private ScrollView settingsScroll;
+    private TextView themeSetting;
+    private Switch hapticsSwitch;
+    private Switch twoPageSwitch;
+    private TextView phoneTargetView;
+    private LinearLayout diagnosticsBox;
+
+    private LinearLayout confirmScreen;
+    private ImageView confirmIconView;
+    private TextView confirmTitleView;
+
+    private FrameLayout toastBox;
+    private TextView toastView;
+
+    private TextView vehicleNameView;
+    private TextView totalHeroGhostView;
+    private TextView totalHeroView;
+    private TextView totalHeroUnitView;
+    private View electricSummary;
+    private View fuelSummary;
+    private TextView electricText;
+    private TextView fuelText;
+    private View electricFill;
+    private View fuelFill;
+    private View energySummaryRow;
+    private View connectionDot;
+    private TextView connectionLabel;
+    private View vehicleMotionGroup;
+    private View vehicleMotionDot;
+    private TextView vehicleMotionView;
+    private ImageView carImageView;
+    private TextView controlsRefreshView;
+    private TextView emptyView;
+    private LinearLayout gridContainer;
+
+    WatchDashboardViews(Activity activity, ThemeStyles themeStyles, boolean roundScreen, boolean narrowScreen,
+                        int controlColumns, WatchProtocol.WatchScale uiScale, boolean initialHaptics,
+                        boolean initialTwoPageMode, WatchAssetCache assetCache, Host host) {
+        this.activity = activity;
+        this.themeStyles = themeStyles;
+        this.roundScreen = roundScreen;
+        this.narrowScreen = narrowScreen;
+        this.controlColumns = controlColumns;
+        this.uiScale = uiScale;
+        this.initialHaptics = initialHaptics;
+        this.twoPageMode = initialTwoPageMode;
+        this.assetCache = assetCache;
+        this.host = host;
+    }
+
+    ImageView themeBackdrop() {
+        return themeBackdrop;
+    }
+
+    int scalePx(int value) {
+        return r(value);
+    }
+
+    boolean useTwoPageShell() {
+        return (!roundScreen && controlColumns == 1) || twoPageMode;
+    }
+
+    int currentPage() {
+        return homePager != null ? homePager.currentPage() : 0;
+    }
+
+    void setCurrentPage(int page, boolean smooth) {
+        if (homePager != null) homePager.setCurrentPage(page, smooth);
+    }
+
+    boolean isHomeShellVisible() {
+        return homeShell != null && homeShell.getVisibility() == View.VISIBLE;
+    }
+
+    boolean handleCrownMotion(MotionEvent event) {
+        return useTwoPageShell() && isHomeShellVisible() && homePager != null && homePager.handleCrownMotion(event);
+    }
+
+    void clearStartupAnimation() {
+        if (startupLogo != null) startupLogo.clearAnimation();
+    }
+
+    boolean isTouchOnSettingsSwitch(MotionEvent event) {
+        return isTouchOnView(hapticsSwitch, event) || isTouchOnView(twoPageSwitch, event);
+    }
+
+    private static boolean isTouchOnView(View view, MotionEvent event) {
+        if (view == null || view.getVisibility() != View.VISIBLE) return false;
+        int[] loc = new int[2];
+        view.getLocationOnScreen(loc);
+        float x = event.getRawX();
+        float y = event.getRawY();
+        return x >= loc[0] && x <= loc[0] + view.getWidth()
+                && y >= loc[1] && y <= loc[1] + view.getHeight();
+    }
+
+    void showCarBitmap(Bitmap bitmap) {
+        if (carImageView != null) carImageView.setImageBitmap(bitmap);
+        if (singleCarView != null) singleCarView.setImageBitmap(bitmap);
+    }
+
+    void showSyncedConfirmIcon(Bitmap bitmap) {
+        if (confirmIconView == null || bitmap == null) return;
+        confirmIconView.setTag(Boolean.TRUE);
+        confirmIconView.clearColorFilter();
+        confirmIconView.setImageBitmap(bitmap);
+    }
+
+    void showToastView(String message) {
+        toastView.setText(message);
+        toastBox.setVisibility(View.VISIBLE);
+    }
+
+    void hideToastView() {
+        toastBox.setVisibility(View.GONE);
+    }
+
+    void applyThemeBackdrop(ThemeStyles.Palette palette, boolean hasArtwork, String summary) {
+        if (palette == null) watchRoot.setBackground(classicRootBackground);
+        else watchRoot.setBackgroundColor(palette.background());
+        mileagePage.setBackground(hasArtwork ? null : classicMileageBackground);
+        if (singlePage != null && roundScreen) {
+            singlePage.setBackground(hasArtwork ? null : classicMileageBackground);
+        }
+        themeSetting.setText(summary);
+    }
+
+    void setTwoPageMode(boolean enabled) {
+        this.twoPageMode = enabled;
+        applyShellMode();
+    }
+
+    void applyShellMode() {
+        boolean twoPage = useTwoPageShell();
+        if (homePager != null) homePager.setVisibility(twoPage ? View.VISIBLE : View.GONE);
+        if (pagerDots != null) pagerDots.setVisibility(twoPage ? View.VISIBLE : View.GONE);
+        if (singlePage != null) singlePage.setVisibility(twoPage ? View.GONE : View.VISIBLE);
+        host.onNavigationStateChanged();
+    }
+
+    VehicleDisplayResult applyVehicle(JSONObject vehicle, boolean cached, boolean optionalStatusBrand) {
+        boolean ready = WatchProtocol.hasVehicleData(vehicle);
+        String hero = WatchProtocol.heroDisplay(vehicle);
+        if (roundScreen) {
+            String unit = WatchProtocol.heroUnit(hero);
+            totalHeroView.setText(WatchProtocol.heroNumber(hero));
+            if (unit.isEmpty()) {
+                totalHeroGhostView.setVisibility(View.GONE);
+                totalHeroUnitView.setVisibility(View.GONE);
+            } else {
+                totalHeroGhostView.setText(unit);
+                totalHeroUnitView.setText(unit);
+                totalHeroGhostView.setVisibility(View.INVISIBLE);
+                totalHeroUnitView.setVisibility(View.VISIBLE);
+            }
+        } else {
+            totalHeroView.setText(hero);
+            totalHeroGhostView.setVisibility(View.GONE);
+            totalHeroUnitView.setVisibility(View.GONE);
+        }
+        WatchProtocol.EnergyBreakdown energy = WatchProtocol.energyBreakdown(vehicle);
+        boolean breakdownVisible = energy.showsBreakdown();
+        electricSummary.setVisibility(breakdownVisible && energy.showElectric() ? View.VISIBLE : View.GONE);
+        fuelSummary.setVisibility(breakdownVisible && energy.showFuel() ? View.VISIBLE : View.GONE);
+        energySummaryRow.setVisibility(breakdownVisible ? View.VISIBLE : View.GONE);
+        electricText.setText(energy.electric());
+        electricText.setContentDescription("纯电续航 " + energy.electric());
+        fuelText.setText(energy.fuel());
+        fuelText.setContentDescription("燃油续航 " + energy.fuel());
+        updateBar(electricFill, WatchProtocol.validPercent(vehicle, "electricPercent"));
+        updateBar(fuelFill, WatchProtocol.validPercent(vehicle, "fuelPercent"));
+        String motion = vehicle == null ? "" : vehicle.optString("motion").trim();
+        String nextMotion = (optionalStatusBrand && blankMotion(motion))
+                ? ""
+                : (motion.isEmpty() ? "状态未知" : motion);
+        currentMotionLabel = nextMotion;
+        String updated = vehicle == null ? "" : vehicle.optString("updatedLabel");
+        String nextUpdated = updated.isEmpty() ? "等待车况" : (cached ? "上次 " : "") + updated;
+        String singleRange = WatchProtocol.singleScreenRangeSummary(vehicle);
+        return new VehicleDisplayResult(ready, nextMotion, nextUpdated, singleRange);
+    }
+
+    private static boolean blankMotion(String motion) {
+        return motion.isEmpty() || "状态未知".equals(motion) || "未知".equals(motion)
+                || "--".equals(motion) || "—".equals(motion);
+    }
+
+    private static void updateBar(View fill, int percent) {
+        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) fill.getLayoutParams();
+        params.weight = Math.max(0, percent);
+        fill.setLayoutParams(params);
+        fill.setVisibility(percent > 0 ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    void renderScreens(String brand, ScreenState state, List<ConnectionEventLog.Entry> recentEvents,
+                       Runnable clearToast) {
+        boolean showConfirm = !state.confirmTitle().isEmpty();
+        confirmScreen.setVisibility(showConfirm ? View.VISIBLE : View.GONE);
+        settingsScroll.setVisibility(!showConfirm && state.settingsOpen() ? View.VISIBLE : View.GONE);
+        boolean showHome = !showConfirm && !state.settingsOpen();
+        boolean showStartup = showHome && !state.vehicleReady();
+        homeShell.setVisibility(showHome && state.vehicleReady() ? View.VISIBLE : View.GONE);
+        startupScreen.setVisibility(showStartup ? View.VISIBLE : View.GONE);
+        boolean branding = showStartup && !state.vehicleReceived() && !state.vehicleWaitExpired()
+                && state.compatibilityNotice().isEmpty();
+        startupLogo.setVisibility(branding ? View.VISIBLE : View.GONE);
+        if (branding && state.visible() && startupLogo.getAnimation() == null) {
+            AlphaAnimation pulse = new AlphaAnimation(1f, 0.55f);
+            pulse.setDuration(900);
+            pulse.setRepeatMode(Animation.REVERSE);
+            pulse.setRepeatCount(Animation.INFINITE);
+            startupLogo.startAnimation(pulse);
+        } else if (!branding || !state.visible()) {
+            startupLogo.clearAnimation();
+        }
+        if (showStartup) {
+            boolean unavailable = state.vehicleReceived() || state.vehicleWaitExpired();
+            startupMessage.setText(!state.compatibilityNotice().isEmpty() ? state.compatibilityNotice()
+                    : !unavailable ? "腕上车控"
+                    : state.linked() ? "暂无车况"
+                    : !state.connectionError().isEmpty() ? state.connectionError() : "未收到手机车况");
+            startupRetry.setVisibility(unavailable && state.compatibilityNotice().isEmpty() ? View.VISIBLE : View.GONE);
+            startupSettings.setVisibility(unavailable || !state.compatibilityNotice().isEmpty() ? View.VISIBLE : View.GONE);
+        }
+        if (showConfirm) {
+            confirmTitleView.setText(state.confirmTitle());
+            Bitmap syncedConfirm = assetCache.controlIconBitmap(brand, state.confirmAction());
+            if (syncedConfirm != null) {
+                showSyncedConfirmIcon(syncedConfirm);
+            } else {
+                confirmIconView.setTag(Boolean.FALSE);
+                if (state.themeVariant() == ThemeConfig.Variant.DAY) {
+                    confirmIconView.setColorFilter(ThemeStyles.DAY.ink());
+                } else {
+                    confirmIconView.clearColorFilter();
+                }
+                confirmIconView.setImageBitmap(assetCache.assetBitmap(state.confirmIconAsset()));
+            }
+            clearToast.run();
+        } else if (state.settingsOpen()) {
+            renderDiagnostics(recentEvents);
+            updatePhoneTargetLabel();
+            settingsScroll.requestFocus();
+        } else if (!showStartup) {
+            if (useTwoPageShell()) homePager.requestFocus();
+            else if (singlePage != null) singlePage.requestFocus();
+        }
+        host.onNavigationStateChanged();
+    }
+
+    void renderMeta(MetaState state) {
+        currentMotionLabel = state.motionLabel();
+        vehicleNameView.setText(state.vehicleName());
+        String readingTime = state.updatedLabel();
+        if (!state.linked() && !readingTime.equals("等待车况") && !readingTime.startsWith("上次 ")) {
+            readingTime = "上次 " + readingTime;
+        }
+        String refreshText = state.syncing() ? "同步中…" : state.phoneConfirmation() ? "请在手机确认"
+                : state.controlPending() ? "同步中…"
+                : state.nonStatusRequestPending() ? "请稍候…"
+                : readingTime;
+        connectionLabel.setText(state.modeLabel());
+        vehicleMotionView.setText(state.motionLabel());
+        vehicleMotionGroup.setVisibility(state.motionLabel().isEmpty() ? View.GONE : View.VISIBLE);
+        updateMotionDot(vehicleMotionDot, state.daylight());
+        String pullText = homePager.pullRefreshText();
+        controlsRefreshView.setText(pullText.isEmpty() ? refreshText : pullText);
+        if (singleRefreshView != null) {
+            singleRefreshView.setText(state.linked() ? refreshText : state.modeLabel() + " · " + refreshText);
+        }
+        if (singleRangeView != null) {
+            singleRangeView.setText(state.singleRangeSummary());
+            singleRangeView.setVisibility(state.singleRangeSummary().isEmpty() ? View.GONE : View.VISIBLE);
+        }
+        boolean online = "已连接".equals(state.modeLabel()) || "演示".equals(state.modeLabel());
+        GradientDrawable dotBg = (GradientDrawable) connectionDot.getBackground();
+        dotBg.setColor(online ? MINT : Color.rgb(120, 134, 140));
+    }
+
+    void renderGrid(GridState state) {
+        if (gridContainer != null) renderControlRows(gridContainer, emptyView, false, state);
+        if (singleGridContainer != null) renderControlRows(singleGridContainer, singleEmptyView, true, state);
+    }
+
+    private void renderControlRows(LinearLayout targetGrid, TextView targetEmpty,
+                                   boolean compactSingleScreen, GridState state) {
+        targetGrid.removeAllViews();
+        if (!state.compatibilityNotice().isEmpty()) {
+            targetEmpty.setText(state.compatibilityNotice());
+            targetEmpty.setVisibility(View.VISIBLE);
+            return;
+        }
+        List<String> mapped = state.mapped();
+        if (mapped.isEmpty()) {
+            targetEmpty.setText(state.externalBrand() && !state.brandControls() ? "当前品牌仅支持读取车况"
+                    : state.linked() ? "请在手机配置" + state.brandName() + "卡片" : "连接手机后显示已映射车控");
+            targetEmpty.setVisibility(View.VISIBLE);
+            return;
+        }
+        targetEmpty.setVisibility(View.GONE);
+        int count = mapped.size();
+        int rowColumns = WatchProtocol.controlRowColumns(controlColumns, count);
+        boolean single = rowColumns == 1;
+        int orbSize;
+        int iconSize;
+        int label336;
+        int labelRectSp;
+        int tileHeight;
+        if (compactSingleScreen) {
+            if (count >= 4) {
+                orbSize = u(34, 32);
+                iconSize = u(26, 24);
+                label336 = 13;
+                labelRectSp = 12;
+                tileHeight = r(60);
+            } else {
+                orbSize = u(count <= 1 ? 52 : count == 2 ? 44 : 36, count <= 1 ? 46 : count == 2 ? 40 : 34);
+                iconSize = u(count <= 1 ? 38 : count == 2 ? 34 : 28, count <= 1 ? 34 : count == 2 ? 30 : 25);
+                label336 = count <= 1 ? 16 : count == 2 ? 14 : 13;
+                labelRectSp = 13;
+                tileHeight = u(count <= 2 ? 76 : 70, 68);
+            }
+        } else {
+            orbSize = single ? r(34) : u(uiScale.roundOrb336(count), count <= 1 ? 56 : count == 2 ? 48 : count == 3 ? 36 : 38);
+            iconSize = single ? r(24) : u(uiScale.roundIcon336(count), count <= 1 ? 42 : count == 2 ? 36 : count == 3 ? 26 : 28);
+            label336 = uiScale.roundLabel336(count);
+            labelRectSp = count <= 1 ? 16 : count == 2 ? 15 : count == 3 ? 12 : 13;
+            tileHeight = single ? r(52) : count <= 1 ? r(98) : count == 2 ? r(88) : count == 3 ? r(74) : r(80);
+        }
+        int rowGap = compactSingleScreen ? r(6) : r(8);
+        int colGap = rowColumns == 3 ? r(6) : r(8);
+        for (int i = 0; i < count; i += rowColumns) {
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
+            if (i > 0) rowParams.topMargin = rowGap;
+            for (int col = 0; col < rowColumns && i + col < count; col++) {
+                LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(0, tileHeight, 1);
+                if (col > 0) tileParams.setMarginStart(colGap);
+                row.addView(buildOrbTile(mapped.get(i + col), orbSize, iconSize, label336, labelRectSp,
+                        single, compactSingleScreen, state), tileParams);
+            }
+            targetGrid.addView(row, rowParams);
+        }
+    }
+
+    private View buildOrbTile(String action, int orbSize, int iconSize, int label336, int labelRectSp,
+                              boolean single, boolean compactSingleScreen, GridState state) {
+        boolean isAvailable = state.available().contains(action);
+        String direction = state.controlDirections().get(action);
+        boolean dedicatedUnlock = state.mapped().contains("unlock");
+        boolean isActive = WatchProtocol.isActionActive(action, direction, isAvailable, dedicatedUnlock, state.lockUnlocked());
+        boolean lynk = action.startsWith("lynk_");
+        String label = lynk ? WatchProtocol.lynkControlLabel(state.lynkControlLabels(), state.controlStates(), action)
+                : WatchProtocol.controlLabel(action, direction);
+        boolean unverified = lynk && WatchProtocol.LYNK_UNVERIFIED.equals(label);
+        String slotHint = lynk && state.phoneConfirmation() ? "" : WatchProtocol.controlHint(state.controlStates(), action);
+        String hint = !state.linked() ? "待连接" : !slotHint.isEmpty() ? slotHint
+                : unverified ? WatchProtocol.controlLabel(action, null)
+                : (!isAvailable && !state.controlPending() ? "暂不可用" : "");
+
+        LinearLayout cell = new LinearLayout(activity);
+        cell.setOrientation(single ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        cell.setGravity(Gravity.CENTER);
+        boolean day = themeStyles.isDay();
+        int panel = isAvailable
+                ? (isActive
+                    ? (day ? 0xdb8ec5ff : 0x9e1862e8)
+                    : (day ? 0xc2f3f8fc : 0xb81d2c43))
+                : (day ? 0x7ae0eaf2 : 0x8f121c2a);
+        cell.setBackground(rounded(panel, 14));
+        cell.setPadding(r(6), compactSingleScreen ? r(2) : r(4), r(6), compactSingleScreen ? r(2) : r(4));
+        if (!WatchProtocol.blocksControl(state.lynkControlLabels(), state.controlStates(), action)) {
+            cell.setOnClickListener(view -> host.onSelectAction(action));
+        } else {
+            cell.setEnabled(false);
+        }
+
+        FrameLayout orb = new FrameLayout(activity);
+        ImageView icon = new ImageView(activity);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        Bitmap syncedIcon = unverified ? null : assetCache.controlIconBitmap(state.brand(), action);
+        if (syncedIcon != null) {
+            icon.setTag(Boolean.TRUE);
+            icon.clearColorFilter();
+            icon.setImageBitmap(syncedIcon);
+        } else {
+            icon.setTag(Boolean.FALSE);
+            icon.setImageBitmap(assetCache.assetBitmap(WatchProtocol.iconAsset(action, direction, label, dedicatedUnlock)));
+            tintIcon(icon);
+        }
+        icon.setAlpha(isAvailable ? 1f : 0.62f);
+        orb.addView(icon, new FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER));
+        int compactOrb = single ? orbSize : Math.min(orbSize, iconSize + r(4));
+        cell.addView(orb, new LinearLayout.LayoutParams(compactOrb, compactOrb));
+
+        boolean isLoading = "加载中".equals(slotHint);
+        TextView labelView = text(isLoading ? "加载中" : label, label336, labelRectSp, isLoading ? MUTED : INK, !isLoading);
+        labelView.setSingleLine(true);
+        labelView.setEllipsize(TextUtils.TruncateAt.END);
+        labelView.setGravity(Gravity.CENTER);
+        LinearLayout labels = new LinearLayout(activity);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(-1, -2);
+        if (single) {
+            int width = activity.getResources().getDisplayMetrics().widthPixels - 2 * u(34, 12) - r(24) - compactOrb;
+            labelParams.width = Math.max(0, Math.min(r(94), width));
+            labelParams.setMarginStart(r(8));
+        } else {
+            labelParams.topMargin = r(2);
+        }
+        labels.addView(labelView);
+
+        if (!hint.isEmpty() && !isLoading) {
+            TextView hintView = text(hint, 11, 10, MUTED, false);
+            hintView.setSingleLine(true);
+            hintView.setEllipsize(TextUtils.TruncateAt.END);
+            hintView.setGravity(Gravity.CENTER);
+            labels.addView(hintView);
+        }
+        cell.addView(labels, labelParams);
+        return cell;
+    }
+
+    void renderDiagnostics(List<ConnectionEventLog.Entry> recent) {
+        diagnosticsBox.removeAllViews();
+        diagnosticsBox.addView(text("连接记录", 14, 13, INK, true));
+        if (recent.isEmpty()) {
+            TextView none = text("暂无记录", 12, 11, MUTED, false);
+            none.setPadding(0, r(4), 0, 0);
+            diagnosticsBox.addView(none);
+            return;
+        }
+        SimpleDateFormat fmt = new SimpleDateFormat("HH:mm:ss", Locale.getDefault());
+        int start = Math.max(0, recent.size() - 3);
+        for (int i = recent.size() - 1; i >= start; i--) {
+            ConnectionEventLog.Entry entry = recent.get(i);
+            StringBuilder line = new StringBuilder(fmt.format(new Date(entry.ts())))
+                    .append(' ').append(entry.event());
+            if (!entry.type().isEmpty()) line.append(' ').append(entry.type());
+            if (!entry.detail().isEmpty()) line.append(' ').append(entry.detail());
+            if (!entry.id().isEmpty()) line.append('\n').append(entry.id());
+            TextView row = text(line.toString(), 12, 10, MUTED, false);
+            row.setPadding(0, r(4), 0, 0);
+            diagnosticsBox.addView(row);
+        }
+    }
+
+    private void updatePhoneTargetLabel() {
+        String addr = host.preferredPhoneAddress();
+        phoneTargetView.setText(addr.isEmpty() ? "自动连接已配对手机" : "指定设备：" + addr);
+    }
+
+    private void choosePhoneDevice() {
+        List<BluetoothPhoneClient.PairedDevice> devices = host.bondedDevices();
+        if (devices.isEmpty()) {
+            host.onNoBondedDevices();
+            return;
+        }
+        String[] labels = new String[devices.size() + 1];
+        labels[0] = "自动选择已配对手机";
+        for (int i = 0; i < devices.size(); i++) {
+            BluetoothPhoneClient.PairedDevice device = devices.get(i);
+            labels[i + 1] = device.name() + "\n" + device.address();
+        }
+        AlertDialog dialog = new AlertDialog.Builder(themeStyles.dialogContext(activity))
+                .setTitle("选择配对手机")
+                .setItems(labels, (d, index) -> {
+                    String selected = index == 0 ? "" : devices.get(index - 1).address();
+                    host.onPhoneAddressSelected(selected);
+                    updatePhoneTargetLabel();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+        ThemeDialogs.bindRotaryScroll(dialog, null);
+    }
+
+    private void updatePagerDots(int page) {
+        updateDot(pagerDot0, page == 0);
+        updateDot(pagerDot1, page == 1);
+    }
+
+    private void updateDot(View dot, boolean active) {
+        int size = roundScreen ? r(active ? 6 : 4) : r(active ? 7 : 5);
+        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) dot.getLayoutParams();
+        params.width = size;
+        params.height = size;
+        dot.setLayoutParams(params);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        int activeColor = roundScreen ? Color.argb(210, 158, 233, 206) : MINT;
+        int idleColor = roundScreen ? Color.argb(110, 142, 166, 197) : Color.rgb(79, 99, 110);
+        bg.setColor(active ? activeColor : idleColor);
+        dot.setBackground(bg);
+    }
+
+    View buildUi() {
+        FrameLayout root = new FrameLayout(activity);
+        watchRoot = root;
+        if (roundScreen) {
+            root.setBackgroundColor(Color.rgb(10, 16, 27));
+        } else {
+            root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.rgb(15, 27, 46), Color.rgb(24, 44, 77), Color.rgb(8, 13, 22)}));
+        }
+        classicRootBackground = root.getBackground();
+
+        homeShell = new FrameLayout(activity);
+        homeShell.setVisibility(View.GONE);
+        themeBackdrop = new ImageView(activity);
+        themeBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        themeBackdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        homeShell.addView(themeBackdrop, new FrameLayout.LayoutParams(-1, -1));
+        homePager = new VerticalPagerView(activity);
+        mileagePage = buildMileagePage();
+        classicMileageBackground = mileagePage.getBackground();
+        homePager.addView(mileagePage);
+        homePager.addView(buildControlsPage());
+        homePager.setOnPageChangeListener(page -> {
+            updatePagerDots(page);
+            host.onNavigationStateChanged();
+        });
+        homePager.setOnCrownHapticListener(host::onCrownHaptic);
+        homePager.setOnPullRefresh(host::onPullTextChanged, host::onTriggerRefresh, host::canPullRefresh);
+        homeShell.addView(homePager, new FrameLayout.LayoutParams(-1, -1));
+
+        pagerDots = new LinearLayout(activity);
+        pagerDots.setOrientation(LinearLayout.VERTICAL);
+        pagerDots.setGravity(Gravity.CENTER_HORIZONTAL);
+        pagerDot0 = new View(activity);
+        pagerDot1 = new View(activity);
+        pagerDots.addView(pagerDot0, new LinearLayout.LayoutParams(r(7), r(7)));
+        LinearLayout.LayoutParams dot1Params = new LinearLayout.LayoutParams(r(5), r(5));
+        dot1Params.topMargin = r(6);
+        pagerDots.addView(pagerDot1, dot1Params);
+        pagerDot0.setOnClickListener(v -> homePager.setCurrentPage(0, true));
+        pagerDot1.setOnClickListener(v -> homePager.setCurrentPage(1, true));
+        updatePagerDots(0);
+
+        FrameLayout.LayoutParams dotsParams = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
+        dotsParams.setMarginEnd(u(11, 10));
+        homeShell.addView(pagerDots, dotsParams);
+
+        singlePage = buildSinglePage();
+        homeShell.addView(singlePage, new FrameLayout.LayoutParams(-1, -1));
+        applyShellMode();
+
+        int safeInset = u(50, 14);
+        confirmScreen = new LinearLayout(activity);
+        confirmScreen.setOrientation(LinearLayout.VERTICAL);
+        confirmScreen.setGravity(Gravity.CENTER);
+        confirmScreen.setPadding(safeInset, r(28), safeInset, r(28));
+        confirmScreen.setVisibility(View.GONE);
+        LinearLayout confirmHeader = new LinearLayout(activity);
+        confirmHeader.setGravity(Gravity.CENTER);
+        confirmIconView = new ImageView(activity);
+        tintIcon(confirmIconView);
+        int confirmIconSize = u(26, 24);
+        confirmHeader.addView(confirmIconView, new LinearLayout.LayoutParams(confirmIconSize, confirmIconSize));
+        confirmTitleView = text("", 24, 20, INK, true);
+        confirmTitleView.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams ctParams = new LinearLayout.LayoutParams(-2, -2);
+        ctParams.setMarginStart(r(8));
+        confirmHeader.addView(confirmTitleView, ctParams);
+        confirmScreen.addView(confirmHeader, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView confirmBtn = actionButton("确认操作", MINT, Color.rgb(16, 37, 30), true, v -> host.onExecuteConfirmation());
+        LinearLayout.LayoutParams cbParams = new LinearLayout.LayoutParams(-1, u(50, 44));
+        cbParams.topMargin = u(18, 16);
+        confirmScreen.addView(confirmBtn, cbParams);
+
+        TextView cancelBtn = actionButton("取消", Color.rgb(38, 54, 61), INK, false, v -> host.onCancelConfirmation());
+        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(-1, u(50, 44));
+        cancelParams.topMargin = u(9, 8);
+        confirmScreen.addView(cancelBtn, cancelParams);
+
+        settingsScroll = new ScrollView(activity);
+        settingsScroll.setFocusable(true);
+        settingsScroll.setFocusableInTouchMode(true);
+        settingsScroll.setVerticalScrollBarEnabled(false);
+        settingsScroll.setVisibility(View.GONE);
+        LinearLayout settingsContent = new LinearLayout(activity);
+        settingsContent.setOrientation(LinearLayout.VERTICAL);
+        settingsContent.setPadding(safeInset, u(52, 34), safeInset, u(52, 34));
+        settingsScroll.addView(settingsContent, new ScrollView.LayoutParams(-1, -2));
+
+        settingsContent.addView(text("设置", 21, 18, INK, true));
+        settingsContent.addView(text(activity.getString(R.string.current_app_version, BuildConfig.VERSION_NAME,
+                BuildConfig.VERSION_CODE), 12, 11, MUTED, false));
+        LinearLayout themeBox = new LinearLayout(activity);
+        themeBox.setOrientation(LinearLayout.VERTICAL);
+        bindSurface(themeBox, META, 12);
+        themeBox.setPadding(r(10), r(8), r(10), r(8));
+        themeBox.addView(text("外观主题", 14, 13, INK, true));
+        themeSetting = text("", 12, 11, MUTED, false);
+        themeBox.addView(themeSetting);
+        themeBox.setOnClickListener(view -> host.onOpenThemeEditor());
+        LinearLayout.LayoutParams themeParams = new LinearLayout.LayoutParams(-1, -2);
+        themeParams.topMargin = r(10);
+        settingsContent.addView(themeBox, themeParams);
+
+        TextView iconSetting = text("桌面图标", 14, 13, INK, true);
+        bindSurface(iconSetting, META, 12);
+        iconSetting.setPadding(r(10), r(8), r(10), r(8));
+        iconSetting.setOnClickListener(view -> LauncherIcons.show(activity, new ThemeDialogs(activity, themeStyles),
+                "com.garage.watchcontrol.WatchActivity", R.mipmap.ic_launcher, R.mipmap.ic_launcher_mono,
+                R.mipmap.ic_launcher_coral, R.mipmap.ic_launcher_cobalt));
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(-1, -2);
+        iconParams.topMargin = r(10);
+        settingsContent.addView(iconSetting, iconParams);
+
+        LinearLayout hapticsBox = new LinearLayout(activity);
+        hapticsBox.setGravity(Gravity.CENTER_VERTICAL);
+        bindSurface(hapticsBox, META, 12);
+        hapticsBox.setPadding(r(10), r(8), r(10), r(8));
+        hapticsBox.addView(text("车控震动", 15, 14, INK, false), new LinearLayout.LayoutParams(0, -2, 1));
+        hapticsSwitch = new Switch(activity);
+        hapticsSwitch.setChecked(initialHaptics);
+        themeStyles.bind(hapticsSwitch, (view, palette) -> ((Switch) view).setThumbTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{foreground(MINT, palette), foreground(MUTED, palette)})));
+        hapticsSwitch.setOnCheckedChangeListener((buttonView, checked) -> host.onHapticsChanged(checked));
+        hapticsBox.addView(hapticsSwitch);
+        LinearLayout.LayoutParams hbParams = new LinearLayout.LayoutParams(-1, -2);
+        hbParams.topMargin = r(10);
+        settingsContent.addView(hapticsBox, hbParams);
+
+        if (roundScreen || controlColumns == 2) {
+            LinearLayout twoPageBox = new LinearLayout(activity);
+            twoPageBox.setGravity(Gravity.CENTER_VERTICAL);
+            bindSurface(twoPageBox, META, 12);
+            twoPageBox.setPadding(r(10), r(8), r(10), r(8));
+            twoPageBox.addView(text("双屏显示", 15, 14, INK, false), new LinearLayout.LayoutParams(0, -2, 1));
+            twoPageSwitch = new Switch(activity);
+            twoPageSwitch.setChecked(twoPageMode);
+            themeStyles.bind(twoPageSwitch, (view, palette) -> ((Switch) view).setThumbTintList(new ColorStateList(
+                    new int[][]{{android.R.attr.state_checked}, {}},
+                    new int[]{foreground(MINT, palette), foreground(MUTED, palette)})));
+            twoPageSwitch.setOnCheckedChangeListener((buttonView, checked) -> {
+                twoPageMode = checked;
+                host.onTwoPageChanged(checked);
+            });
+            twoPageBox.addView(twoPageSwitch);
+            LinearLayout.LayoutParams tpParams = new LinearLayout.LayoutParams(-1, -2);
+            tpParams.topMargin = r(8);
+            settingsContent.addView(twoPageBox, tpParams);
+        }
+
+        LinearLayout phoneBox = new LinearLayout(activity);
+        phoneBox.setOrientation(LinearLayout.VERTICAL);
+        bindSurface(phoneBox, META, 12);
+        phoneBox.setPadding(r(10), r(8), r(10), r(8));
+        phoneBox.addView(text("配对手机", 14, 13, INK, true));
+        phoneTargetView = text("自动连接已配对手机", 12, 11, MUTED, false);
+        phoneBox.addView(phoneTargetView);
+        phoneBox.setOnClickListener(view -> choosePhoneDevice());
+        LinearLayout.LayoutParams pbParams = new LinearLayout.LayoutParams(-1, -2);
+        pbParams.topMargin = r(8);
+        settingsContent.addView(phoneBox, pbParams);
+
+        diagnosticsBox = new LinearLayout(activity);
+        diagnosticsBox.setOrientation(LinearLayout.VERTICAL);
+        bindSurface(diagnosticsBox, PANEL, 12);
+        diagnosticsBox.setPadding(r(10), r(8), r(10), r(8));
+        LinearLayout.LayoutParams diagParams = new LinearLayout.LayoutParams(-1, -2);
+        diagParams.topMargin = r(8);
+        settingsContent.addView(diagnosticsBox, diagParams);
+
+        LinearLayout backBtn = new LinearLayout(activity);
+        backBtn.setOrientation(LinearLayout.HORIZONTAL);
+        backBtn.setGravity(Gravity.CENTER);
+        bindSurface(backBtn, META, 14);
+        ImageView backIcon = new ImageView(activity);
+        backIcon.setImageBitmap(assetCache.assetBitmap("back.png"));
+        backIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        tintIcon(backIcon);
+        int backIconSize = u(18, 16);
+        backBtn.addView(backIcon, new LinearLayout.LayoutParams(backIconSize, backIconSize));
+        TextView backLabel = text("返回", 17, 15, INK, false);
+        LinearLayout.LayoutParams blParams = new LinearLayout.LayoutParams(-2, -2);
+        blParams.setMarginStart(r(6));
+        backBtn.addView(backLabel, blParams);
+        backBtn.setOnClickListener(view -> host.onSettingsClosed());
+        LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(-1, u(44, 42));
+        backParams.topMargin = r(10);
+        settingsContent.addView(backBtn, backParams);
+
+        toastBox = new FrameLayout(activity);
+        bindSurface(toastBox, Color.rgb(48, 67, 74), 14);
+        toastBox.setPadding(r(12), r(8), r(12), r(8));
+        toastBox.setVisibility(View.GONE);
+        toastView = text("", 14, 13, INK, false);
+        toastView.setGravity(Gravity.CENTER);
+        toastBox.addView(toastView, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+
+        root.addView(homeShell, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(buildStartupScreen(), new FrameLayout.LayoutParams(-1, -1));
+        root.addView(settingsScroll, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(confirmScreen, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout.LayoutParams toastParams = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+        toastParams.setMargins(safeInset, 0, safeInset, 0);
+        root.addView(toastBox, toastParams);
+        return root;
+    }
+
+    private View buildStartupScreen() {
+        startupScreen = new LinearLayout(activity);
+        startupScreen.setOrientation(LinearLayout.VERTICAL);
+        startupScreen.setGravity(Gravity.CENTER);
+        startupScreen.setPadding(r(24), 0, r(24), 0);
+
+        startupLogo = new ImageView(activity);
+        startupLogo.setImageResource(R.mipmap.ic_launcher);
+        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(r(60), r(60));
+        logoParams.bottomMargin = r(10);
+        startupScreen.addView(startupLogo, logoParams);
+
+        startupMessage = text("腕上车控", 22, 18, INK, true);
+        startupMessage.setGravity(Gravity.CENTER);
+        startupMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        startupScreen.addView(startupMessage, new LinearLayout.LayoutParams(-1, -2));
+
+        startupRetry = actionButton("重试", META, INK, false, view -> host.onRetryVehicle());
+        startupSettings = actionButton("设置", META, INK, false, view -> host.onSettingsOpenRequested());
+        for (TextView button : List.of(startupRetry, startupSettings)) {
+            button.setVisibility(View.GONE);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(u(112, 104), u(38, 40));
+            params.topMargin = r(8);
+            startupScreen.addView(button, params);
+        }
+        return startupScreen;
+    }
+
+    private View buildMileagePage() {
+        LinearLayout page = new LinearLayout(activity);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setGravity(Gravity.CENTER_HORIZONTAL);
+        int sidePadding = u(14, narrowScreen ? 9 : 14);
+        page.setPadding(sidePadding, u(26, 27), sidePadding, u(8, 11));
+        if (roundScreen) {
+            GradientDrawable circleGradient = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.rgb(19, 56, 122), Color.rgb(11, 33, 77), Color.rgb(3, 8, 18), Color.BLACK, Color.BLACK});
+            page.setBackground(circleGradient);
+        }
+
+        vehicleNameView = photoText("我的座驾", 20, 14, Color.rgb(238, 244, 255), true);
+        vehicleNameView.setSingleLine(true);
+        vehicleNameView.setEllipsize(TextUtils.TruncateAt.END);
+        vehicleNameView.setGravity(Gravity.CENTER);
+        if (roundScreen) vehicleNameView.setMaxWidth(r(196));
+        page.addView(vehicleNameView, new LinearLayout.LayoutParams(-2, -2));
+
+        LinearLayout heroNumRow = new LinearLayout(activity);
+        heroNumRow.setOrientation(LinearLayout.HORIZONTAL);
+        heroNumRow.setGravity(Gravity.CENTER_HORIZONTAL);
+        heroNumRow.setBaselineAligned(true);
+        totalHeroGhostView = text(" km", 17, 17, Color.TRANSPARENT, false);
+        totalHeroGhostView.setSingleLine(true);
+        totalHeroGhostView.setVisibility(roundScreen ? View.INVISIBLE : View.GONE);
+        totalHeroView = photoText(roundScreen ? "—" : "— km", 46, 40, INK, true);
+        totalHeroView.setSingleLine(true);
+        totalHeroUnitView = photoText(" km", 17, 17, SUB_INK, false);
+        totalHeroUnitView.setSingleLine(true);
+        totalHeroUnitView.setVisibility(roundScreen ? View.VISIBLE : View.GONE);
+        heroNumRow.addView(totalHeroGhostView);
+        heroNumRow.addView(totalHeroView);
+        heroNumRow.addView(totalHeroUnitView);
+        page.addView(heroNumRow, new LinearLayout.LayoutParams(-2, -2));
+
+        LinearLayout splitRow = new LinearLayout(activity);
+        splitRow.setGravity(Gravity.CENTER);
+        energySummaryRow = splitRow;
+        electricText = photoText("— km", 17, narrowScreen ? 12 : 15, Color.WHITE, true);
+        fuelText = photoText("— km", 17, narrowScreen ? 12 : 15, Color.WHITE, true);
+        electricFill = new View(activity);
+        fuelFill = new View(activity);
+        electricSummary = buildEnergyBox("energy-electric.png", electricText, electricFill, ELECTRIC);
+        fuelSummary = buildEnergyBox("energy-fuel.png", fuelText, fuelFill, FUEL);
+        int energyMargin = u(5, narrowScreen ? 4 : 5);
+        int availableWidth = activity.getResources().getDisplayMetrics().widthPixels - 2 * sidePadding;
+        int energyWidth = Math.min(u(96, 90), Math.max(1, availableWidth / 2 - 2 * energyMargin));
+        for (View energy : List.of(electricSummary, fuelSummary)) {
+            LinearLayout.LayoutParams bounds = new LinearLayout.LayoutParams(energyWidth, -2);
+            bounds.setMarginStart(energyMargin);
+            bounds.setMarginEnd(energyMargin);
+            splitRow.addView(energy, bounds);
+        }
+        LinearLayout.LayoutParams energyParams = new LinearLayout.LayoutParams(-1, r(36));
+        energyParams.topMargin = r(4);
+        page.addView(splitRow, energyParams);
+
+        carImageView = new ImageView(activity);
+        carImageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        if (roundScreen) carImageView.setPadding(r(8), 0, r(8), 0);
+        LinearLayout.LayoutParams carParams = new LinearLayout.LayoutParams(-1, 0, 1);
+        carParams.topMargin = r(roundScreen ? 15 : 4);
+        page.addView(carImageView, carParams);
+        LinearLayout.LayoutParams motionParams = new LinearLayout.LayoutParams(-2, u(25, 24));
+        motionParams.bottomMargin = r(6);
+        page.addView(buildHomeStatus(), motionParams);
+        ImageView nextPage = new ImageView(activity);
+        nextPage.setImageBitmap(assetCache.assetBitmap("chevron-down.png"));
+        nextPage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        nextPage.setPadding(r(15), r(9), r(15), r(9));
+        nextPage.setContentDescription("下滑查看车控");
+        nextPage.setOnClickListener(view -> homePager.setCurrentPage(1, true));
+        page.addView(nextPage, new LinearLayout.LayoutParams(r(48), r(30)));
+
+        return page;
+    }
+
+    private View buildHomeStatus() {
+        LinearLayout status = new LinearLayout(activity);
+        status.setGravity(Gravity.CENTER);
+        status.addView(buildHomeConnection(), new LinearLayout.LayoutParams(-2, -1));
+        vehicleMotionGroup = buildHomeMotion();
+        LinearLayout.LayoutParams motionBounds = new LinearLayout.LayoutParams(-2, -1);
+        motionBounds.setMarginStart(u(8, narrowScreen ? 4 : 8));
+        status.addView(vehicleMotionGroup, motionBounds);
+        return status;
+    }
+
+    private View buildHomeConnection() {
+        LinearLayout connection = new LinearLayout(activity);
+        connection.setGravity(Gravity.CENTER_VERTICAL);
+        connection.setPadding(r(4), 0, r(4), 0);
+        connectionDot = new View(activity);
+        connectionDot.setBackground(rounded(Color.rgb(120, 134, 140), 3));
+        connection.addView(connectionDot, new LinearLayout.LayoutParams(r(5), r(5)));
+        connectionLabel = homeStatusText("待连接");
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(-2, -2);
+        labelParams.setMarginStart(r(4));
+        connection.addView(connectionLabel, labelParams);
+        connection.setOnClickListener(view -> host.onTriggerRefresh());
+        return connection;
+    }
+
+    private View buildHomeMotion() {
+        LinearLayout motion = new LinearLayout(activity);
+        motion.setGravity(Gravity.CENTER);
+        vehicleMotionDot = new View(activity);
+        vehicleMotionDot.setBackground(rounded(VehicleMotionColor.of(currentMotionLabel, false), 3));
+        vehicleMotionDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        themeStyles.bind(vehicleMotionDot, (view, palette) -> updateMotionDot(view, palette == ThemeStyles.DAY));
+        LinearLayout.LayoutParams dotBounds = new LinearLayout.LayoutParams(r(5), r(5));
+        dotBounds.setMarginEnd(r(4));
+        motion.addView(vehicleMotionDot, dotBounds);
+        vehicleMotionView = homeStatusText("");
+        vehicleMotionView.setMaxWidth(u(120, narrowScreen ? 56 : 120));
+        motion.addView(vehicleMotionView);
+        return motion;
+    }
+
+    private void updateMotionDot(View dot, boolean daylight) {
+        ((GradientDrawable) dot.getBackground()).setColor(VehicleMotionColor.of(currentMotionLabel, daylight));
+    }
+
+    private TextView homeStatusText(String label) {
+        TextView view = photoText(label, 16, 15, INK, false);
+        view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        view.setLetterSpacing(0.035f);
+        view.setSingleLine(true);
+        view.setEllipsize(TextUtils.TruncateAt.END);
+        return view;
+    }
+
+    private View buildControlsPage() {
+        LinearLayout page = new LinearLayout(activity);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setGravity(Gravity.CENTER_HORIZONTAL);
+        page.setPadding(u(34, 12), u(14, narrowScreen ? 28 : 14), u(34, 12), u(14, narrowScreen ? 28 : 14));
+
+        LinearLayout topPill = new LinearLayout(activity);
+        topPill.setOrientation(LinearLayout.HORIZONTAL);
+        topPill.setGravity(Gravity.CENTER_VERTICAL);
+        topPill.setPadding(u(12, 10), r(4), u(12, 10), r(4));
+        bindSurface(topPill, META, 14);
+        ImageView refreshIcon = new ImageView(activity);
+        refreshIcon.setImageBitmap(assetCache.assetBitmap("refresh.png"));
+        tintIcon(refreshIcon);
+        topPill.addView(refreshIcon, new LinearLayout.LayoutParams(r(13), r(13)));
+        controlsRefreshView = text("等待车况", 13, 12, INK, false);
+        controlsRefreshView.setSingleLine(true);
+        LinearLayout.LayoutParams crParams = new LinearLayout.LayoutParams(-2, -2);
+        crParams.setMarginStart(u(5, 4));
+        topPill.addView(controlsRefreshView, crParams);
+        topPill.setOnClickListener(v -> host.onTriggerRefresh());
+        page.addView(topPill, new LinearLayout.LayoutParams(-2, -2));
+
+        FrameLayout centerArea = new FrameLayout(activity);
+        emptyView = text("连接手机后显示已映射车控", 15, 13, MUTED, false);
+        emptyView.setGravity(Gravity.CENTER);
+        bindSurface(emptyView, ORB_UNASSIGNED, 14);
+        emptyView.setPadding(u(10, 12), u(14, 16), u(10, 12), u(14, 16));
+        centerArea.addView(emptyView, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+
+        gridContainer = new LinearLayout(activity);
+        gridContainer.setOrientation(LinearLayout.VERTICAL);
+        gridContainer.setGravity(Gravity.CENTER);
+        if (controlColumns == 1) {
+            ScrollView controlsScroll = new ScrollView(activity);
+            controlsScroll.setFillViewport(true);
+            controlsScroll.setVerticalScrollBarEnabled(false);
+            controlsScroll.addView(gridContainer, new ScrollView.LayoutParams(-1, -2));
+            centerArea.addView(controlsScroll, new FrameLayout.LayoutParams(-1, -1));
+            homePager.setScrollableControls(controlsScroll);
+        } else {
+            centerArea.addView(gridContainer, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        }
+        page.addView(centerArea, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout settingsPill = new LinearLayout(activity);
+        settingsPill.setOrientation(LinearLayout.HORIZONTAL);
+        settingsPill.setGravity(Gravity.CENTER);
+        bindSurface(settingsPill, META, 18);
+        ImageView gear = new ImageView(activity);
+        gear.setImageBitmap(assetCache.assetBitmap("settings.png"));
+        tintIcon(gear);
+        int gearSize = u(16, 14);
+        settingsPill.addView(gear, new LinearLayout.LayoutParams(gearSize, gearSize));
+        TextView settingsLabel = text("设置", 14, 12, SUB_INK, false);
+        LinearLayout.LayoutParams slParams = new LinearLayout.LayoutParams(-2, -2);
+        slParams.setMarginStart(u(5, 4));
+        settingsPill.addView(settingsLabel, slParams);
+        settingsPill.setOnClickListener(v -> host.onSettingsOpenRequested());
+        page.addView(settingsPill, new LinearLayout.LayoutParams(u(112, 110), u(36, 38)));
+
+        return page;
+    }
+
+    private LinearLayout buildSinglePage() {
+        LinearLayout page = new LinearLayout(activity);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setGravity(Gravity.CENTER_HORIZONTAL);
+        page.setFocusable(true);
+        page.setFocusableInTouchMode(true);
+        page.setPadding(u(28, 12), u(15, 12), u(28, 12), u(12, 12));
+        if (roundScreen) {
+            page.setBackground(classicMileageBackground);
+        }
+
+        LinearLayout topPill = new LinearLayout(activity);
+        topPill.setOrientation(LinearLayout.HORIZONTAL);
+        topPill.setGravity(Gravity.CENTER_VERTICAL);
+        topPill.setPadding(r(10), r(2), r(10), r(2));
+        ImageView refreshIcon = new ImageView(activity);
+        refreshIcon.setImageBitmap(assetCache.assetBitmap("refresh.png"));
+        topPill.addView(refreshIcon, new LinearLayout.LayoutParams(r(13), r(13)));
+        singleRefreshView = photoText("等待车况", 14, 13, INK, false);
+        singleRefreshView.setSingleLine(true);
+        singleRefreshView.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams srParams = new LinearLayout.LayoutParams(-2, -2);
+        srParams.setMarginStart(r(5));
+        topPill.addView(singleRefreshView, srParams);
+        topPill.setOnClickListener(v -> host.onTriggerRefresh());
+        page.addView(topPill, new LinearLayout.LayoutParams(-2, -2));
+
+        singleRangeView = photoText("", 13, 12, SUB_INK, false);
+        singleRangeView.setSingleLine(true);
+        singleRangeView.setEllipsize(TextUtils.TruncateAt.END);
+        singleRangeView.setGravity(Gravity.CENTER);
+        singleRangeView.setVisibility(View.GONE);
+        LinearLayout.LayoutParams rangeParams = new LinearLayout.LayoutParams(-1, -2);
+        rangeParams.topMargin = r(2);
+        page.addView(singleRangeView, rangeParams);
+
+        singleCarView = new ImageView(activity);
+        singleCarView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams carParams = new LinearLayout.LayoutParams(-1, 0, 1);
+        carParams.topMargin = r(4);
+        carParams.bottomMargin = r(4);
+        page.addView(singleCarView, carParams);
+
+        FrameLayout controlsArea = new FrameLayout(activity);
+        singleEmptyView = text("连接手机后显示已映射车控", 14, 12, MUTED, false);
+        singleEmptyView.setGravity(Gravity.CENTER);
+        bindSurface(singleEmptyView, ORB_UNASSIGNED, 14);
+        singleEmptyView.setPadding(r(10), r(10), r(10), r(10));
+        controlsArea.addView(singleEmptyView, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        singleGridContainer = new LinearLayout(activity);
+        singleGridContainer.setOrientation(LinearLayout.VERTICAL);
+        singleGridContainer.setGravity(Gravity.CENTER);
+        controlsArea.addView(singleGridContainer, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        LinearLayout.LayoutParams areaParams = new LinearLayout.LayoutParams(-1, -2);
+        areaParams.bottomMargin = r(6);
+        page.addView(controlsArea, areaParams);
+
+        LinearLayout singleSettings = new LinearLayout(activity);
+        singleSettings.setOrientation(LinearLayout.HORIZONTAL);
+        singleSettings.setGravity(Gravity.CENTER);
+        bindSurface(singleSettings, META, 17);
+        ImageView gear = new ImageView(activity);
+        gear.setImageBitmap(assetCache.assetBitmap("settings.png"));
+        tintIcon(gear);
+        int gearSize = u(15, 13);
+        singleSettings.addView(gear, new LinearLayout.LayoutParams(gearSize, gearSize));
+        TextView settingsLabel = text("设置", 13, 12, SUB_INK, false);
+        LinearLayout.LayoutParams slParams = new LinearLayout.LayoutParams(-2, -2);
+        slParams.setMarginStart(r(4));
+        singleSettings.addView(settingsLabel, slParams);
+        singleSettings.setOnClickListener(v -> host.onSettingsOpenRequested());
+        page.addView(singleSettings, new LinearLayout.LayoutParams(u(104, 102), u(32, 34)));
+
+        return page;
+    }
+
+    private TextView photoText(String label, int roundSize, int rectSize, int classicColor, boolean bold) {
+        TextView view = text(label, roundSize, rectSize, classicColor, bold);
+        themeStyles.bind(view, (target, palette) -> ((TextView) target).setTextColor(
+                palette == null ? classicColor : 0xffeff6fc));
+        return view;
+    }
+
+    private LinearLayout buildEnergyBox(String iconName, TextView valueView, View fillView, int fillColor) {
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(buildEnergyReading(iconName, valueView));
+
+        LinearLayout track = new LinearLayout(activity);
+        track.setOrientation(LinearLayout.HORIZONTAL);
+        track.setWeightSum(100);
+        track.setBackground(rounded(0x70d3deeb, 3));
+        fillView.setBackground(rounded(fillColor, 3));
+        int trackHeight = r(5);
+        track.addView(fillView, new LinearLayout.LayoutParams(0, trackHeight, 0));
+        LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(-1, trackHeight);
+        trackParams.topMargin = r(4);
+        box.addView(track, trackParams);
+        return box;
+    }
+
+    private View buildEnergyReading(String iconName, TextView value) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView icon = new ImageView(activity);
+        icon.setImageBitmap(assetCache.assetBitmap(iconName));
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        int iconSize = u(19, narrowScreen ? 15 : 19);
+        row.addView(icon, new LinearLayout.LayoutParams(iconSize, iconSize));
+        value.setSingleLine(true);
+        value.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams valueParams = new LinearLayout.LayoutParams(0, -2, 1);
+        valueParams.setMarginStart(r(4));
+        row.addView(value, valueParams);
+        return row;
+    }
+
+    private TextView actionButton(String label, int bg, int fg, boolean bold, View.OnClickListener listener) {
+        TextView btn = text(label, 19, 16, fg, bold);
+        btn.setGravity(Gravity.CENTER);
+        bindSurface(btn, bg, 14);
+        btn.setOnClickListener(listener);
+        return btn;
+    }
+
+    private TextView text(String value, int round336, int rectSp, int color, boolean bold) {
+        TextView view = new TextView(activity);
+        view.setText(value);
+        if (roundScreen && uiScale != null) {
+            view.setTextSize(TypedValue.COMPLEX_UNIT_PX, uiScale.textPx(round336));
+            view.setIncludeFontPadding(false);
+        } else {
+            view.setTextSize(rectSp);
+        }
+        themeStyles.bind(view, (target, palette) -> ((TextView) target).setTextColor(foreground(color, palette)));
+        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return view;
+    }
+
+    private void bindSurface(View view, int color, int radius) {
+        themeStyles.bind(view, (target, palette) -> target.setBackground(rounded(surfaceColor(color, palette), radius)));
+    }
+
+    private void tintIcon(ImageView view) {
+        themeStyles.bind(view, (target, palette) -> {
+            ImageView image = (ImageView) target;
+            if (!Boolean.TRUE.equals(image.getTag()) && palette == ThemeStyles.DAY) image.setColorFilter(palette.ink());
+            else image.clearColorFilter();
+        });
+    }
+
+    private static int foreground(int color, ThemeStyles.Palette palette) {
+        if (palette == null || color == Color.TRANSPARENT) return color;
+        if (color == MINT) return palette.accent();
+        if (color == MUTED || color == SUB_INK) return palette.muted();
+        return palette.ink();
+    }
+
+    private static int surfaceColor(int color, ThemeStyles.Palette palette) {
+        if (palette == null) return color;
+        if (color == MINT) return palette.primary();
+        if (color == PANEL || color == ORB_UNASSIGNED) return palette.surface();
+        return palette.control();
+    }
+
+    private GradientDrawable rounded(int color, int radius) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(r(radius));
+        return drawable;
+    }
+
+    private int u(int round336, int rectDp) {
+        return uiScale.px(round336, rectDp);
+    }
+
+    private int r(int value) {
+        return uiScale.px(value, value);
+    }
+}

@@ -133,6 +133,12 @@ final class BrandPackSmoke {
             throw new AssertionError("Unexpected phone status " + reading);
         }
         app.arm();
+        if (app.actions.confirmations.strictRefreshEnabled())
+            throw new AssertionError("External controls should default to seamless instant dispatch (strictRefresh=false)");
+        app.actions.confirmations.setStrictRefreshEnabled(true);
+        app.actions.confirmations.saveConfirmationSettings(List.of(
+                new ConfirmationCoordinator.Change(CarAction.LI_REMOTE, control.target(),
+                        new ConfirmationCoordinator.Settings(true, true))));
         app.setScreen(true, () -> {});
         var result = new String[1];
         app.actions.confirmExternalOnPhone(app.brand, CarAction.LI_REMOTE, control, () -> true, (state, note) -> result[0] = state);
@@ -418,6 +424,12 @@ final class BrandPackSmoke {
             update.run();
         }
         app.arm();
+        if (app.actions.confirmations.strictRefreshEnabled())
+            throw new AssertionError("Icon-button packs should default to seamless instant dispatch (strictRefresh=false)");
+        var defaultReply = app.wireState(BandMessage.reply("fixture-default", "ready", ""), null);
+        if (defaultReply.getBoolean("refreshBeforePrepare"))
+            throw new AssertionError("Default wireState should report refreshBeforePrepare=false");
+        app.actions.confirmations.setStrictRefreshEnabled(true);
         var visible = GarageApp.class.getDeclaredField("screenVisible");
         visible.setAccessible(true);
         visible.setBoolean(app, true);

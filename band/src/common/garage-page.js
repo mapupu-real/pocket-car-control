@@ -539,6 +539,7 @@ export function createGaragePage(options = {}) {
     this.blockedControls = {}
     this.cachedVehicle = false
     this.lockUnlocked = false
+    this.switchStateCheck = true
     this.controlDirectionsSupported = false
     this.controlDirections = {}
     this.lynkControlLabels = {}
@@ -2010,7 +2011,8 @@ export function createGaragePage(options = {}) {
       return
     }
     if (this.mode === 'live' && !this.available.includes(action)
-        && (action.indexOf('lynk_') === 0 || needsDirection(action, this.controlDirectionsSupported) || action === 'lock' && this.cachedVehicle)) {
+        && (action.indexOf('lynk_') === 0
+          || (this.switchStateCheck && (needsDirection(action, this.controlDirectionsSupported) || action === 'lock' && this.cachedVehicle)))) {
       const reason = this.blockedControls[action]
       const notice = this.controlDirectionsSupported || action === 'lock'
         ? this.controlNotice || (typeof reason === 'string' && reason) || '请刷新车况，核对按钮状态'
@@ -2190,6 +2192,7 @@ export function createGaragePage(options = {}) {
     this.mapped = []
     this.available = []
     this.lockUnlocked = false
+    this.switchStateCheck = true
     this.controlDirections = {}
     this.lynkControlLabels = {}
     this.controlStates = {}
@@ -2372,6 +2375,7 @@ export function createGaragePage(options = {}) {
     this.controlStates = readControlStates(reply.controlStates, this.mapped, this.brand === 'LYNKCO' && this.phoneConfirmation)
     this.lynkControlLabels = readLynkControlLabels(this.brand, reply.controlLabels, this.mapped, this.controlStates)
     const reportedDirections = reply.controlDirections
+    this.switchStateCheck = reply.switchStateCheck !== false
     this.controlDirectionsSupported = !!reportedDirections && typeof reportedDirections === 'object'
       && !Array.isArray(reportedDirections)
     const cachedVehicle = reply.vehicleCached === true
@@ -2381,7 +2385,7 @@ export function createGaragePage(options = {}) {
       this.controlDirectionsSupported ? reportedDirections : null, reply.lockState)
     this.available = this.controlPending ? [] : available.filter(action => this.mapped.includes(action)
       && !blocksControl(action, this.lynkControlLabels, this.controlStates)
-      && (this.mode === 'demo' || directions[action]
+      && (this.mode === 'demo' || !this.switchStateCheck || directions[action]
         || !needsDirection(action, this.controlDirectionsSupported) && !(action === 'lock' && cachedVehicle)))
     this.controlDirections = this.controlPending && !firstReply && !cachedVehicle
       ? Object.assign({}, this.controlDirections, directions) : directions
@@ -2732,6 +2736,7 @@ export function createGaragePage(options = {}) {
     this.blockedControls = {}
     this.controlStates = {}
     this.statusOnly = true
+    this.switchStateCheck = true
     this.controlDirectionsSupported = false
     this.controlDirections = {}
     this.modeLabel = this.mode === 'demo' ? '演示离线' : '离线'

@@ -1,0 +1,304 @@
+package com.otrong.carcontrol.phone;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.otrong.carcontrol.appearance.ThemeDialogs;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+
+/**
+ * Manages the runtime event log home card, weak-Wi-Fi hint banner, sanitized diagnostics export,
+ * and background keep-alive/battery/recents-lock guides.
+ */
+final class RuntimeLogSectionController {
+    private static final int LOG_VIEW_HEIGHT_DP = 220;
+
+    private final Activity activity;
+    private final GarageApp app;
+    private final ThemeDialogs dialogs;
+    private final PhoneUiKit ui;
+    private final int exportRequestCode;
+    private final BooleanSupplier isResumed;
+    private final Consumer<String> toast;
+
+    private final NetworkSuppressionGate screenWifi = new NetworkSuppressionGate();
+    private int shownWifiThreshold;
+    private TextView weakWifiBanner;
+    private TextView weakWifiAction;
+    private ScrollView logScroll;
+    private LinearLayout logRows;
+    private String renderedLogs = "";
+
+    RuntimeLogSectionController(Activity activity, GarageApp app, ThemeDialogs dialogs, PhoneUiKit ui,
+                                int exportRequestCode, BooleanSupplier isResumed, Consumer<String> toast) {
+        this.activity = activity;
+        this.app = app;
+        this.dialogs = dialogs;
+        this.ui = ui;
+        this.exportRequestCode = exportRequestCode;
+        this.isResumed = isResumed;
+        this.toast = toast;
+    }
+
+    TextView buildWeakWifiBanner() {
+        weakWifiBanner = ui.text("当前 Wi-Fi 弱或不可用 · 点击切换网络", 13, PhoneUiKit.INK, false);
+        weakWifiBanner.setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(9));
+        ui.bindSurface(weakWifiBanner, PhoneUiKit.CONTROL, 12);
+        weakWifiBanner.setOnClickListener(view -> openWifiPanel());
+        weakWifiBanner.setVisibility(View.GONE);
+        return weakWifiBanner;
+    }
+
+    LinearLayout buildLogsPanel() {
+        LinearLayout logs = ui.panel();
+        LinearLayout logHeader = ui.row();
+        logHeader.addView(ui.text("运行日志", 17, PhoneUiKit.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
+        weakWifiAction = ui.text("切网", 13, PhoneUiKit.MINT, false);
+        weakWifiAction.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
+        weakWifiAction.setVisibility(View.GONE);
+        weakWifiAction.setOnClickListener(view -> openWifiPanel());
+        logHeader.addView(weakWifiAction);
+        TextView exportLogs = ui.text("导出", 13, PhoneUiKit.MINT, false);
+        exportLogs.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
+        exportLogs.setOnClickListener(view -> exportDiagnosticsFile());
+        logHeader.addView(exportLogs);
+        TextView copyLogs = ui.text("复制", 13, PhoneUiKit.MINT, false);
+        copyLogs.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
+        copyLogs.setOnClickListener(view -> copyDiagnostics());
+        logHeader.addView(copyLogs);
+        TextView clear = ui.text("清空", 13, PhoneUiKit.MINT, false);
+        clear.setPadding(ui.dp(12), ui.dp(10), 0, ui.dp(10));
+        clear.setOnClickListener(view -> app.clearUiEvents());
+        logHeader.addView(clear);
+        ui.add(logs, logHeader, 0);
+        logScroll = new ScrollView(activity) {
+            @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
+                if (canScrollVertically(1) || canScrollVertically(-1)) {
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                }
+                return super.onInterceptTouchEvent(ev);
+            }
+
+            @Override public boolean onTouchEvent(MotionEvent ev) {
+                if (canScrollVertically(1) || canScrollVertically(-1)) {
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                }
+                int action = ev.getActionMasked();
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    getParent().requestDisallowInterceptTouchEvent(false);
+                }
+                return super.onTouchEvent(ev);
+            }
+        };
+        logScroll.setFillViewport(true);
+        logScroll.setVerticalScrollBarEnabled(true);
+        logScroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        ui.bindSurface(logScroll, PhoneUiKit.BG, 12);
+        logScroll.setClipToOutline(true);
+        logRows = ui.column();
+        logRows.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8));
+        logRows.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        logScroll.addView(logRows, new ScrollView.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams logBounds = new LinearLayout.LayoutParams(-1, ui.dp(LOG_VIEW_HEIGHT_DP));
+        logBounds.topMargin = ui.dp(6);
+        logs.addView(logScroll, logBounds);
+        return logs;
+    }
+
+    void startWifiMonitoring() {
+        screenWifi.start(activity, () -> activity.runOnUiThread(this::refreshWifiHint));
+        refreshWifiHint();
+    }
+
+    void stopWifiMonitoring() {
+        screenWifi.stop(activity);
+    }
+
+    void refreshWifiHintIfThresholdChanged() {
+        if (shownWifiThreshold != app.networkSuppressionMinDbm()) {
+            refreshWifiHint();
+        }
+    }
+
+    void refreshWifiHint() {
+        if (!isResumed.getAsBoolean()) return;
+        shownWifiThreshold = app.networkSuppressionMinDbm();
+        boolean weak = !NetworkSuppressionGate.weakWifiHint(activity, shownWifiThreshold).isEmpty();
+        if (weakWifiAction != null) weakWifiAction.setVisibility(weak ? View.VISIBLE : View.GONE);
+        if (weakWifiBanner != null) weakWifiBanner.setVisibility(weak ? View.VISIBLE : View.GONE);
+    }
+
+    void updateLogs() {
+        if (logScroll == null || logRows == null) return;
+        List<GarageApp.UiEvent> events = app.uiEvents();
+        String signature = events.toString();
+        if (signature.equals(renderedLogs)) return;
+        renderedLogs = signature;
+        int previousScrollY = logScroll.getScrollY();
+        boolean atTop = previousScrollY <= ui.dp(4);
+        logRows.removeAllViews();
+        if (events.isEmpty()) {
+            logScroll.scrollTo(0, 0);
+            ui.add(logRows, ui.text("暂无记录", 14, PhoneUiKit.MUTED, false), 8);
+            return;
+        }
+        SimpleDateFormat time = new SimpleDateFormat("HH:mm:ss", Locale.getDefault());
+        for (int i = events.size() - 1; i >= 0; i--) {
+            GarageApp.UiEvent event = events.get(i);
+            boolean latest = i == events.size() - 1;
+            int color = event.warning() ? 0xffffbd69 : latest ? PhoneUiKit.MINT : PhoneUiKit.INK;
+            LinearLayout item = ui.column();
+            item.setPadding(ui.dp(10), ui.dp(9), ui.dp(10), ui.dp(9));
+            if (latest) ui.bindSurface(item, event.warning() ? 0xff3a3028 : PhoneUiKit.PRIMARY_CONTROL, 10);
+            LinearLayout heading = ui.row();
+            TextView title = ui.text("•  " + event.title(), 14, color, latest);
+            heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView stamp = ui.text(time.format(new Date(event.time())), 11, PhoneUiKit.MUTED, false);
+            stamp.setPadding(ui.dp(8), 0, 0, 0);
+            heading.addView(stamp);
+            ui.add(item, heading, 0);
+            if (!event.detail().isEmpty()) ui.add(item, ui.text(event.detail(), 12, PhoneUiKit.MUTED, false), 3);
+            ui.add(logRows, item, latest ? 0 : 3);
+        }
+        if (atTop) {
+            logScroll.scrollTo(0, 0);
+        } else {
+            logScroll.post(() -> logScroll.scrollTo(0, previousScrollY));
+        }
+    }
+
+    void copyDiagnostics() {
+        ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
+        if (clipboard == null) {
+            toast.accept("无法访问剪贴板");
+            return;
+        }
+        clipboard.setPrimaryClip(ClipData.newPlainText("口袋车控脱敏诊断包", app.exportDiagnostics()));
+        toast.accept("已复制脱敏诊断包");
+    }
+
+    @SuppressWarnings("deprecation")
+    void exportDiagnosticsFile() {
+        String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
+        Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_TITLE, "pocket-car-control-diagnostics-" + stamp + ".txt");
+        try {
+            activity.startActivityForResult(create, exportRequestCode);
+        } catch (ActivityNotFoundException unavailable) {
+            copyDiagnostics();
+            toast.accept("当前系统不支持文件导出，已复制到剪贴板");
+        }
+    }
+
+    void handleExportResult(int resultCode, Intent data) {
+        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) return;
+        try (OutputStream out = activity.getContentResolver().openOutputStream(data.getData())) {
+            if (out == null) throw new IOException("Output stream unavailable");
+            out.write(app.exportDiagnostics().getBytes(StandardCharsets.UTF_8));
+            toast.accept("已导出脱敏诊断包");
+        } catch (IOException failed) {
+            toast.accept("导出失败：" + failed.getMessage());
+        }
+    }
+
+    void openWifiPanel() {
+        Intent intent = Build.VERSION.SDK_INT >= 29
+                ? new Intent(Settings.Panel.ACTION_WIFI)
+                : new Intent(Settings.ACTION_WIFI_SETTINGS);
+        try {
+            activity.startActivity(intent);
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            Toast.makeText(activity, "无法打开系统 Wi-Fi 面板", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    void openNotificationAccess() {
+        try {
+            activity.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+        } catch (ActivityNotFoundException unavailable) {
+            toast.accept("请在系统设置中搜索通知使用权");
+        }
+    }
+
+    void showBatteryGuide() {
+        dialogs.builder()
+                .setTitle("省电策略设置")
+                .setMessage("在「口袋车控」的应用信息中，打开「电池用量」或「省电策略」，选择「无限制」。"
+                        + "如果系统提供的是「允许后台活动」，请开启它。"
+                        + "\n\n小米手机也可从「省电与电池 → 应用智能省电」为口袋车控选择「无限制」。"
+                        + "\n\n使用 Android 电池优化列表时，选中口袋车控并设为「不优化」。")
+                .setNegativeButton("返回", null)
+                .setNeutralButton("电池优化列表", (dialog, which) -> openBatteryOptimizationSettings())
+                .setPositiveButton("打开应用信息", (dialog, which) -> openApplicationSettings())
+                .show();
+    }
+
+    void showNotificationKeepAliveGuide() {
+        dialogs.builder().setTitle("通知监听保活")
+                .setMessage("在通知使用权中授予口袋车控读取权限。若已经开启但仍提示读取失效，可关闭后重新开启。"
+                        + "\n\n澎湃 OS、OriginOS、ColorOS 和 MagicOS 的入口会随型号变化。"
+                        + "在系统设置搜索「自启动」「应用启动管理」或「允许后台活动」，允许口袋车控后台运行。"
+                        + "再在应用信息的电池设置选择「无限制」或同类选项。")
+                .setNegativeButton("返回", null)
+                .setNeutralButton("打开应用信息", (dialog, which) -> openApplicationSettings())
+                .setPositiveButton("通知使用权", (dialog, which) -> openNotificationAccess())
+                .show();
+    }
+
+    void showLockGuide() {
+        if (app.hideFromRecents()) {
+            dialogs.builder().setTitle("应用锁定引导")
+                    .setMessage("请先关闭「从最近任务中隐藏」，再打开最近任务并锁定口袋车控的卡片。")
+                    .setPositiveButton("知道了", null)
+                    .show();
+            return;
+        }
+        dialogs.builder()
+                .setTitle("应用锁定引导")
+                .setMessage("打开最近任务，找到「口袋车控」。长按卡片或打开卡片菜单，选择「锁定」或锁形图标。"
+                        + "\n\n部分小米手机可在「手机管家 → 设置 → 优化加速 → 锁定任务」中开启。"
+                        + "锁定后，一键清理时会保留这个任务。入口随手机系统而异。")
+                .setPositiveButton("知道了", null)
+                .show();
+    }
+
+    private void openBatteryOptimizationSettings() {
+        try {
+            activity.startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        } catch (ActivityNotFoundException unavailable) {
+            openApplicationSettings();
+        }
+    }
+
+    private void openApplicationSettings() {
+        try {
+            activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", activity.getPackageName(), null)));
+        } catch (ActivityNotFoundException unavailable) {
+            toast.accept("请在系统设置中搜索口袋车控");
+        }
+    }
+}

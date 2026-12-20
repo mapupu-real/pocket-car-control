@@ -23,15 +23,23 @@ final class QuickSettingsTilePolicy {
         }
 
         boolean consume(CarAction requested, BrandAdapter.Control current, long now) {
+            return consume(requested, current, now, true);
+        }
+
+        boolean consume(CarAction requested, BrandAdapter.Control current, long now, boolean switchStateCheck) {
             if (consumed) return false;
             consumed = true;
             return now >= created && now - created < 15_000 && action == requested
-                    && evaluate(action, true, current).state() != TileState.UNAVAILABLE
+                    && evaluate(action, true, current, switchStateCheck).state() != TileState.UNAVAILABLE
                     && key.equals(current.target().key());
         }
     }
 
     static Presentation evaluate(CarAction action, boolean armed, BrandAdapter.Control control) {
+        return evaluate(action, armed, control, true);
+    }
+
+    static Presentation evaluate(CarAction action, boolean armed, BrandAdapter.Control control, boolean switchStateCheck) {
         String label = action == null ? "车控" : action.label;
         if (action == null) {
             return new Presentation(TileState.UNAVAILABLE, label, "不支持的功能", false);
@@ -56,7 +64,7 @@ final class QuickSettingsTilePolicy {
         ControlDirection direction = target.direction();
         if ((action == CarAction.LOCK || action.isWindow() || action.isSwitch())
                 && !action.acceptsDirection(direction)) {
-            if (target.brand() == BrandConfig.Brand.LYNKCO && direction == null) {
+            if ((target.brand() == BrandConfig.Brand.LYNKCO || !switchStateCheck) && direction == null) {
                 return new Presentation(TileState.INACTIVE, label, "点击切换" + label, true);
             }
             return new Presentation(TileState.UNAVAILABLE, label, "请先核对操作方向", false);

@@ -268,4 +268,24 @@ public final class CheryBrandPackTest {
         assertNotNull(oppo);
         assertEquals(ActionRouter.VoiceRoute.CONFIRMATION_PAGE, ActionRouter.classifyVoice(oppo, chery));
     }
+
+    @Test public void foregroundLaunchFlagIsBackwardCompatibleWithV1AndValidatedInJson() throws Exception {
+        byte[] signed = Files.readAllBytes(brandPacksDir().resolve("chery-v1.brandpack"));
+        BrandPack v1 = BrandPackStore.verified(signed);
+        assertFalse(v1.controls().foregroundLaunch());
+
+        JSONObject withForegroundLaunch = cheryJson();
+        withForegroundLaunch.getJSONObject("controls").put("foregroundLaunch", true);
+        BrandPack declared = BrandPack.parse(withForegroundLaunch);
+        assertTrue(declared.controls().foregroundLaunch());
+
+        JSONObject invalid = cheryJson();
+        invalid.getJSONObject("controls").put("foregroundLaunch", "yes");
+        try {
+            BrandPack.parse(invalid);
+            fail("Expected JSONException for non-boolean foregroundLaunch");
+        } catch (org.json.JSONException expected) {
+            assertTrue(expected.getMessage().contains("前台跳转"));
+        }
+    }
 }

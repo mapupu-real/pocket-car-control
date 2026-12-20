@@ -16,7 +16,8 @@ final class LiAuto {
                    String refresh, List<String> refreshViews, String settings, List<String> settingsViews, String iconPrefix,
                    String prompt, List<BrandConfig.Slot> slots, Map<String, String> slotLabels,
                    Map<String, CarAction> labels, Map<String, WidgetIcons.Match> icons,
-                   Map<CarAction, String> actionLabels, List<String> loading, boolean minutePrecision) {
+                   Map<CarAction, String> actionLabels, List<String> loading, boolean minutePrecision,
+                   boolean foregroundLaunch) {
         boolean isLiAuto() {
             return "li_auto".equals(profile);
         }
@@ -77,7 +78,7 @@ final class LiAuto {
                     List.copyOf(slots), Collections.unmodifiableMap(new LinkedHashMap<>(slotLabels)),
                     Collections.unmodifiableMap(new LinkedHashMap<>(labels)),
                     Collections.unmodifiableMap(new LinkedHashMap<>(icons)),
-                    Map.of(), List.of(), false);
+                    Map.of(), List.of(), false, false);
         }
 
         private static Profile parseIconButtons(JSONObject value) throws JSONException {
@@ -156,6 +157,10 @@ final class LiAuto {
             String settings = settingsViews.isEmpty() ? "" : settingsViews.get(0);
             List<String> alternateLayouts = parseOptionalViews(value, "alternateLayout");
             String alternateLayout = alternateLayouts.isEmpty() ? "" : alternateLayouts.get(0);
+            if (value.has("foregroundLaunch") && !(value.get("foregroundLaunch") instanceof Boolean)) {
+                throw new JSONException("无效的前台跳转配置");
+            }
+            boolean foregroundLaunch = value.optBoolean("foregroundLaunch", false);
             return new Profile("icon_buttons", BrandPack.resource(value, "vehicleContainer"),
                     alternateLayout, alternateLayouts,
                     refreshViews.get(0), refreshViews, settings, settingsViews,
@@ -163,7 +168,8 @@ final class LiAuto {
                     List.copyOf(slots), Map.of(), Map.of(),
                     Collections.unmodifiableMap(new LinkedHashMap<>(icons)),
                     Collections.unmodifiableMap(new LinkedHashMap<>(actionLabels)),
-                    value.has("loading") ? resources(value, "loading") : List.of(), "minute".equals(timePrecision));
+                    value.has("loading") ? resources(value, "loading") : List.of(), "minute".equals(timePrecision),
+                    foregroundLaunch);
         }
 
         private static boolean supportsOpenClose(CarAction action) {
