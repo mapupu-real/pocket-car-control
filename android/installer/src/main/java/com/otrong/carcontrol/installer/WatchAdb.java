@@ -120,6 +120,7 @@ final class WatchAdb extends AbsAdbConnectionManager {
 
     static boolean isWatch(String model, String featureList) {
         return model.equalsIgnoreCase("M2501W1") || model.equalsIgnoreCase("Xiaomi Watch 5")
+                || model.equalsIgnoreCase("Xiaomi Watch 6")
                 || Arrays.asList(featureList.replace("\r", "").split("\n")).contains(WATCH_FEATURE);
     }
 

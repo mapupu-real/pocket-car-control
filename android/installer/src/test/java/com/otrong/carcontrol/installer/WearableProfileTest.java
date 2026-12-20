@@ -12,4 +12,12 @@ public class WearableProfileTest {
         assertEquals(InstallTarget.BAND, choices[1].target);
         assertEquals(WearableProfile.WATCH_5, choices[2]);
     }
+
+    @Test
+    public void recognizesXiaomiWatch5AndWatch6ForWatchApk() {
+        assertEquals(WearableProfile.WATCH_5, WearableProfile.fromBluetoothName("Xiaomi Watch 5"));
+        assertEquals(WearableProfile.WATCH_5, WearableProfile.fromBluetoothName("Xiaomi Watch 6"));
+        assertEquals(WearableProfile.WATCH_5, WearableProfile.fromBluetoothName("小米 Watch 6 eSIM"));
+        assertEquals(WearableProfile.WATCH_5, WearableProfile.fromBluetoothName("小米手表6_1a2b"));
+    }
 }

@@ -232,7 +232,7 @@ public final class InstallerActivity extends Activity {
                     }
                     @Override public void showWatchSettingsAndNotice() {
                         watchSettings.setVisibility(View.VISIBLE);
-                        setStatus("识别到小米 Watch 5。确认手表的无线调试地址后，点「安装或更新」。");
+                        setStatus("识别到小米 Watch 5 / 6。确认手表的无线调试地址后，点「安装或更新」。");
                     }
                     @Override public void showWearableChoices(String mac, boolean installAfter) {
                         InstallerActivity.this.showWearableChoices(mac, installAfter);
