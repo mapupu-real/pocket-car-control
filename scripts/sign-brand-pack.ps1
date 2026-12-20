@@ -24,13 +24,21 @@ if ($rules.schema -eq 2) {
     }
 }
 $signatureFile = New-TemporaryFile
+$pubDerFile = New-TemporaryFile
 try {
+    & $program pkey -in $keyPath -pubout -outform DER -out $pubDerFile.FullName
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to derive public key SPKI DER for kid.' }
+    $pubDerBytes = [IO.File]::ReadAllBytes($pubDerFile.FullName)
+    $kid = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($pubDerBytes)).ToLowerInvariant().Substring(0, 16)
+
     & $program dgst -sha256 -sign $keyPath -out $signatureFile.FullName $rulesPath
     if ($LASTEXITCODE -ne 0) { throw 'Brand pack signing failed.' }
     [ordered]@{
-        payload = [Convert]::ToBase64String([IO.File]::ReadAllBytes($rulesPath))
+        kid       = $kid
+        payload   = [Convert]::ToBase64String([IO.File]::ReadAllBytes($rulesPath))
         signature = [Convert]::ToBase64String([IO.File]::ReadAllBytes($signatureFile.FullName))
     } | ConvertTo-Json -Compress | Set-Content -LiteralPath $Output -Encoding ascii
 } finally {
     Remove-Item -LiteralPath $signatureFile.FullName -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $pubDerFile.FullName -ErrorAction SilentlyContinue
 }

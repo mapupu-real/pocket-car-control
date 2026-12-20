@@ -691,4 +691,50 @@ public final class BrandCenterTest {
         assertEquals(BrandPack.OfficialStatus.VERSION_MISMATCH, older.status());
         assertTrue(older.trusted());
     }
+
+    @Test public void envelopeKeyIdPinningAndVerificationCacheIsolatePayloads() throws Exception {
+        List<String> kids = BrandPackStore.trustedKeyIds();
+        assertEquals(5, kids.size());
+        String key0Kid = kids.get(0);
+        String key4Kid = kids.get(4);
+
+        byte[] rawLixiang = Files.readAllBytes(brandPacks().resolve("lixiang-v3.brandpack"));
+        JSONObject baseEnvelope = new JSONObject(new String(rawLixiang, StandardCharsets.UTF_8));
+
+        // 1. Matching kid verifies via O(1) pinned key lookup and yields identical pack & digest.
+        JSONObject withValidKid = new JSONObject(baseEnvelope.toString()).put("kid", key0Kid);
+        BrandPack baseline = BrandPackStore.verified(rawLixiang);
+        BrandPack pinnedPack = BrandPackStore.verified(withValidKid.toString().getBytes(StandardCharsets.UTF_8));
+        assertEquals(baseline, pinnedPack);
+        assertEquals(baseline.payloadSha256(), pinnedPack.payloadSha256());
+
+        // 2. Mismatched trusted kid (Key[4] on a Key[0]-signed payload) must NOT fall back to Key[0].
+        JSONObject withWrongTrustedKid = new JSONObject(baseEnvelope.toString()).put("kid", key4Kid);
+        assertThrows(IOException.class,
+                () -> BrandPackStore.verifyEnvelope(withWrongTrustedKid.toString().getBytes(StandardCharsets.UTF_8)));
+
+        // 3. Unknown or malformed kid and unexpected outer envelope fields are rejected.
+        JSONObject withUnknownKid = new JSONObject(baseEnvelope.toString()).put("kid", "ffffffffffffffff");
+        assertThrows(IOException.class,
+                () -> BrandPackStore.verifyEnvelope(withUnknownKid.toString().getBytes(StandardCharsets.UTF_8)));
+        JSONObject withMalformedKid = new JSONObject(baseEnvelope.toString()).put("kid", "NOT_HEX");
+        assertThrows(IOException.class,
+                () -> BrandPackStore.verifyEnvelope(withMalformedKid.toString().getBytes(StandardCharsets.UTF_8)));
+        JSONObject withExtraField = new JSONObject(baseEnvelope.toString()).put("extra", "unexpected");
+        assertThrows(IOException.class,
+                () -> BrandPackStore.verifyEnvelope(withExtraField.toString().getBytes(StandardCharsets.UTF_8)));
+
+        // 4. Cached envelope returns defensive byte[] copy so caller mutation cannot poison subsequent reads.
+        byte[] validEnvelopeBytes = withValidKid.toString().getBytes(StandardCharsets.UTF_8);
+        BrandPackStore.VerifiedPayload first = BrandPackStore.verifyEnvelope(validEnvelopeBytes);
+        first.payload()[0] ^= 0x7f;
+        BrandPackStore.VerifiedPayload second = BrandPackStore.verifyEnvelope(validEnvelopeBytes);
+        assertEquals(baseline.payloadSha256(), BrandIcons.sha256(second.payload()));
+
+        // 5. Same-length byte tampering changes SHA-256 cache key and fails verification.
+        byte[] tamperedSig = validEnvelopeBytes.clone();
+        int sigIdx = new String(tamperedSig, StandardCharsets.UTF_8).indexOf(baseEnvelope.getString("signature").substring(4, 12));
+        tamperedSig[sigIdx] = (byte) (tamperedSig[sigIdx] == 'A' ? 'B' : 'A');
+        assertThrows(IOException.class, () -> BrandPackStore.verifyEnvelope(tamperedSig));
+    }
 }

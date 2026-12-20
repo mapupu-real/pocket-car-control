@@ -314,11 +314,8 @@ public final class MainActivity extends Activity {
         if (brand == BrandConfig.LYNKCO) return getDrawable(R.drawable.ic_brand_lynkco);
         if (brand == BrandConfig.ZEEKR) return getDrawable(R.drawable.ic_brand_zeekr);
         if (brand.external() && brand.pack != null) {
-            java.io.File cached = BrandIcons.verifiedCached(this, brand.pack);
-            if (cached != null) {
-                android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeFile(cached.getAbsolutePath());
-                if (bitmap != null) return new android.graphics.drawable.BitmapDrawable(getResources(), bitmap);
-            }
+            Bitmap bitmap = BrandIcons.cachedBitmap(this, brand.pack);
+            if (bitmap != null) return new android.graphics.drawable.BitmapDrawable(getResources(), bitmap);
         }
         PackageManager packages = getPackageManager();
         try {
@@ -1145,7 +1142,7 @@ public final class MainActivity extends Activity {
     }
 
     private void openThemeEditor(boolean wearable) {
-        new Thread(() -> {
+        app.ioExecutor().execute(() -> {
             var downloaded = new OnlineThemes(this).downloaded();
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
@@ -1157,7 +1154,7 @@ public final class MainActivity extends Activity {
                             themeClock.refresh();
                         });
             });
-        }, "downloaded-themes").start();
+        });
     }
 
     private void openOnlineThemes(boolean wearable) {

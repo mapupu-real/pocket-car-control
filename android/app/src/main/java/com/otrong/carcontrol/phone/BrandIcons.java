@@ -27,6 +27,14 @@ final class BrandIcons {
     static final int PREVIEW_MAX_TOTAL_BYTES = 2 * 1024 * 1024;
     static final int PREVIEW_MAX_ENTRIES = 24;
     private static final Object PREVIEW_LOCK = new Object();
+    private static final int MAX_MEMORY_BITMAPS = 12;
+    private static final Object MEMORY_BITMAP_LOCK = new Object();
+    private static final java.util.Map<String, android.graphics.Bitmap> MEMORY_BITMAPS =
+            new java.util.LinkedHashMap<>(16, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, android.graphics.Bitmap> eldest) {
+                    return size() > MAX_MEMORY_BITMAPS;
+                }
+            };
     private static final byte[] PNG_SIGNATURE = {
             (byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
     };
@@ -159,6 +167,29 @@ final class BrandIcons {
         if (extension.isEmpty()) return null;
         return new File(new File(root, pack.id()),
                 "v" + pack.version() + "/" + pack.icon().sha256() + "." + extension);
+    }
+
+    static String bitmapCacheKey(BrandPack pack) {
+        if (pack == null || pack.icon() == null) return null;
+        return pack.id() + ":v" + pack.version() + ":" + pack.icon().sha256();
+    }
+
+    static android.graphics.Bitmap cachedBitmap(Context context, BrandPack pack) {
+        String key = bitmapCacheKey(pack);
+        if (context == null || key == null) return null;
+        synchronized (MEMORY_BITMAP_LOCK) {
+            android.graphics.Bitmap hit = MEMORY_BITMAPS.get(key);
+            if (hit != null && !hit.isRecycled()) return hit;
+        }
+        File verified = verifiedCached(context, pack);
+        if (verified == null) return null;
+        android.graphics.Bitmap decoded = BitmapFactory.decodeFile(verified.getAbsolutePath());
+        if (decoded != null) {
+            synchronized (MEMORY_BITMAP_LOCK) {
+                MEMORY_BITMAPS.put(key, decoded);
+            }
+        }
+        return decoded;
     }
 
     static File verifiedCached(Context context, BrandPack pack) {
@@ -416,6 +447,16 @@ final class BrandIcons {
     }
 
     static void cleanup(File root, List<BrandPack> installed) {
+        java.util.Set<String> activeKeys = new java.util.HashSet<>();
+        if (installed != null) {
+            for (BrandPack pack : installed) {
+                String key = bitmapCacheKey(pack);
+                if (key != null) activeKeys.add(key);
+            }
+        }
+        synchronized (MEMORY_BITMAP_LOCK) {
+            MEMORY_BITMAPS.keySet().retainAll(activeKeys);
+        }
         File[] brands = root.listFiles(File::isDirectory);
         if (brands == null) return;
         for (File brand : brands) {

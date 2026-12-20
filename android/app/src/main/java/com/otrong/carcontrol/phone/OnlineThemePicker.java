@@ -105,8 +105,16 @@ final class OnlineThemePicker {
 
     private void download(OnlineThemes.Option option, boolean syncWearable, BiConsumer<OnlineTheme, Boolean> apply) {
         String message = option.downloaded() ? "正在应用主题…" : "正在下载主题…";
-        AlertDialog downloading = dialogs.builder().setMessage(message).setNegativeButton("取消", null).show();
-        new Thread(() -> {
+        final Future<?>[] pendingTask = new Future<?>[1];
+        AlertDialog downloading = dialogs.builder().setMessage(message)
+                .setNegativeButton("取消", (dialog, which) -> {
+                    if (pendingTask[0] != null) pendingTask[0].cancel(true);
+                }).show();
+        downloading.setOnCancelListener(dialog -> {
+            if (pendingTask[0] != null) pendingTask[0].cancel(true);
+        });
+        ExecutorService io = activity.getApplication() instanceof GarageApp garage ? garage.ioExecutor() : previews;
+        pendingTask[0] = io.submit(() -> {
             try {
                 library.download(option.entry());
                 activity.runOnUiThread(() -> {
@@ -117,6 +125,7 @@ final class OnlineThemePicker {
                     apply.accept(option.entry().theme(), syncWearable);
                 });
             } catch (IOException error) {
+                if (Thread.currentThread().isInterrupted()) return;
                 activity.runOnUiThread(() -> {
                     if (!visible(downloading)) return;
                     downloading.dismiss();
@@ -126,7 +135,7 @@ final class OnlineThemePicker {
                             .setNegativeButton("返回", null).show();
                 });
             }
-        }, "online-theme-download").start();
+        });
     }
 
     private boolean visible(AlertDialog dialog) {
