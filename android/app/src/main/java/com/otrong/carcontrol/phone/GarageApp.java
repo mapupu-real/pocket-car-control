@@ -1195,6 +1195,8 @@ public final class GarageApp extends Application {
                 .put("theme", wearableThemeReply())
                 .put("brand", brand.id).put("brandName", brand.name).put("available", available).put("vehicle", widgets.read().json());
 
+        boolean switchStateCheck = actions.confirmations.switchStateCheckEnabled();
+        if (!switchStateCheck) response.put("switchStateCheck", false);
         if (brand.external()) response.put("brandControls", !brand.readOnly())
                 .put("refreshBeforePrepare", brand.controls != null && actions.confirmations.strictRefreshEnabled());
         if (brand.readOnly()) return response.put("mapped", new JSONArray())
@@ -1221,7 +1223,6 @@ public final class GarageApp extends Application {
             }
         }
         putControlDisplay(response, controls, brand == BrandConfig.LYNKCO, busy);
-        boolean switchStateCheck = actions.confirmations.switchStateCheckEnabled();
         for (Map.Entry<CarAction, BrandAdapter.Control> entry : controls.entrySet()) {
             String id = entry.getKey().id;
             BrandAdapter.Control control = entry.getValue();

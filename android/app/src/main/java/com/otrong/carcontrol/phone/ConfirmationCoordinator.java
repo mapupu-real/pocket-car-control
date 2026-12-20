@@ -94,12 +94,11 @@ final class ConfirmationCoordinator {
     }
 
     static boolean defaultWearable(BrandConfig brand, CarAction action, BrandAdapter.Target target) {
-        if (brand != null && brand.externalControl()) return true;
         return !isStatelessQuickAction(action, target);
     }
 
     static boolean defaultVoice(BrandConfig brand) {
-        return brand != null && brand.externalControl();
+        return false;
     }
 
     static String strictRefreshKey(BrandConfig brand) {
@@ -107,7 +106,7 @@ final class ConfirmationCoordinator {
     }
 
     static boolean readStrictRefresh(SharedPreferences prefs, BrandConfig brand) {
-        return prefs.getBoolean(strictRefreshKey(brand), true);
+        return prefs.getBoolean(strictRefreshKey(brand), false);
     }
 
     boolean strictRefreshEnabled() {
@@ -155,6 +154,27 @@ final class ConfirmationCoordinator {
 
     boolean setVoiceDirectionCheckEnabled(boolean enabled) {
         return setSwitchStateCheckEnabled(enabled);
+    }
+
+    static String foregroundLaunchKey(BrandConfig brand) {
+        return "confirm." + brand.id + ".foreground_launch";
+    }
+
+    static boolean readForegroundLaunch(SharedPreferences prefs, BrandConfig brand) {
+        return prefs.getBoolean(foregroundLaunchKey(brand), ForegroundLaunchPolicy.defaultEnabled());
+    }
+
+    boolean foregroundLaunchEnabled() {
+        return readForegroundLaunch(prefs, app.brand);
+    }
+
+    boolean setForegroundLaunchEnabled(boolean enabled) {
+        String key = foregroundLaunchKey(app.brand);
+        if (foregroundLaunchEnabled() == enabled && prefs.contains(key)) return false;
+        prefs.edit().putBoolean(key, enabled).apply();
+        wearable.clear();
+        clearMiHome();
+        return true;
     }
 
     Settings confirmationSettings(CarAction action, BrandAdapter.Target target) {

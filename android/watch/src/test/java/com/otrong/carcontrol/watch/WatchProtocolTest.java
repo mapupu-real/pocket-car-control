@@ -326,4 +326,15 @@ public final class WatchProtocolTest {
         assertEquals("lynk-engine.png", WatchProtocol.iconAsset("engine", "open"));
         assertEquals("lynk-sunroof.png", WatchProtocol.iconAsset("sunroof", "close"));
     }
+
+    @Test public void disablingSwitchStateCheckExposesDirectionlessControlsOnWatch() {
+        // Default switchStateCheck=true blocks missing-direction switch/lock actions in live mode
+        assertFalse(WatchProtocol.canExposeAction("live", true, false, true, false, false));
+        assertFalse(WatchProtocol.canExposeAction("live", true, false, false, true, true));
+        assertTrue(WatchProtocol.canExposeAction("live", true, true, true, false, false));
+
+        // When switchStateCheck=false, watch exposes phone-approved controls without local direction gate
+        assertTrue(WatchProtocol.canExposeAction("live", false, false, true, false, false));
+        assertTrue(WatchProtocol.canExposeAction("live", false, false, true, true, true));
+    }
 }

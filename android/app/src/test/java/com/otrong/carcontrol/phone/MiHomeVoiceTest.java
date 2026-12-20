@@ -50,6 +50,10 @@ public final class MiHomeVoiceTest {
         }
         assertNull(MiHomeVoice.match("UNKNOWN", "UNKNOWN:TEST", null, null));
         assertNull(MiHomeVoice.match("LYNKCO_V1", "LYNKCO_V1:LOCK", "LYNKCO_V1:TEST", null));
+        assertTrue(MiHomeVoice.supported("HAJIRUI_EXTERNAL"));
+        assertEquals(LOCK, MiHomeVoice.match("HAJIRUI_EXTERNAL", "HAJIRUI_EXTERNAL:LOCK", null, null).command());
+        assertEquals(UNLOCK, MiHomeVoice.match("LINGSANFANG_EXTERNAL", "LINGSANFANG_EXTERNAL:UNLOCK", null, null).command());
+        assertEquals(FIND, MiHomeVoice.match("LINGSANFANG_EXTERNAL", "LINGSANFANG_EXTERNAL:FIND", null, null).command());
     }
 
     @Test public void acceptsOnlyTheOfficialPackage() {

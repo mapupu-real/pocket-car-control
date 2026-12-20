@@ -600,3 +600,43 @@ test('Lite mounts and unmounts watchSwiper with if when toggling single and dual
   assert.equal(link.page.useTwoPageShell, false)
   assert.equal(render().some(node => node.id === 'watchSwiper'), false)
 })
+
+test('disabling switchStateCheck and wearable confirmation dispatches directionless control in one tap', () => {
+  const link = startLite()
+  link.hello({ brand: 'BYD', brandName: '比亚迪' })
+  link.reply({
+    brand: 'BYD',
+    brandName: '比亚迪',
+    brandControls: true,
+    refreshBeforePrepare: false,
+    switchStateCheck: false,
+    mapped: ['lock', 'climate', 'find'],
+    available: ['lock', 'climate', 'find'],
+    controlDirections: {},
+    vehicle: { totalKm: 410, electricPercent: 82, motion: '驻车', updatedAt: 1762164000000 }
+  })
+  assert.deepEqual(Array.from(link.page.available), ['lock', 'climate', 'find'])
+  link.page.select('lock')
+  const prepare = link.sent.at(-1).data
+  assert.equal(prepare.type, 'prepare')
+  assert.equal(prepare.action, 'lock')
+  const token = 'b'.repeat(36)
+  link.reply({
+    brand: 'BYD',
+    brandName: '比亚迪',
+    brandControls: true,
+    switchStateCheck: false,
+    mapped: ['lock', 'climate', 'find'],
+    available: ['lock', 'climate', 'find'],
+    controlDirections: {},
+    status: 'confirm',
+    confirmationRequired: false,
+    action: 'lock',
+    token,
+    message: '闭锁'
+  })
+  const execute = link.sent.at(-1).data
+  assert.equal(execute.type, 'execute')
+  assert.equal(execute.action, 'lock')
+  assert.equal(execute.token, token)
+})

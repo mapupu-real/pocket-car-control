@@ -134,7 +134,7 @@ public final class ConfirmationTest {
         assertEquals(LynkConfirmation.UNLOCK, ActionRouter.lynkConfirmationForTarget(lockUnlockTarget));
     }
 
-    @Test public void externalBrandsDefaultToConfirmationEnabledWhileBuiltInKeepsLegacyDefaults() throws Exception {
+    @Test public void allBrandsAlignWithGalaxySeamlessConfirmationDefaults() throws Exception {
         assertFalse(ConfirmationCoordinator.defaultWearable(BrandConfig.GALAXY, CarAction.FIND, null));
         assertTrue(ConfirmationCoordinator.defaultWearable(BrandConfig.GALAXY, CarAction.LOCK, null));
         assertFalse(ConfirmationCoordinator.defaultVoice(BrandConfig.GALAXY));
@@ -145,15 +145,16 @@ public final class ConfirmationTest {
         BrandConfig deepal = new BrandConfig(
                 BrandPackStore.verified(java.nio.file.Files.readAllBytes(dir.resolve("deepal-v4.brandpack"))));
         assertTrue(deepal.externalControl());
-        assertTrue(ConfirmationCoordinator.defaultWearable(deepal, CarAction.FIND, null));
+        assertFalse(ConfirmationCoordinator.defaultWearable(deepal, CarAction.FIND, null));
         assertTrue(ConfirmationCoordinator.defaultWearable(deepal, CarAction.LOCK, null));
-        assertTrue(ConfirmationCoordinator.defaultVoice(deepal));
+        assertFalse(ConfirmationCoordinator.defaultVoice(deepal));
 
         BrandConfig lixiang = new BrandConfig(
                 BrandPackStore.verified(java.nio.file.Files.readAllBytes(dir.resolve("lixiang-v3.brandpack"))));
         assertTrue(lixiang.externalControl());
-        assertTrue(ConfirmationCoordinator.defaultWearable(lixiang, CarAction.FIND, null));
-        assertTrue(ConfirmationCoordinator.defaultVoice(lixiang));
+        assertFalse(ConfirmationCoordinator.defaultWearable(lixiang, CarAction.FIND, null));
+        assertTrue(ConfirmationCoordinator.defaultWearable(lixiang, CarAction.LOCK, null));
+        assertFalse(ConfirmationCoordinator.defaultVoice(lixiang));
 
         assertEquals("confirm." + deepal.id + ".voice_direction_check",
                 ConfirmationCoordinator.voiceDirectionCheckKey(deepal));
@@ -180,8 +181,9 @@ public final class ConfirmationTest {
                     default -> throw new UnsupportedOperationException(method.getName());
                 });
 
-        // Defaults are true
-        assertTrue(ConfirmationCoordinator.readStrictRefresh(prefs, byd));
+        // strictRefresh defaults to false (seamless instant dispatch like Galaxy); switchStateCheck defaults to true
+        assertFalse(ConfirmationCoordinator.readStrictRefresh(prefs, byd));
+        assertFalse(ConfirmationCoordinator.readStrictRefresh(prefs, BrandConfig.GALAXY));
         assertTrue(ConfirmationCoordinator.readSwitchStateCheck(prefs, byd));
 
         // Legacy voice_direction_check=false is honored when new key is absent
@@ -192,10 +194,10 @@ public final class ConfirmationTest {
         map.put(ConfirmationCoordinator.switchStateCheckKey(byd), true);
         assertTrue(ConfirmationCoordinator.readSwitchStateCheck(prefs, byd));
 
-        // Strict refresh is independent per brand
-        map.put(ConfirmationCoordinator.strictRefreshKey(byd), false);
-        assertFalse(ConfirmationCoordinator.readStrictRefresh(prefs, byd));
-        assertTrue(ConfirmationCoordinator.readStrictRefresh(prefs, BrandConfig.GALAXY));
+        // Strict refresh opt-in is independent per brand
+        map.put(ConfirmationCoordinator.strictRefreshKey(byd), true);
+        assertTrue(ConfirmationCoordinator.readStrictRefresh(prefs, byd));
+        assertFalse(ConfirmationCoordinator.readStrictRefresh(prefs, BrandConfig.GALAXY));
     }
 
     @Test public void refreshAcceptanceAllowsTenMinuteWindowAndCachedFreshFallback() {

@@ -165,6 +165,9 @@ final class MiHomeVoice implements VoiceAdapter {
                     CLIMATE, FIND, ENGINE, SUNROOF, HEAT, COOL, PURIFY, DEFROST, SENTRY -> true;
             default -> false;
         };
+        if (namespace != null && namespace.matches("[A-Z][A-Z0-9_]{1,23}_EXTERNAL")) {
+            return command != Command.TRUNK_TOGGLE;
+        }
         return BrandConfig.GALAXY_NAMESPACE.equals(BrandConfig.canonicalVoiceNamespace(namespace))
                 && command != Command.CLIMATE_TOGGLE
                 && command != Command.TRUNK_TOGGLE

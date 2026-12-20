@@ -943,41 +943,65 @@ public final class MainActivity extends Activity {
             add(fields, line, 0);
         }
         Switch strictRefresh = null;
-        if (app.brand.controls != null) {
+        if (app.brand.externalControl()) {
             LinearLayout refreshRow = row();
             refreshRow.addView(text("控车前强制刷新", 15, INK, false), new LinearLayout.LayoutParams(0, -2, 1));
             strictRefresh = addConfirmationSwitch(refreshRow, "控车前强制刷新",
                     app.actions.confirmations.strictRefreshEnabled(), switchWidth);
             add(fields, refreshRow, 8);
-            add(fields, text("开启后控车前先尝试刷新小组件（10 分钟内有效车况可在超时后自动兜底放行）；关闭后跳过等待直接下发。",
-                    13, MUTED, false), 2);
+            String refreshHint = app.brand.ownerButtons != null
+                    ? "默认关闭（与银河一致即点即发、不因超 10 分钟未刷新隐藏按钮）；开启后仅在最近 10 分钟内有新车况时允许控车。"
+                    : "默认关闭（与银河一致即点即发、不卡 10 分钟车况时效）；开启后控车前先尝试刷新小组件（10 分钟内有效车况可在超时后兜底放行）。";
+            add(fields, text(refreshHint, 13, MUTED, false), 2);
         }
         Switch switchStateCheck = null;
-        if (hasVoice || app.brand.controls != null) {
+        if (hasVoice || app.brand.externalControl()) {
             LinearLayout directionRow = row();
             directionRow.addView(text("开关状态确认", 15, INK, false), new LinearLayout.LayoutParams(0, -2, 1));
             switchStateCheck = addConfirmationSwitch(directionRow, "开关状态确认",
                     app.actions.confirmations.switchStateCheckEnabled(), switchWidth);
             add(fields, directionRow, 8);
-            add(fields, text("覆盖米家语音与手表/手环：关闭后不因方向缺失或状态滞后拦截按钮（适用于状态未及时刷新或习惯自行判断车况）。",
+            add(fields, text("覆盖米家语音、快捷磁贴与手表/手环：关闭后不因方向缺失或状态滞后拦截按钮（适用于状态未及时刷新或习惯自行判断车况）。",
                     13, MUTED, false), 2);
         }
+        Switch foregroundLaunch = null;
+        if (app.brand.controls != null) {
+            LinearLayout launchRow = row();
+            launchRow.addView(text("允许跳转官方 App 执行", 15, INK, false), new LinearLayout.LayoutParams(0, -2, 1));
+            foregroundLaunch = addConfirmationSwitch(launchRow, "允许跳转官方 App 执行",
+                    app.actions.confirmations.foregroundLaunchEnabled(), switchWidth);
+            add(fields, launchRow, 8);
+            add(fields, text(ForegroundLaunchPolicy.settingsHint(
+                    app.brand.controls.foregroundLaunch(), app.brand.appName),
+                    13, MUTED, false), 2);
+        }
+        Switch finalStrictRefresh = strictRefresh;
+        Switch finalSwitchStateCheck = switchStateCheck;
+        Switch finalForegroundLaunch = foregroundLaunch;
+        Button seamlessAll = button("一键设为无感直控（免二次确认 / 免强制刷新）", () -> {
+            for (ConfirmationDraft draft : drafts) {
+                draft.wearable().setChecked(false);
+                if (draft.voice() != null) draft.voice().setChecked(false);
+            }
+            if (finalStrictRefresh != null) finalStrictRefresh.setChecked(false);
+            toast("已全部切为无感直控，点「保存」生效");
+        });
+        add(fields, seamlessAll, 8);
         if (app.brand.ownerButtons != null) {
-            add(fields, text("外置品牌默认开启穿戴与米家确认；关闭后可直控，请核对官方小组件当前绑定车辆和按钮动作（车窗按钮执行切换）。",
+            add(fields, text("默认免米家语音确认、免控车前强制刷新，寻车免穿戴确认；关闭其余穿戴确认后可一键直发，请核对官方小组件当前绑定车辆和按钮动作（车窗按钮执行切换）。",
                     13, MUTED, false), 4);
         } else if (app.brand.controls != null) {
             boolean iconButtons = app.brand.controls.isIconButtons();
-            add(fields, text("外置品牌默认开启穿戴与米家确认；关闭后可直控，指令将转交"
+            add(fields, text("默认免米家语音确认、免控车前强制刷新，指令将直接转交"
                     + app.brand.appName + "小组件执行（是否先刷新车况及核对开关状态，按上方开关执行）。"
                     + (iconButtons ? "" : "理想车锁、车窗、尾门和授权驾驶会在 3 秒内自动完成官方卡片第二次点击校验。"),
                     13, MUTED, false), 4);
         }
-        if (hasVoice) add(fields, text("关闭对应动作的米家确认，即可设为语音直控。开启后可在手机通知或车控授权中确认，30 秒内有效。",
+        if (hasVoice) add(fields, text("米家语音默认直控；如需二次确认可开启对应动作的米家确认（在手机通知或车控授权中确认，30 秒内有效）。",
                 13, MUTED, false), 4);
-        Switch finalStrictRefresh = strictRefresh;
-        Switch finalSwitchStateCheck = switchStateCheck;
         dialogs.builder().setTitle("授权确认").setView(scroll).setNegativeButton("取消", null)
-                .setPositiveButton("保存", (dialog, which) -> saveConfirmationSettings(drafts, finalStrictRefresh, finalSwitchStateCheck)).show();
+                .setPositiveButton("保存", (dialog, which) -> saveConfirmationSettings(
+                        drafts, finalStrictRefresh, finalSwitchStateCheck, finalForegroundLaunch)).show();
     }
 
     private String confirmationLabel(CarAction action, BrandAdapter.Target target) {
@@ -1008,7 +1032,8 @@ public final class MainActivity extends Activity {
     private record ConfirmationDraft(CarAction action, BrandAdapter.Target target,
                                      ConfirmationCoordinator.Settings initial, Switch wearable, Switch voice) {}
 
-    private void saveConfirmationSettings(List<ConfirmationDraft> drafts, Switch strictRefresh, Switch switchStateCheck) {
+    private void saveConfirmationSettings(List<ConfirmationDraft> drafts, Switch strictRefresh,
+                                          Switch switchStateCheck, Switch foregroundLaunch) {
         List<ConfirmationCoordinator.Change> changes = new ArrayList<>();
         boolean enabledVoice = false;
         for (ConfirmationDraft draft : drafts) {
@@ -1022,11 +1047,14 @@ public final class MainActivity extends Activity {
                 && app.actions.confirmations.setStrictRefreshEnabled(strictRefresh.isChecked());
         boolean directionChanged = switchStateCheck != null
                 && app.actions.confirmations.setSwitchStateCheckEnabled(switchStateCheck.isChecked());
+        boolean launchChanged = foregroundLaunch != null
+                && app.actions.confirmations.setForegroundLaunchEnabled(foregroundLaunch.isChecked());
         boolean saved = app.actions.confirmations.saveConfirmationSettings(changes);
-        if ((refreshChanged || directionChanged) && changes.isEmpty() && saved) {
+        if ((refreshChanged || directionChanged || launchChanged) && changes.isEmpty() && saved) {
             List<String> notes = new ArrayList<>();
             if (refreshChanged) notes.add("控车前强制刷新已" + (strictRefresh.isChecked() ? "开启" : "关闭"));
             if (directionChanged) notes.add("开关状态确认已" + (switchStateCheck.isChecked() ? "开启" : "关闭"));
+            if (launchChanged) notes.add("允许跳转官方 App 执行已" + (foregroundLaunch.isChecked() ? "开启" : "关闭"));
             app.note("授权确认设置已保存", String.join("，", notes), false);
         }
         if (saved && enabledVoice && Build.VERSION.SDK_INT >= 33
