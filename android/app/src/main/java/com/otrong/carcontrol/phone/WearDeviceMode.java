@@ -52,11 +52,11 @@ enum WearDeviceMode {
     }
 
     boolean showsVelaBandControls() {
-        return this == XIAOMI_VELA || this == AUTO;
+        return this != ANDROID_WATCH;
     }
 
     boolean showsThemePreview() {
-        return this != BLUEOS;
+        return true;
     }
 
     static String buttonLabel(WearDeviceMode mode) {

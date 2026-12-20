@@ -46,6 +46,17 @@ try {
     Pop-Location
 }
 
+$vivoWatchDir = Join-Path $project 'vivo\watch'
+if (Test-Path -LiteralPath (Join-Path $vivoWatchDir 'package.json')) {
+    Push-Location $vivoWatchDir
+    try {
+        & node --test test/runtime-guards.test.mjs test/frames-and-vectors.test.mjs test/ble-server.test.mjs test/garage-controller.test.mjs
+        if ($LASTEXITCODE -ne 0) { throw 'BlueOS watch protocol or UI controller tests failed.' }
+    } finally {
+        Pop-Location
+    }
+}
+
 $manifest = Get-Content -LiteralPath (Join-Path $project 'band\src\manifest.json') -Raw | ConvertFrom-Json
 $liteVersion = Get-Content -LiteralPath (Join-Path $bandDir 'lite-version.json') -Raw | ConvertFrom-Json
 $artifacts = Join-Path $project ('artifacts\v' + $manifest.versionName)

@@ -1,0 +1,2004 @@
+<template>
+  <stack class="page">
+    <div class="theme-bg-wrap" if="{{themeArt}}">
+      <image class="theme-bg" src="{{themeArt}}"></image>
+    </div>
+
+    <!-- 1. Square / Rectangular Single-Screen Shell (iQOO WATCH GT / vivo WATCH GT) -->
+    <div
+      class="{{themeDay ? 'square-shell shell-day' : (themeArt ? 'square-shell shell-night' : 'square-shell shell-classic')}}"
+      if="{{!settingsOpen && !useTwoPage && !isRound}}"
+    >
+      <div class="square-header">
+        <div class="square-identity">
+          <text class="{{themeDay ? 'square-model ink-day' : 'square-model'}}">{{vehicleName}}</text>
+          <div class="square-refresh" onclick="onTapRefresh">
+            <image class="square-sm-icon" src="{{themeIconDir + 'refresh.png'}}"></image>
+            <text class="{{themeDay ? 'square-refresh-text muted-day' : 'square-refresh-text'}}">{{refreshing ? '正在同步车况…' : updatedText}}</text>
+          </div>
+        </div>
+        <div class="square-header-tools">
+          <div class="{{themeDay ? 'square-settings-btn surface-day' : 'square-settings-btn'}}" onclick="onOpenSettings">
+            <image class="square-gear-icon" src="{{themeIconDir + 'settings.png'}}"></image>
+          </div>
+          <div class="square-states">
+            <div class="square-state-row" onclick="onTapRefresh">
+              <div class="{{connectionOnline ? 'status-dot dot-online' : 'status-dot'}}"></div>
+              <text class="{{themeDay ? 'square-state-text ink-day' : 'square-state-text'}}">{{connectionText}}</text>
+            </div>
+            <div class="square-state-row" if="{{motion}}">
+              <div class="status-dot" style="background-color: {{motionDotColor}};"></div>
+              <text class="{{themeDay ? 'square-motion-text muted-day' : 'square-motion-text'}}">{{motion}}</text>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="square-hero" onclick="onTapRefresh">
+        <image class="square-car" src="{{carImage}}"></image>
+      </div>
+
+      <div class="square-summary">
+        <div class="square-total">
+          <text class="{{(heroCompact ? 'square-range-compact' : 'square-range') + (themeDay ? ' ink-day' : '')}}">{{heroValue}}</text>
+          <text class="{{themeDay ? 'square-unit muted-day' : 'square-unit'}}" if="{{heroUnit}}">{{heroUnit}}</text>
+        </div>
+        <div class="square-energy" if="{{energyItems.length > 0}}">
+          <div
+            class="{{energyItems.length > 1 ? 'square-energy-item square-energy-half' : 'square-energy-item square-energy-full'}}"
+            for="{{item in energyItems}}"
+          >
+            <div class="square-energy-reading">
+              <image class="square-sm-icon" src="{{themeIconDir + 'energy-' + item.id + '.png'}}"></image>
+              <text class="{{themeDay ? 'square-energy-val ink-day' : 'square-energy-val'}}">{{item.compactValue}}</text>
+            </div>
+            <div class="{{themeDay ? 'square-track track-day' : 'square-track'}}" if="{{item.hasBar}}">
+              <div
+                class="{{item.id === 'electric' ? (themeDay ? 'square-fill fill-elec-day' : 'square-fill fill-elec') : (themeDay ? 'square-fill fill-fuel-day' : 'square-fill fill-fuel')}}"
+                style="width: {{item.percent}}%;"
+              ></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="{{themeDay ? 'square-divider divider-day' : 'square-divider'}}"></div>
+
+      <div class="square-grid" if="{{slotRows.length > 0}}">
+        <div
+          class="{{row.isLower ? 'square-row square-row-lower' : 'square-row'}}"
+          for="{{row in slotRows}}"
+        >
+          <div
+            for="{{tile in row.tiles}}"
+            class="{{(row.isTrio ? (row.isSingleRow ? 'square-tile-trio' : 'square-tile-compact') : (row.isSingleTile ? 'square-tile-full' : (row.isSingleRow ? 'square-tile-pair' : 'square-tile'))) + (themeDay ? (tile.active ? ' tile-key-day' : ' tile-surface-day') : (tile.active ? ' tile-key' : ' tile-surface')) + (holdingAction === tile.id ? ' tile-holding' : '')}}"
+            onclick="onTapSlot(tile.id)"
+            ontouchstart="onHoldStart(tile.id)"
+            ontouchend="onHoldEnd"
+            ontouchcancel="onHoldEnd"
+          >
+            <image
+              class="{{tile.ready ? 'square-tile-icon' : 'square-tile-icon icon-muted'}}"
+              src="{{tile.icon}}"
+            ></image>
+            <div class="{{row.isTrio && row.isSingleRow ? 'square-tile-copy-col' : 'square-tile-copy'}}">
+              <text
+                class="{{(row.isTrio && !row.isSingleRow ? 'square-tile-label-sm' : 'square-tile-label') + (themeDay ? (tile.ready ? ' ink-day' : ' muted-day') : (tile.ready ? '' : ' label-muted'))}}"
+              >{{tile.label}}</text>
+              <text
+                class="{{themeDay ? 'square-tile-hint muted-day' : 'square-tile-hint'}}"
+                if="{{tile.hint && holdingAction !== tile.id}}"
+              >{{tile.hint}}</text>
+              <div class="hold-track" if="{{holdingAction === tile.id}}">
+                <div class="hold-fill" style="width: {{holdProgress}}%;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="{{themeDay ? 'square-empty surface-day' : 'square-empty'}}" if="{{slotRows.length === 0}}" onclick="onTapRefresh">
+        <text class="{{themeDay ? 'square-empty-text ink-day' : 'square-empty-text'}}">{{emptyText}}</text>
+        <text class="{{themeDay ? 'square-empty-sub muted-day' : 'square-empty-sub'}}">{{connectionOnline ? '点此重新同步手机车况' : '打开手机「口袋车控」后点此刷新'}}</text>
+      </div>
+    </div>
+
+    <!-- 2. Round Watch Single-Screen Dial Shell (vivo WATCH 3 / 5 / 6) -->
+    <div
+      class="{{themeDay ? 'round-shell shell-day' : (themeArt ? 'round-shell shell-night' : 'round-shell shell-classic')}}"
+      if="{{!settingsOpen && !useTwoPage && isRound}}"
+    >
+      <text class="{{themeDay ? 'round-name ink-day' : 'round-name'}}">{{vehicleName}}</text>
+      <image class="round-car" src="{{roundCarImage}}" onclick="onTapRefresh"></image>
+
+      <div class="round-summary">
+        <text class="{{themeDay ? 'round-total ink-day' : 'round-total'}}">续航 {{heroValue}}{{heroUnit ? ' ' + heroUnit : ''}}</text>
+        <div class="round-motion-group" if="{{motion}}">
+          <div class="status-dot" style="background-color: {{motionDotColor}};"></div>
+          <text class="{{themeDay ? 'round-motion muted-day' : 'round-motion'}}">{{motion}}</text>
+        </div>
+      </div>
+
+      <div class="round-energy" if="{{energyItems.length > 0}}">
+        <div class="round-energy-item" for="{{item in energyItems}}">
+          <div class="round-energy-reading">
+            <image class="round-sm-icon" src="{{themeIconDir + 'energy-' + item.id + '.png'}}"></image>
+            <text class="{{themeDay ? 'round-energy-val ink-day' : 'round-energy-val'}}">{{item.compactValue}}</text>
+          </div>
+          <div class="{{themeDay ? 'round-track track-day' : 'round-track'}}" if="{{item.hasBar}}">
+            <div
+              class="{{item.id === 'electric' ? (themeDay ? 'round-fill fill-elec-day' : 'round-fill fill-elec') : (themeDay ? 'round-fill fill-fuel-day' : 'round-fill fill-fuel')}}"
+              style="width: {{item.percent}}%;"
+            ></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="round-meta">
+        <div class="{{themeDay ? 'round-refresh surface-day' : 'round-refresh'}}" onclick="onTapRefresh">
+          <image class="round-sm-icon" src="{{themeIconDir + 'refresh.png'}}"></image>
+          <text class="{{themeDay ? 'round-meta-text muted-day' : 'round-meta-text'}}">{{refreshing ? '刷新中…' : updatedText}}</text>
+        </div>
+        <div class="round-conn-group" onclick="onTapRefresh">
+          <div class="{{connectionOnline ? 'status-dot dot-online' : 'status-dot'}}"></div>
+          <text class="{{themeDay ? 'round-conn-text ink-day' : 'round-conn-text'}}">{{connectionText}}</text>
+        </div>
+      </div>
+
+      <div class="round-grid" if="{{slotRows.length > 0}}">
+        <div
+          class="{{row.isLower ? 'round-row round-row-lower' : 'round-row'}}"
+          for="{{row in slotRows}}"
+        >
+          <div
+            for="{{tile in row.tiles}}"
+            class="{{(row.isLower ? 'round-tile round-tile-lower' : (row.isTrio ? 'round-tile round-tile-trio' : 'round-tile')) + (themeDay ? (tile.active ? ' tile-key-day' : ' tile-surface-day') : (tile.active ? ' tile-key' : ' tile-surface')) + (holdingAction === tile.id ? ' tile-holding' : '')}}"
+            onclick="onTapSlot(tile.id)"
+            ontouchstart="onHoldStart(tile.id)"
+            ontouchend="onHoldEnd"
+            ontouchcancel="onHoldEnd"
+          >
+            <image class="{{tile.ready ? 'round-tile-icon' : 'round-tile-icon icon-muted'}}" src="{{tile.icon}}"></image>
+            <div class="round-tile-copy">
+              <text class="{{'round-tile-label' + (themeDay ? (tile.ready ? ' ink-day' : ' muted-day') : (tile.ready ? '' : ' label-muted'))}}">{{tile.label}}</text>
+              <text class="{{themeDay ? 'round-tile-hint muted-day' : 'round-tile-hint'}}" if="{{tile.hint && holdingAction !== tile.id}}">{{tile.hint}}</text>
+              <div class="hold-track-sm" if="{{holdingAction === tile.id}}">
+                <div class="hold-fill" style="width: {{holdProgress}}%;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="{{themeDay ? 'round-empty surface-day' : 'round-empty'}}" if="{{slotRows.length === 0}}" onclick="onTapRefresh">
+        <text class="{{themeDay ? 'round-empty-text ink-day' : 'round-empty-text'}}">{{emptyText}}</text>
+      </div>
+
+      <div class="{{themeDay ? 'round-settings-pill surface-day' : 'round-settings-pill'}}" onclick="onOpenSettings">
+        <image class="round-sm-icon" src="{{themeIconDir + 'settings.png'}}"></image>
+        <text class="{{themeDay ? 'round-settings-text ink-day' : 'round-settings-text'}}">设置</text>
+      </div>
+    </div>
+
+    <!-- 3. Two-Page Vertical Swiper Shell ("双屏显示") -->
+    <div
+      class="{{themeDay ? 'twopage-shell shell-day' : (themeArt ? 'twopage-shell shell-night' : 'twopage-shell shell-classic')}}"
+      if="{{!settingsOpen && useTwoPage}}"
+    >
+      <swiper
+        class="watch-swiper"
+        vertical="true"
+        indicator="true"
+        enableswipe="{{!confirmVisible}}"
+        index="{{watchPage}}"
+        onchange="onWatchPageChange"
+      >
+        <div class="{{isRound ? 'tp-home tp-home-round' : 'tp-home'}}">
+          <div class="{{isRound ? 'tp-top-row tp-top-round' : 'tp-top-row'}}">
+            <text class="{{themeDay ? 'tp-model-left ink-day' : 'tp-model-left'}}" if="{{!isRound}}">{{vehicleName}}</text>
+            <div class="tp-conn-pill" onclick="onTapRefresh">
+              <div class="{{connectionOnline ? 'status-dot dot-online' : 'status-dot'}}"></div>
+              <text class="{{themeDay ? 'tp-conn-text ink-day' : 'tp-conn-text'}}">{{connectionText}}</text>
+            </div>
+          </div>
+
+          <div class="tp-hero-header">
+            <text class="{{themeDay ? 'tp-model-center ink-day' : 'tp-model-center'}}" if="{{isRound}}">{{vehicleName}}</text>
+            <div class="tp-num-row">
+              <text class="{{themeDay ? 'tp-hero-num ink-day' : 'tp-hero-num'}}">{{heroValue}}</text>
+              <text class="{{themeDay ? 'tp-hero-unit muted-day' : 'tp-hero-unit'}}" if="{{heroUnit}}">{{heroUnit}}</text>
+            </div>
+            <div class="tp-energy-row" if="{{energyItems.length > 0}}">
+              <div class="tp-energy-item" for="{{item in energyItems}}">
+                <div class="round-energy-reading">
+                  <image class="square-sm-icon" src="{{themeIconDir + 'energy-' + item.id + '.png'}}"></image>
+                  <text class="{{themeDay ? 'square-energy-val ink-day' : 'square-energy-val'}}">{{item.compactValue}}</text>
+                </div>
+                <div class="{{themeDay ? 'tp-track track-day' : 'tp-track'}}" if="{{item.hasBar}}">
+                  <div
+                    class="{{item.id === 'electric' ? (themeDay ? 'square-fill fill-elec-day' : 'square-fill fill-elec') : (themeDay ? 'square-fill fill-fuel-day' : 'square-fill fill-fuel')}}"
+                    style="width: {{item.percent}}%;"
+                  ></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <image class="{{isRound ? 'tp-car tp-car-round' : 'tp-car'}}" src="{{carImage}}" onclick="onTapRefresh"></image>
+
+          <div class="tp-footer">
+            <div class="round-motion-group" if="{{motion}}">
+              <div class="status-dot" style="background-color: {{motionDotColor}};"></div>
+              <text class="{{themeDay ? 'tp-motion-text ink-day' : 'tp-motion-text'}}">{{motion}}</text>
+            </div>
+            <div class="tp-next-btn" onclick="onNextWatchPage">
+              <image class="tp-chevron" src="{{themeIconDir + 'chevron-down.png'}}"></image>
+            </div>
+          </div>
+        </div>
+
+        <div class="{{isRound ? 'tp-controls tp-controls-round' : 'tp-controls'}}">
+          <div class="{{themeDay ? 'tp-refresh-pill surface-day' : 'tp-refresh-pill'}}" onclick="onTapRefresh">
+            <image class="square-sm-icon" src="{{themeIconDir + 'refresh.png'}}"></image>
+            <text class="{{themeDay ? 'tp-refresh-text muted-day' : 'tp-refresh-text'}}">{{refreshing ? '正在同步车况…' : updatedText}}</text>
+          </div>
+
+          <div class="tp-grid" if="{{slotRows.length > 0}}">
+            <div class="tp-grid-row" for="{{row in slotRows}}">
+              <div
+                for="{{tile in row.tiles}}"
+                class="{{(row.isTrio ? 'tp-cell tp-cell-trio' : (row.isSingleTile ? 'tp-cell tp-cell-full' : 'tp-cell')) + (themeDay ? (tile.active ? ' tile-key-day' : ' tile-surface-day') : (tile.active ? ' tile-key' : ' tile-surface')) + (holdingAction === tile.id ? ' tile-holding' : '')}}"
+                onclick="onTapSlot(tile.id)"
+                ontouchstart="onHoldStart(tile.id)"
+                ontouchend="onHoldEnd"
+                ontouchcancel="onHoldEnd"
+              >
+                <image class="{{tile.ready ? 'tp-cell-icon' : 'tp-cell-icon icon-muted'}}" src="{{tile.icon}}"></image>
+                <text class="{{'tp-cell-label' + (themeDay ? (tile.ready ? ' ink-day' : ' muted-day') : (tile.ready ? '' : ' label-muted'))}}">{{tile.label}}</text>
+                <text class="{{themeDay ? 'square-tile-hint muted-day' : 'square-tile-hint'}}" if="{{tile.hint && holdingAction !== tile.id}}">{{tile.hint}}</text>
+                <div class="hold-track" if="{{holdingAction === tile.id}}">
+                  <div class="hold-fill" style="width: {{holdProgress}}%;"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="{{themeDay ? 'square-empty surface-day' : 'square-empty'}}" if="{{slotRows.length === 0}}" onclick="onTapRefresh">
+            <text class="{{themeDay ? 'square-empty-text ink-day' : 'square-empty-text'}}">{{emptyText}}</text>
+          </div>
+
+          <div class="{{themeDay ? 'round-settings-pill surface-day' : 'round-settings-pill'}}" onclick="onOpenSettings">
+            <image class="round-sm-icon" src="{{themeIconDir + 'settings.png'}}"></image>
+            <text class="{{themeDay ? 'round-settings-text ink-day' : 'round-settings-text'}}">设置</text>
+          </div>
+        </div>
+      </swiper>
+    </div>
+
+    <!-- 4. Settings List (supports watch crown rotation natively) -->
+    <list
+      class="{{isRound ? (themeDay ? 'settings-list settings-round settings-day' : 'settings-list settings-round') : (themeDay ? 'settings-list settings-day' : 'settings-list')}}"
+      if="{{settingsOpen && !themeEditorOpen}}"
+    >
+      <list-item type="st-head" class="st-header">
+        <text class="{{themeDay ? 'st-title ink-day' : 'st-title'}}">设置</text>
+        <text class="{{themeDay ? 'st-version muted-day' : 'st-version'}}">腕上车控 0.2.0 · 蓝河 BLE</text>
+      </list-item>
+
+      <list-item type="st-theme" class="{{themeDay ? 'st-card surface-day' : 'st-card'}}" onclick="onOpenThemeEditor">
+        <text class="{{themeDay ? 'st-card-title ink-day' : 'st-card-title'}}">外观主题</text>
+        <text class="{{themeDay ? 'st-card-sub muted-day' : 'st-card-sub'}}">{{themeSummary}}</text>
+      </list-item>
+
+      <list-item type="st-twopage" class="{{themeDay ? 'st-switch-row surface-day' : 'st-switch-row'}}" onclick="onToggleTwoPage">
+        <text class="{{themeDay ? 'st-switch-label ink-day' : 'st-switch-label'}}">双屏显示</text>
+        <switch class="st-switch" checked="{{useTwoPage}}" onchange="onChangeTwoPage"></switch>
+      </list-item>
+
+      <list-item type="st-hold" class="{{themeDay ? 'st-switch-row surface-day' : 'st-switch-row'}}" onclick="onToggleLongPress">
+        <text class="{{themeDay ? 'st-switch-label ink-day' : 'st-switch-label'}}">长按直发车控</text>
+        <switch class="st-switch" checked="{{longPressEnabled}}" onchange="onChangeLongPress"></switch>
+      </list-item>
+
+      <list-item type="st-haptic" class="{{themeDay ? 'st-switch-row surface-day' : 'st-switch-row'}}" onclick="onToggleHaptics">
+        <text class="{{themeDay ? 'st-switch-label ink-day' : 'st-switch-label'}}">车控震动</text>
+        <switch class="st-switch" checked="{{hapticsEnabled}}" onchange="onChangeHaptics"></switch>
+      </list-item>
+
+      <list-item type="st-exit" class="{{themeDay ? 'st-switch-row surface-day' : 'st-switch-row'}}" onclick="onToggleAutoExit">
+        <text class="{{themeDay ? 'st-switch-label ink-day' : 'st-switch-label'}}">{{'息屏' + autoExitSeconds + '秒退出'}}</text>
+        <switch class="st-switch" checked="{{autoExitEnabled}}" onchange="onChangeAutoExit"></switch>
+      </list-item>
+
+      <list-item type="st-diag" class="{{themeDay ? 'st-card surface-day' : 'st-card'}}">
+        <text class="{{themeDay ? 'st-card-title ink-day' : 'st-card-title'}}">连接记录</text>
+        <text class="{{themeDay ? 'st-diag-line muted-day' : 'st-diag-line'}}" if="{{diagnosticLines.length === 0}}">暂无记录</text>
+        <text class="{{themeDay ? 'st-diag-line muted-day' : 'st-diag-line'}}" for="{{line in diagnosticLines}}">{{line}}</text>
+      </list-item>
+
+      <list-item type="st-back" class="{{themeDay ? 'st-back-btn surface-day' : 'st-back-btn'}}" onclick="onCloseSettings">
+        <image class="square-sm-icon" src="{{themeIconDir + 'back.png'}}"></image>
+        <text class="{{themeDay ? 'st-back-text ink-day' : 'st-back-text'}}">返回</text>
+      </list-item>
+
+      <list-item type="st-foot" class="st-footer-space"></list-item>
+    </list>
+
+    <!-- 5. Appearance Theme Picker List -->
+    <list
+      class="{{isRound ? (themeDay ? 'settings-list settings-round settings-day' : 'settings-list settings-round') : (themeDay ? 'settings-list settings-day' : 'settings-list')}}"
+      if="{{settingsOpen && themeEditorOpen}}"
+    >
+      <list-item type="th-head" class="st-header">
+        <text class="{{themeDay ? 'st-title ink-day' : 'st-title'}}">外观主题</text>
+        <text class="{{themeDay ? 'st-version muted-day' : 'st-version'}}">{{themeSummary}}</text>
+      </list-item>
+
+      <list-item
+        type="th-follow"
+        class="{{followPhoneTheme ? 'st-choice st-choice-active' : (themeDay ? 'st-choice surface-day' : 'st-choice')}}"
+        onclick="onSelectFollowPhone"
+      >
+        <text class="{{followPhoneTheme ? 'st-choice-text' : (themeDay ? 'st-choice-text ink-day' : 'st-choice-text')}}">跟随手机主题</text>
+        <text class="{{followPhoneTheme ? 'st-choice-tag' : (themeDay ? 'st-choice-tag muted-day' : 'st-choice-tag')}}">{{followPhoneTheme ? '当前' : ''}}</text>
+      </list-item>
+
+      <list-item
+        type="th-scene"
+        for="{{scene in themeScenes}}"
+        class="{{(!followPhoneTheme && activeThemeId === scene.id) ? 'st-choice st-choice-active' : (themeDay ? 'st-choice surface-day' : 'st-choice')}}"
+        onclick="onSelectScene(scene.id)"
+      >
+        <text class="{{(!followPhoneTheme && activeThemeId === scene.id) ? 'st-choice-text' : (themeDay ? 'st-choice-text ink-day' : 'st-choice-text')}}">{{scene.name}}</text>
+        <text class="{{(!followPhoneTheme && activeThemeId === scene.id) ? 'st-choice-tag' : (themeDay ? 'st-choice-tag muted-day' : 'st-choice-tag')}}">{{(!followPhoneTheme && activeThemeId === scene.id) ? '当前' : ''}}</text>
+      </list-item>
+
+      <list-item type="th-modes" class="th-mode-row" if="{{!followPhoneTheme && activeThemeId !== 'classic'}}">
+        <div
+          class="{{activeThemeMode === 'schedule' ? 'th-mode-chip th-mode-active' : (themeDay ? 'th-mode-chip surface-day' : 'th-mode-chip')}}"
+          onclick="onSelectThemeSchedule"
+        >
+          <text class="{{activeThemeMode === 'schedule' ? 'th-mode-text' : (themeDay ? 'th-mode-text ink-day' : 'th-mode-text')}}">自动</text>
+        </div>
+        <div
+          class="{{(activeThemeMode === 'fixed' && activeThemeVariant === 'day') ? 'th-mode-chip th-mode-active' : (themeDay ? 'th-mode-chip surface-day' : 'th-mode-chip')}}"
+          onclick="onSelectThemeDay"
+        >
+          <text class="{{(activeThemeMode === 'fixed' && activeThemeVariant === 'day') ? 'th-mode-text' : (themeDay ? 'th-mode-text ink-day' : 'th-mode-text')}}">日景</text>
+        </div>
+        <div
+          class="{{(activeThemeMode === 'fixed' && activeThemeVariant === 'night') ? 'th-mode-chip th-mode-active' : (themeDay ? 'th-mode-chip surface-day' : 'th-mode-chip')}}"
+          onclick="onSelectThemeNight"
+        >
+          <text class="{{(activeThemeMode === 'fixed' && activeThemeVariant === 'night') ? 'th-mode-text' : (themeDay ? 'th-mode-text ink-day' : 'th-mode-text')}}">夜景</text>
+        </div>
+      </list-item>
+
+      <list-item type="th-back" class="{{themeDay ? 'st-back-btn surface-day' : 'st-back-btn'}}" onclick="onCloseThemeEditor">
+        <image class="square-sm-icon" src="{{themeIconDir + 'back.png'}}"></image>
+        <text class="{{themeDay ? 'st-back-text ink-day' : 'st-back-text'}}">完成</text>
+      </list-item>
+
+      <list-item type="th-foot" class="st-footer-space"></list-item>
+    </list>
+
+    <!-- 6. Translucent Confirmation Overlay (aligned with original 腕上车控) -->
+    <div class="confirm-overlay" if="{{confirmVisible}}">
+      <div class="{{(isRound ? 'confirm-card confirm-card-round' : 'confirm-card') + (themeDay ? ' confirm-card-day' : '')}}">
+        <div class="confirm-header">
+          <image class="confirm-icon" src="{{confirmIcon}}"></image>
+          <text class="{{themeDay ? 'confirm-title ink-day' : 'confirm-title'}}">{{confirmActionLabel || confirmTitle}}</text>
+        </div>
+        <text class="{{themeDay ? 'confirm-body muted-day' : 'confirm-body'}}" if="{{confirmBody}}">{{confirmBody}}</text>
+        <div class="{{isRound ? 'confirm-actions confirm-actions-row' : 'confirm-actions'}}">
+          <div class="{{isRound ? 'btn-confirm btn-half' : 'btn-confirm'}}" onclick="onConfirmExecute">
+            <text class="btn-confirm-text">{{executing ? '执行中…' : '确认'}}</text>
+          </div>
+          <div class="{{(isRound ? 'btn-cancel btn-half' : 'btn-cancel') + (themeDay ? ' btn-cancel-day' : '')}}" onclick="onCancelConfirm">
+            <text class="{{themeDay ? 'btn-cancel-text ink-day' : 'btn-cancel-text'}}">取消</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7. Floating Toast Pill -->
+    <div class="toast-layer" if="{{toastText && !confirmVisible}}">
+      <div class="{{themeDay ? 'toast-box toast-box-day' : 'toast-box'}}">
+        <text class="{{themeDay ? 'toast-text ink-day' : 'toast-text'}}">{{toastText}}</text>
+      </div>
+    </div>
+  </stack>
+</template>
+
+<script>
+import { createWatchAppSession } from '../lib/runtime.js'
+
+export default {
+  data: {
+    isRound: false,
+    useTwoPage: false,
+    watchPage: 0,
+    themeArt: '',
+    themeDay: false,
+    themeIconDir: '/common/images/',
+    themeSummary: '跟随手机 · 经典',
+    followPhoneTheme: true,
+    activeThemeId: 'classic',
+    activeThemeMode: 'schedule',
+    activeThemeVariant: 'night',
+    themeScenes: [],
+    carImage: '/common/images/default-car.png',
+    roundCarImage: '/common/round-car/neutral.png',
+    vehicleName: '我的座驾',
+    connectionText: '等待连接',
+    connectionOnline: false,
+    heroValue: '—',
+    heroUnit: '',
+    heroCompact: false,
+    motion: '',
+    motionDotColor: '#8999a6',
+    energyItems: [],
+    updatedText: '点此连接刷新',
+    refreshing: false,
+    slots: [],
+    slotRows: [],
+    emptyText: '请在手机「穿戴设备」连接蓝河手表',
+    holdingAction: '',
+    holdProgress: 0,
+    confirmVisible: false,
+    confirmActionLabel: '',
+    confirmIcon: '/common/images/settings.png',
+    confirmTitle: '',
+    confirmBody: '',
+    executing: false,
+    toastText: '',
+    settingsOpen: false,
+    themeEditorOpen: false,
+    hapticsEnabled: true,
+    longPressEnabled: false,
+    autoExitEnabled: true,
+    autoExitSeconds: 30,
+    diagnosticLines: []
+  },
+
+  detectWatchShape() {
+    const dev = this.$device
+    if (dev && typeof dev.deviceType === 'string') {
+      if (dev.deviceType === 'watch-round') return 'watch-round'
+      if (dev.deviceType === 'watch-square') return 'watch-square'
+    }
+    return 'watch-square'
+  },
+
+  onInit() {
+    const page = this
+    const initialShape = this.detectWatchShape()
+    this._session = createWatchAppSession(
+      function (state) {
+        page.isRound = state.isRound
+        page.useTwoPage = state.useTwoPage
+        page.watchPage = state.watchPage
+        page.themeArt = state.themeArt
+        page.themeDay = state.themeDay
+        page.themeIconDir = state.themeIconDir
+        page.themeSummary = state.themeSummary
+        page.followPhoneTheme = state.followPhoneTheme
+        page.activeThemeId = state.activeThemeId
+        page.activeThemeMode = state.activeThemeMode
+        page.activeThemeVariant = state.activeThemeVariant
+        page.themeScenes = state.themeScenes
+        page.carImage = state.carImage
+        page.roundCarImage = state.roundCarImage
+        page.vehicleName = state.vehicleName
+        page.connectionText = state.connectionText
+        page.connectionOnline = state.connectionOnline
+        page.heroValue = state.heroValue
+        page.heroUnit = state.heroUnit
+        page.heroCompact = state.heroCompact
+        page.motion = state.motion
+        page.motionDotColor = state.motionDotColor
+        page.energyItems = state.energyItems
+        page.updatedText = state.updatedText
+        page.refreshing = state.refreshing
+        page.slots = state.slots
+        page.slotRows = state.slotRows
+        page.emptyText = state.emptyText
+        page.holdingAction = state.holdingAction
+        page.holdProgress = state.holdProgress
+        page.confirmVisible = state.confirmVisible
+        page.confirmActionLabel = state.confirmActionLabel
+        page.confirmIcon = state.confirmIcon
+        page.confirmTitle = state.confirmTitle
+        page.confirmBody = state.confirmBody
+        page.executing = state.executing
+        page.toastText = state.toastText
+        page.settingsOpen = state.settingsOpen
+        page.themeEditorOpen = state.themeEditorOpen
+        page.hapticsEnabled = state.hapticsEnabled
+        page.longPressEnabled = state.longPressEnabled
+        page.autoExitEnabled = state.autoExitEnabled
+        page.autoExitSeconds = state.autoExitSeconds
+        page.diagnosticLines = state.diagnosticLines
+      },
+      {
+        deviceType: initialShape,
+        exitApp: function () {
+          if (page.$app && typeof page.$app.exit === 'function') {
+            page.$app.exit()
+          }
+        }
+      }
+    )
+  },
+
+  onShow() {
+    if (this._session) {
+      this._session.setDeviceType(this.detectWatchShape())
+      this._session.onShow()
+    }
+  },
+
+  onHide() {
+    if (this._session) this._session.onHide()
+  },
+
+  onDestroy() {
+    if (this._session) {
+      this._session.onDestroy()
+      this._session = null
+    }
+  },
+
+  onTapRefresh() {
+    if (this._session) this._session.tapRefresh()
+  },
+
+  onTapSlot(actionId) {
+    if (this._session) this._session.tapSlot(actionId)
+  },
+
+  onHoldStart(actionId) {
+    if (this._session) this._session.holdStart(actionId)
+  },
+
+  onHoldEnd() {
+    if (this._session) this._session.holdCancel()
+  },
+
+  onConfirmExecute() {
+    if (this._session) this._session.confirmExecute()
+  },
+
+  onCancelConfirm() {
+    if (this._session) this._session.dismissConfirm()
+  },
+
+  onWatchPageChange(evt) {
+    if (this._session && evt && typeof evt.index === 'number') {
+      this._session.setWatchPage(evt.index)
+    }
+  },
+
+  onNextWatchPage() {
+    if (this._session) this._session.setWatchPage(1)
+  },
+
+  onOpenSettings() {
+    if (this._session) this._session.openSettings()
+  },
+
+  onCloseSettings() {
+    if (this._session) this._session.closeSettings()
+  },
+
+  onOpenThemeEditor() {
+    if (this._session) this._session.openThemeEditor()
+  },
+
+  onCloseThemeEditor() {
+    if (this._session) this._session.closeThemeEditor()
+  },
+
+  onSelectFollowPhone() {
+    if (this._session) this._session.selectThemeSource(true, '')
+  },
+
+  onSelectScene(sceneId) {
+    if (this._session) this._session.selectThemeSource(false, sceneId)
+  },
+
+  onSelectThemeSchedule() {
+    if (this._session) this._session.selectLocalThemeMode('schedule', this.activeThemeVariant)
+  },
+
+  onSelectThemeDay() {
+    if (this._session) this._session.selectLocalThemeMode('fixed', 'day')
+  },
+
+  onSelectThemeNight() {
+    if (this._session) this._session.selectLocalThemeMode('fixed', 'night')
+  },
+
+  onToggleTwoPage() {
+    if (this._session) this._session.setTwoPageEnabled(!this.useTwoPage)
+  },
+
+  onChangeTwoPage(evt) {
+    if (this._session) {
+      const next = evt && typeof evt.checked === 'boolean' ? evt.checked : !this.useTwoPage
+      this._session.setTwoPageEnabled(next)
+    }
+  },
+
+  onToggleLongPress() {
+    if (this._session) this._session.setLongPressEnabled(!this.longPressEnabled)
+  },
+
+  onChangeLongPress(evt) {
+    if (this._session) {
+      const next = evt && typeof evt.checked === 'boolean' ? evt.checked : !this.longPressEnabled
+      this._session.setLongPressEnabled(next)
+    }
+  },
+
+  onToggleHaptics() {
+    if (this._session) this._session.setHapticsEnabled(!this.hapticsEnabled)
+  },
+
+  onChangeHaptics(evt) {
+    if (this._session) {
+      const next = evt && typeof evt.checked === 'boolean' ? evt.checked : !this.hapticsEnabled
+      this._session.setHapticsEnabled(next)
+    }
+  },
+
+  onToggleAutoExit() {
+    if (this._session) this._session.setAutoExitEnabled(!this.autoExitEnabled)
+  },
+
+  onChangeAutoExit(evt) {
+    if (this._session) {
+      const next = evt && typeof evt.checked === 'boolean' ? evt.checked : !this.autoExitEnabled
+      this._session.setAutoExitEnabled(next)
+    }
+  }
+}
+</script>
+
+<style>
+.page {
+  width: 100%;
+  height: 100%;
+  background-color: #0b141e;
+}
+
+.theme-bg-wrap {
+  width: 100%;
+  height: 100%;
+}
+
+.theme-bg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.shell-classic {
+  background: linear-gradient(to bottom, #172937, #0b141e);
+}
+
+.shell-night {
+  background-color: rgba(11, 20, 30, 0.78);
+}
+
+.shell-day {
+  background-color: rgba(229, 244, 246, 0.84);
+}
+
+.ink-day {
+  color: #152c3c;
+}
+
+.muted-day {
+  color: #415b6c;
+}
+
+.surface-day {
+  border-width: 1px;
+  border-color: #b8d0d5;
+  background-color: rgba(239, 247, 248, 0.90);
+}
+
+.tile-surface {
+  border-width: 1px;
+  border-color: #2a3c4a;
+  background-color: rgba(23, 37, 49, 0.88);
+}
+
+.tile-surface-day {
+  border-width: 1px;
+  border-color: #cde0e3;
+  background-color: rgba(239, 247, 248, 0.90);
+}
+
+.tile-key {
+  border-width: 1px;
+  border-color: #3e7a8e;
+  background-color: rgba(25, 55, 70, 0.94);
+}
+
+.tile-key-day {
+  border-width: 1px;
+  border-color: #8ccad2;
+  background-color: #d6f1f4;
+}
+
+.tile-holding {
+  border-width: 2px;
+  border-color: #62cba0;
+}
+
+.icon-muted {
+  opacity: 0.56;
+}
+
+.label-muted {
+  color: #879cab;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 4px;
+  background-color: #f0b77a;
+}
+
+.dot-online {
+  background-color: #62cba0;
+}
+
+/* 1. Square / Rectangular Single-Screen Shell (466px designWidth, full 100% height) */
+.square-shell {
+  width: 100%;
+  height: 100%;
+  padding: 16px 21px 16px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.square-header {
+  width: 424px;
+  height: 86px;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.square-identity {
+  width: 282px;
+  padding-left: 4px;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.square-model {
+  width: 278px;
+  height: 44px;
+  color: #f2f7fa;
+  font-size: 34px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.square-refresh {
+  width: 278px;
+  height: 36px;
+  margin-top: 4px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.square-sm-icon {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.square-refresh-text {
+  width: 248px;
+  margin-left: 6px;
+  color: #a9bac8;
+  font-size: 19px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.square-header-tools {
+  width: 132px;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.square-settings-btn {
+  width: 68px;
+  height: 44px;
+  border-radius: 14px;
+  border-width: 1px;
+  border-color: #2a3c4a;
+  background-color: rgba(23, 41, 52, 0.90);
+  align-items: center;
+  justify-content: center;
+}
+
+.square-gear-icon {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+
+.square-states {
+  width: 132px;
+  margin-top: 4px;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.square-state-row {
+  height: 21px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.square-state-text {
+  color: #e4eef4;
+  font-size: 18px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.square-motion-text {
+  width: 112px;
+  color: #c2d3de;
+  font-size: 17px;
+  text-align: right;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.square-hero {
+  width: 424px;
+  height: 112px;
+  align-items: center;
+  justify-content: center;
+}
+
+.square-car {
+  width: 356px;
+  height: 112px;
+  object-fit: contain;
+}
+
+.square-summary {
+  width: 424px;
+  height: 60px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.square-total {
+  width: 170px;
+  height: 60px;
+  flex-direction: row;
+  align-items: flex-end;
+}
+
+.square-range {
+  color: #f2f7fa;
+  font-size: 52px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.square-range-compact {
+  color: #f2f7fa;
+  font-size: 42px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.square-unit {
+  margin-left: 5px;
+  margin-bottom: 8px;
+  color: #a9bac8;
+  font-size: 20px;
+  lines: 1;
+}
+
+.square-energy {
+  width: 246px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.square-energy-item {
+  flex-direction: column;
+}
+
+.square-energy-half {
+  width: 118px;
+  margin-left: 8px;
+}
+
+.square-energy-full {
+  width: 210px;
+}
+
+.square-energy-reading {
+  height: 28px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.square-energy-val {
+  width: 92px;
+  margin-left: 5px;
+  color: #f2f7fa;
+  font-size: 21px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.square-track {
+  width: 100%;
+  height: 5px;
+  margin-top: 5px;
+  border-radius: 3px;
+  background-color: #29404d;
+}
+
+.track-day {
+  background-color: #bed1d6;
+}
+
+.square-fill {
+  height: 5px;
+  border-radius: 3px;
+}
+
+.fill-elec {
+  background-color: #86dced;
+}
+
+.fill-fuel {
+  background-color: #f4bd83;
+}
+
+.fill-elec-day {
+  background-color: #126d81;
+}
+
+.fill-fuel-day {
+  background-color: #aa631d;
+}
+
+.square-divider {
+  width: 424px;
+  height: 2px;
+  background-color: #243645;
+}
+
+.divider-day {
+  background-color: #b1c8cc;
+}
+
+.square-grid {
+  width: 424px;
+  height: 146px;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.square-row {
+  width: 424px;
+  flex-direction: row;
+  justify-content: space-between;
+}
+
+.square-row-lower {
+  margin-top: 10px;
+}
+
+.square-tile {
+  width: 207px;
+  height: 68px;
+  padding: 0 14px;
+  border-radius: 18px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.square-tile-pair {
+  width: 207px;
+  height: 112px;
+  padding: 0 16px;
+  border-radius: 20px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.square-tile-full {
+  width: 424px;
+  height: 104px;
+  padding: 0 24px;
+  border-radius: 20px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.square-tile-compact {
+  width: 136px;
+  height: 68px;
+  padding: 0 8px;
+  border-radius: 16px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.square-tile-trio {
+  width: 135px;
+  height: 136px;
+  padding: 8px 8px;
+  border-radius: 20px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.square-tile-icon {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
+.square-tile-copy {
+  width: 135px;
+  margin-left: 10px;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.square-tile-copy-col {
+  width: 118px;
+  margin-top: 8px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.square-tile-label {
+  color: #f2f7fa;
+  font-size: 22px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.square-tile-label-sm {
+  color: #f2f7fa;
+  font-size: 19px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.square-tile-hint {
+  margin-top: 2px;
+  color: #a4b7c5;
+  font-size: 15px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.hold-track {
+  width: 112px;
+  height: 5px;
+  margin-top: 5px;
+  border-radius: 3px;
+  background-color: rgba(169, 186, 200, 0.30);
+}
+
+.hold-track-sm {
+  width: 84px;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background-color: rgba(169, 186, 200, 0.30);
+}
+
+.hold-fill {
+  height: 100%;
+  border-radius: 3px;
+  background-color: #62cba0;
+}
+
+.square-empty {
+  width: 424px;
+  height: 132px;
+  padding: 14px 20px;
+  border-radius: 20px;
+  border-width: 1px;
+  border-color: #263846;
+  background-color: rgba(21, 34, 45, 0.88);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.square-empty-text {
+  width: 384px;
+  color: #e6f0f6;
+  font-size: 21px;
+  font-weight: bold;
+  text-align: center;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+
+.square-empty-sub {
+  width: 384px;
+  margin-top: 6px;
+  color: #9bb1bf;
+  font-size: 17px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+/* 2. Round Watch Single-Screen Dial Shell (466x466 circular bezel safe chords) */
+.round-shell {
+  width: 100%;
+  height: 100%;
+  padding: 26px 0 18px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.round-name {
+  width: 224px;
+  height: 30px;
+  color: #eaf3fa;
+  font-size: 22px;
+  font-weight: bold;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.round-car {
+  width: 272px;
+  height: 88px;
+  object-fit: contain;
+}
+
+.round-summary {
+  width: 320px;
+  height: 32px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.round-total {
+  color: #f2f7fa;
+  font-size: 27px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.round-motion-group {
+  margin-left: 12px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.round-motion {
+  width: 112px;
+  color: #c7d7e2;
+  font-size: 18px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.round-energy {
+  width: 320px;
+  height: 34px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.round-energy-item {
+  width: 136px;
+  margin: 0 8px;
+  flex-direction: column;
+  align-items: center;
+}
+
+.round-energy-reading {
+  height: 24px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.round-sm-icon {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.round-energy-val {
+  margin-left: 5px;
+  color: #eaf3fa;
+  font-size: 18px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.round-track {
+  width: 124px;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background-color: #29404d;
+}
+
+.round-fill {
+  height: 4px;
+  border-radius: 2px;
+}
+
+.round-meta {
+  width: 332px;
+  height: 34px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.round-refresh {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 17px;
+  border-width: 1px;
+  border-color: #2a3c4a;
+  background-color: rgba(23, 39, 51, 0.85);
+  flex-direction: row;
+  align-items: center;
+}
+
+.round-meta-text {
+  width: 136px;
+  margin-left: 6px;
+  color: #b7c8d5;
+  font-size: 17px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.round-conn-group {
+  margin-left: 12px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.round-conn-text {
+  color: #e4eef4;
+  font-size: 17px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.round-grid {
+  width: 364px;
+  height: 128px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.round-row {
+  width: 364px;
+  flex-direction: row;
+  justify-content: space-between;
+}
+
+.round-row-lower {
+  width: 312px;
+  margin-top: 8px;
+}
+
+.round-tile {
+  width: 176px;
+  height: 58px;
+  padding: 0 12px;
+  border-radius: 18px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.round-tile-lower {
+  width: 151px;
+  height: 56px;
+  padding: 0 10px;
+}
+
+.round-tile-trio {
+  width: 116px;
+  padding: 0 6px;
+}
+
+.round-tile-icon {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+
+.round-tile-copy {
+  margin-left: 7px;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.round-tile-label {
+  color: #f2f7fa;
+  font-size: 19px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.round-tile-hint {
+  color: #9fb2c0;
+  font-size: 13px;
+  lines: 1;
+}
+
+.round-empty {
+  width: 316px;
+  height: 92px;
+  padding: 10px 16px;
+  border-radius: 18px;
+  border-width: 1px;
+  border-color: #263846;
+  background-color: rgba(21, 34, 45, 0.88);
+  align-items: center;
+  justify-content: center;
+}
+
+.round-empty-text {
+  width: 284px;
+  color: #dce8f1;
+  font-size: 18px;
+  text-align: center;
+  lines: 2;
+}
+
+.round-settings-pill {
+  width: 136px;
+  height: 42px;
+  border-radius: 21px;
+  border-width: 1px;
+  border-color: #2a3c4a;
+  background-color: rgba(21, 34, 54, 0.90);
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.round-settings-text {
+  margin-left: 6px;
+  color: #e0ecf2;
+  font-size: 18px;
+  font-weight: bold;
+  lines: 1;
+}
+
+/* 3. Two-Page Vertical Swiper Shell */
+.twopage-shell {
+  width: 100%;
+  height: 100%;
+}
+
+.watch-swiper {
+  width: 100%;
+  height: 100%;
+  indicator-color: rgba(255, 255, 255, 0.32);
+  indicator-selected-color: #62cba0;
+  indicator-size: 10px;
+  indicator-right: 8px;
+}
+
+.tp-home {
+  width: 100%;
+  height: 100%;
+  padding: 20px 24px 16px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tp-home-round {
+  padding: 28px 42px 18px;
+}
+
+.tp-top-row {
+  width: 100%;
+  height: 44px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tp-top-round {
+  justify-content: center;
+}
+
+.tp-model-left {
+  width: 268px;
+  color: #eef4ff;
+  font-size: 34px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.tp-conn-pill {
+  height: 32px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.tp-conn-text {
+  color: #e6f0f8;
+  font-size: 19px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.tp-hero-header {
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+}
+
+.tp-model-center {
+  width: 260px;
+  margin-bottom: 4px;
+  color: #eef4ff;
+  font-size: 24px;
+  font-weight: bold;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.tp-num-row {
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.tp-hero-num {
+  color: #f4f9ff;
+  font-size: 72px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.tp-hero-unit {
+  margin-left: 6px;
+  margin-bottom: 12px;
+  color: #b7c8db;
+  font-size: 22px;
+  lines: 1;
+}
+
+.tp-energy-row {
+  width: 340px;
+  margin-top: 6px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.tp-energy-item {
+  width: 148px;
+  margin: 0 8px;
+  flex-direction: column;
+  align-items: center;
+}
+
+.tp-track {
+  width: 136px;
+  height: 5px;
+  margin-top: 4px;
+  border-radius: 3px;
+  background-color: #29404d;
+}
+
+.tp-car {
+  width: 368px;
+  height: 152px;
+  object-fit: contain;
+}
+
+.tp-car-round {
+  width: 316px;
+  height: 122px;
+}
+
+.tp-footer {
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+}
+
+.tp-motion-text {
+  color: #dbe8f3;
+  font-size: 19px;
+  lines: 1;
+}
+
+.tp-next-btn {
+  width: 72px;
+  height: 32px;
+  margin-top: 4px;
+  align-items: center;
+  justify-content: center;
+}
+
+.tp-chevron {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.tp-controls {
+  width: 100%;
+  height: 100%;
+  padding: 20px 26px 18px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tp-controls-round {
+  padding: 26px 50px 20px;
+}
+
+.tp-refresh-pill {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 20px;
+  border-width: 1px;
+  border-color: #2a3c4a;
+  background-color: rgba(23, 39, 51, 0.86);
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.tp-refresh-text {
+  width: 210px;
+  margin-left: 8px;
+  color: #c2d4e0;
+  font-size: 18px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.tp-grid {
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+}
+
+.tp-grid-row {
+  width: 100%;
+  margin-top: 10px;
+  flex-direction: row;
+  justify-content: space-around;
+}
+
+.tp-cell {
+  width: 172px;
+  height: 108px;
+  padding: 8px 10px;
+  border-radius: 22px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.tp-cell-trio {
+  width: 112px;
+  height: 102px;
+}
+
+.tp-cell-full {
+  width: 348px;
+  height: 98px;
+}
+
+.tp-cell-icon {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+}
+
+.tp-cell-label {
+  margin-top: 6px;
+  color: #f2f7fa;
+  font-size: 21px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+/* 4 & 5. Settings & Appearance Theme Lists */
+.settings-list {
+  width: 100%;
+  height: 100%;
+  padding: 0 26px;
+  background-color: #0e161f;
+  flex-direction: column;
+}
+
+.settings-round {
+  padding: 0 56px;
+}
+
+.settings-day {
+  background-color: #e6f0f3;
+}
+
+.st-header {
+  width: 100%;
+  padding-top: 34px;
+  padding-bottom: 12px;
+  flex-direction: column;
+  align-items: center;
+}
+
+.st-title {
+  color: #f4faf8;
+  font-size: 32px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.st-version {
+  margin-top: 4px;
+  color: #9eb2bf;
+  font-size: 18px;
+  lines: 1;
+}
+
+.st-card {
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 16px 18px;
+  border-radius: 20px;
+  border-width: 1px;
+  border-color: #263846;
+  background-color: #172530;
+  flex-direction: column;
+}
+
+.st-card-title {
+  color: #f4faf8;
+  font-size: 24px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.st-card-sub {
+  margin-top: 6px;
+  color: #a8bcc8;
+  font-size: 19px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.st-switch-row {
+  width: 100%;
+  height: 76px;
+  margin-bottom: 12px;
+  padding: 0 18px;
+  border-radius: 20px;
+  border-width: 1px;
+  border-color: #263846;
+  background-color: #172530;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.st-switch-label {
+  color: #f4faf8;
+  font-size: 23px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.st-switch {
+  width: 84px;
+}
+
+.st-diag-line {
+  margin-top: 6px;
+  color: #a7bbc6;
+  font-size: 17px;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+
+.st-choice {
+  width: 100%;
+  height: 70px;
+  margin-bottom: 10px;
+  padding: 0 18px;
+  border-radius: 18px;
+  border-width: 1px;
+  border-color: #263846;
+  background-color: #172530;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.st-choice-active {
+  border-width: 1px;
+  border-color: #62cba0;
+  background-color: #193c36;
+}
+
+.st-choice-text {
+  color: #f4faf8;
+  font-size: 23px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.st-choice-tag {
+  color: #8be5c2;
+  font-size: 18px;
+  lines: 1;
+}
+
+.th-mode-row {
+  width: 100%;
+  height: 64px;
+  margin-top: 4px;
+  margin-bottom: 12px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.th-mode-chip {
+  width: 112px;
+  height: 56px;
+  border-radius: 16px;
+  border-width: 1px;
+  border-color: #263846;
+  background-color: #172530;
+  align-items: center;
+  justify-content: center;
+}
+
+.th-mode-active {
+  border-width: 1px;
+  border-color: #62cba0;
+  background-color: #193c36;
+}
+
+.th-mode-text {
+  color: #f4faf8;
+  font-size: 21px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.st-back-btn {
+  width: 100%;
+  height: 68px;
+  margin-top: 4px;
+  border-radius: 18px;
+  border-width: 1px;
+  border-color: #2a3c4a;
+  background-color: #1d2f3c;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.st-back-text {
+  margin-left: 8px;
+  color: #f4faf8;
+  font-size: 23px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.st-footer-space {
+  width: 100%;
+  height: 54px;
+}
+
+/* 6. Confirmation Overlay (aligned with original 腕上车控) */
+.confirm-overlay {
+  width: 100%;
+  height: 100%;
+  background-color: rgba(7, 13, 25, 0.58);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.confirm-card {
+  width: 392px;
+  padding: 24px 22px;
+  border-radius: 30px;
+  border-width: 1px;
+  border-color: #405976;
+  background-color: #263950;
+  flex-direction: column;
+  align-items: center;
+}
+
+.confirm-card-round {
+  width: 344px;
+  padding: 20px 20px;
+}
+
+.confirm-card-day {
+  border-color: #a7becc;
+  background-color: #f4f8fc;
+}
+
+.confirm-header {
+  width: 100%;
+  height: 56px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.confirm-icon {
+  width: 44px;
+  height: 44px;
+  margin-right: 12px;
+  object-fit: contain;
+}
+
+.confirm-title {
+  color: #f4faf8;
+  font-size: 30px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.confirm-body {
+  width: 100%;
+  margin-top: 8px;
+  color: #c6d6e6;
+  font-size: 19px;
+  text-align: center;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+
+.confirm-actions {
+  width: 100%;
+  margin-top: 20px;
+  flex-direction: column;
+}
+
+.confirm-actions-row {
+  flex-direction: row;
+  justify-content: space-between;
+}
+
+.btn-confirm {
+  width: 100%;
+  height: 76px;
+  border-radius: 22px;
+  background-color: #c9ddf4;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn-confirm-text {
+  color: #142439;
+  font-size: 27px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.btn-cancel {
+  width: 100%;
+  height: 76px;
+  margin-top: 14px;
+  border-radius: 22px;
+  background-color: #394f69;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn-cancel-day {
+  background-color: #dbe8f0;
+}
+
+.btn-cancel-text {
+  color: #e7f3f2;
+  font-size: 26px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.btn-half {
+  width: 146px;
+  height: 68px;
+  margin-top: 0px;
+  border-radius: 20px;
+}
+
+/* 7. Floating Toast Pill */
+.toast-layer {
+  width: 100%;
+  padding-top: 164px;
+  flex-direction: row;
+  justify-content: center;
+}
+
+.toast-box {
+  width: 368px;
+  padding: 16px 20px;
+  border-radius: 22px;
+  border-width: 1px;
+  border-color: #48636d;
+  background-color: rgba(39, 57, 65, 0.96);
+  align-items: center;
+  justify-content: center;
+}
+
+.toast-box-day {
+  border-color: #a7becc;
+  background-color: rgba(242, 248, 251, 0.96);
+}
+
+.toast-text {
+  width: 328px;
+  color: #f4faf8;
+  font-size: 22px;
+  text-align: center;
+  lines: 3;
+  text-overflow: ellipsis;
+}
+</style>

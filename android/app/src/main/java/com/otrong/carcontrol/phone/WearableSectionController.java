@@ -190,7 +190,7 @@ final class WearableSectionController {
         triggerModeButton.setText(triggerModeButtonLabel(app.wearableLongPress()));
 
         boolean showVelaControls = mode.showsVelaBandControls();
-        bandDisplayButton.setText("手环布局 · " + (app.bandDisplay().twoPage() ? "双屏" : "单屏"));
+        bandDisplayButton.setText((mode == WearDeviceMode.BLUEOS ? "穿戴布局 · " : "手环布局 · ") + (app.bandDisplay().twoPage() ? "双屏" : "单屏"));
         bandDisplayButton.setVisibility(showVelaControls ? View.VISIBLE : View.GONE);
         int autoExit = app.wearableAutoExitSeconds();
         autoExitButton.setText("息屏自动退出 · " + (autoExit <= 0 ? "关闭" : autoExit + " 秒"));
@@ -264,7 +264,8 @@ final class WearableSectionController {
                 : "选择要连接的蓝河手表");
         String statusText = app.link.blueOsStatus();
         blueOsWatchStatus.setText(statusText);
-        blueOsWatchStatus.setVisibility(bound && !statusText.isEmpty() ? View.VISIBLE : View.GONE);
+        boolean distinctStatus = bound && !statusText.isEmpty() && (linkStatus == null || !statusText.contentEquals(linkStatus.getText()));
+        blueOsWatchStatus.setVisibility(distinctStatus ? View.VISIBLE : View.GONE);
     }
 
     private void openBlueOsWatchMenu() {
