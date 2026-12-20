@@ -5,11 +5,18 @@ import org.junit.Test;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static org.junit.Assert.*;
 
 public final class ZhijiBrandPackTest {
+    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+
     private static Path brandPacksDir() {
         return List.of("../../brand-packs", "../brand-packs", "brand-packs").stream()
                 .map(Path::of).filter(Files::isDirectory).findFirst().orElseThrow();
@@ -70,5 +77,38 @@ public final class ZhijiBrandPackTest {
 
         byte[] previewBytes = Files.readAllBytes(brandPacksDir().resolve("assets/zhiji/v1/preview.webp"));
         assertTrue(previewBytes.length > 0 && previewBytes.length <= 128 * 1024);
+    }
+
+    @Test public void readsBevProgressBarFallbackAndErevDualEnergyContainers() throws Exception {
+        BrandPack pack = BrandPackStore.verified(Files.readAllBytes(brandPacksDir().resolve("zhiji-v1.brandpack")));
+        long now = LocalDateTime.of(2026, 12, 20, 20, 25, 0).atZone(ZONE).toInstant().toEpochMilli();
+
+        // 1. Pure-EV charging / hidden electricity text falls back to pb_power_max/middle/min
+        Map<String, String> bevTexts = new HashMap<>();
+        bevTexts.put("nick_name", "智己L6");
+        bevTexts.put("tv_refresh_time", "更新于 20:24");
+        // Hidden left_ll/right_ll XML placeholder values must be ignored when containers are GONE
+        bevTexts.put("left_range", "37");
+        bevTexts.put("right_range", "65");
+        Map<String, Integer> bevBars = Map.of("pb_power_max", 84);
+        VehicleStatus bev = pack.read(k -> bevTexts.getOrDefault(k, ""), Set.of("rl_control_container")::contains,
+                names -> names.stream().filter(bevBars::containsKey).map(bevBars::get).findFirst().orElse(null),
+                now, ZONE, true);
+        assertEquals(Integer.valueOf(84), bev.electricPercent());
+        assertNull(bev.fuelPercent());
+
+        // 2. Super-EREV dual-energy layout (left_ll + right_ll visible while electricity is hidden)
+        Map<String, String> erevTexts = new HashMap<>();
+        erevTexts.put("nick_name", "全新智己LS6增程");
+        erevTexts.put("tv_lc", "1120");
+        erevTexts.put("left_range", "76");
+        erevTexts.put("right_range", "88");
+        erevTexts.put("tv_refresh_time", "更新于 20:24");
+        VehicleStatus erev = pack.read(k -> erevTexts.getOrDefault(k, ""),
+                Set.of("rl_control_container", "left_ll", "right_ll")::contains,
+                names -> null, now, ZONE, true);
+        assertEquals(Integer.valueOf(1120), erev.electricKm());
+        assertEquals(Integer.valueOf(76), erev.electricPercent());
+        assertEquals(Integer.valueOf(88), erev.fuelPercent());
     }
 }

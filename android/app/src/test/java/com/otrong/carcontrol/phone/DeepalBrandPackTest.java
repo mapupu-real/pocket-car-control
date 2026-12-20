@@ -1,5 +1,6 @@
 package com.otrong.carcontrol.phone;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -7,8 +8,12 @@ import org.junit.Test;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -17,6 +22,8 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 public final class DeepalBrandPackTest {
+    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+
     private static Path brandPacks() {
         return List.of("../../brand-packs", "../brand-packs", "brand-packs").stream()
                 .map(Path::of).filter(Files::isDirectory).findFirst().orElseThrow();
@@ -59,6 +66,88 @@ public final class DeepalBrandPackTest {
                 BrandResourceCenter.deriveFeatures(v3));
         assertEquals(List.of("车况", "车锁", "空调", "后备箱", "寻车", "切换车窗", "哨兵模式", "语音", "快捷磁贴"),
                 BrandResourceCenter.deriveFeatures(v4));
+    }
+
+    @Test public void readsPureEvChargingV2gAndMultiCandidateEnergyWhileRejectingPlaceholderTemplate() throws Exception {
+        BrandPack v4 = BrandPackStore.verified(Files.readAllBytes(brandPacks().resolve("deepal-v4.brandpack")));
+        long now = LocalDateTime.of(2026, 12, 20, 20, 23, 30).atZone(ZONE).toInstant().toEpochMilli();
+        Set<String> ownerVisible = Set.of("rlLoginView");
+
+        // 1. Real pure-EV Deepal L07 charging state: llWidgetPowerMileage is GONE, llWidgetCharge shows 92 %
+        Map<String, String> chargingTexts = new HashMap<>();
+        chargingTexts.put("tvWidgetChargePercent", "92");
+        chargingTexts.put("tvWidgetChargePercentUnit", "%");
+        chargingTexts.put("tvWidgetChargeTime", "充电中，需25分");
+        chargingTexts.put("tvMainInfo", "站岗中");
+        chargingTexts.put("tvWidgetTime", "20:23");
+        Map<String, Integer> bars = new HashMap<>();
+        bars.put("pbWidgetBattery", 92);
+
+        VehicleStatus charging = v4.read(k -> chargingTexts.getOrDefault(k, ""), ownerVisible::contains,
+                names -> names.stream().filter(bars::containsKey).map(bars::get).findFirst().orElse(null),
+                now, ZONE, false);
+        assertNull(charging.electricKm());
+        assertNull(charging.fuelKm());
+        assertEquals(Integer.valueOf(92), charging.electricPercent());
+        assertEquals("站岗中 · 充电中，需25分", charging.motion());
+        assertEquals("20:23", charging.updatedLabel());
+        assertEquals("", v4.diagnoseEmpty(k -> chargingTexts.getOrDefault(k, ""), ownerVisible::contains,
+                names -> names.stream().filter(bars::containsKey).map(bars::get).findFirst().orElse(null),
+                now, ZONE, false));
+
+        // 2. Charging fallback via visible battery progress bar when charge percent text is absent (including 0% SOC)
+        chargingTexts.remove("tvWidgetChargePercent");
+        bars.put("pbWidgetBattery", 0);
+        VehicleStatus zeroCharging = v4.read(k -> chargingTexts.getOrDefault(k, ""), ownerVisible::contains,
+                names -> names.stream().filter(bars::containsKey).map(bars::get).findFirst().orElse(null),
+                now, ZONE, false);
+        assertEquals(Integer.valueOf(0), zeroCharging.electricPercent());
+
+        // 3. V2G / bar-only mode without km text still reads positive battery bar
+        Map<String, String> v2gTexts = Map.of("tvMainInfo", "对外放电中", "tvWidgetTime", "20:23");
+        Map<String, Integer> v2gBars = Map.of("pbWidgetBatteryV2G", 75);
+        VehicleStatus v2g = v4.read(k -> v2gTexts.getOrDefault(k, ""), ownerVisible::contains,
+                names -> names.stream().filter(v2gBars::containsKey).map(v2gBars::get).findFirst().orElse(null),
+                now, ZONE, true);
+        assertEquals(Integer.valueOf(75), v2g.electricPercent());
+
+        // 4. Uninitialized default XML template ("--" mileage with default 0 progress bar) stays EMPTY with energy_empty diagnostic
+        Map<String, String> templateTexts = Map.of(
+                "tvWidgetPowerMileage", "--",
+                "tvWidgetPowerMileageUnit", "km",
+                "tvWidgetOilAmount", "--",
+                "tvWidgetOilAmountUnit", "km",
+                "tvWidgetTime", "20:23");
+        Map<String, Integer> zeroBars = Map.of("pbWidgetBattery", 0);
+        assertEquals(VehicleStatus.EMPTY, v4.read(k -> templateTexts.getOrDefault(k, ""), ownerVisible::contains,
+                names -> names.stream().filter(zeroBars::containsKey).map(zeroBars::get).findFirst().orElse(null),
+                now, ZONE, true));
+        assertEquals("energy_empty", v4.diagnoseEmpty(k -> templateTexts.getOrDefault(k, ""), ownerVisible::contains,
+                names -> names.stream().filter(zeroBars::containsKey).map(zeroBars::get).findFirst().orElse(null),
+                now, ZONE, true));
+        assertEquals("widget_loading", v4.diagnoseEmpty(k -> chargingTexts.getOrDefault(k, ""),
+                Set.of("rlLoginView", "pbWidgetProgress")::contains,
+                names -> 92, now, ZONE, true));
+
+        // 5. Explicit multi-candidate array schema for battery & ownerLayout.batteryUnit
+        String raw = new String(Files.readAllBytes(brandPacks().resolve("deepal.json")), StandardCharsets.UTF_8);
+        JSONObject multiJson = new JSONObject(raw);
+        multiJson.getJSONObject("fields").put("battery",
+                new JSONArray().put("tvWidgetPowerPercent").put("tvCustomChargePercent"));
+        multiJson.getJSONObject("ownerLayout").put("batteryUnit",
+                new JSONArray().put("tvWidgetPowerPercentUnit").put("tvCustomChargePercentUnit"));
+        BrandPack multiPack = BrandPack.parse(multiJson);
+        assertEquals("tvWidgetPowerPercent", multiPack.battery());
+        assertEquals(List.of("tvWidgetPowerPercent", "tvCustomChargePercent"), multiPack.batteries());
+        assertEquals(List.of("tvWidgetPowerPercentUnit", "tvCustomChargePercentUnit"),
+                multiPack.owner().batteryUnits());
+        Map<String, String> customCharge = Map.of(
+                "tvCustomChargePercent", "88",
+                "tvCustomChargePercentUnit", "%",
+                "tvWidgetTime", "20:23");
+        VehicleStatus multiReading = multiPack.read(k -> customCharge.getOrDefault(k, ""), ownerVisible::contains,
+                names -> null, now, ZONE, true);
+        assertEquals(Integer.valueOf(88), multiReading.electricPercent());
     }
 
     @Test public void ownerButtonsRejectUnpairedOptionalStatesAndUnknownKeys() throws Exception {

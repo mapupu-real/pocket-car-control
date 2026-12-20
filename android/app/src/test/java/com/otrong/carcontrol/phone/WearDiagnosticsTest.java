@@ -135,5 +135,13 @@ public final class WearDiagnosticsTest {
         assertTrue(bundle.contains("WAITING -> AWAY (peer=**:**:**:**:EE:FF)"));
         assertFalse(bundle.contains("AA:BB:CC:DD:EE:FF"));
         assertFalse(bundle.contains("L6T79Z1E0PN123456"));
+
+        String invalidSnapshot = WearDiagnostics.formatWidgetSnapshot(
+                BrandConfig.GALAXY, true, false, "energy_empty", false, Map.of());
+        assertTrue(invalidSnapshot.contains("有效车况: false (energy_empty)"));
+
+        String unboundSnapshot = WearDiagnostics.formatWidgetSnapshot(
+                BrandConfig.GALAXY, false, false, "energy_empty", false, Map.of());
+        assertTrue(unboundSnapshot.contains("有效车况: false | 允许车控: false"));
     }
 }

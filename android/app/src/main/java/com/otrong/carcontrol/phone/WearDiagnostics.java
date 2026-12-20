@@ -142,12 +142,25 @@ final class WearDiagnostics {
             boolean hasValidReading,
             boolean armed,
             Map<CarAction, BrandAdapter.Control> controls) {
+        return formatWidgetSnapshot(brand, hasPrimaryCard, hasValidReading, "", armed, controls);
+    }
+
+    static String formatWidgetSnapshot(
+            BrandConfig brand,
+            boolean hasPrimaryCard,
+            boolean hasValidReading,
+            String invalidReadingReason,
+            boolean armed,
+            Map<CarAction, BrandAdapter.Control> controls) {
         StringBuilder out = new StringBuilder();
         out.append("品牌: ").append(brand == null ? "未选择" : brand.brand.name())
                 .append(" (").append(brand == null ? "-" : brand.name).append(')')
                 .append(" | 绑定卡片: ").append(hasPrimaryCard)
-                .append(" | 有效车况: ").append(hasValidReading)
-                .append(" | 允许车控: ").append(armed).append('\n');
+                .append(" | 有效车况: ").append(hasValidReading);
+        if (hasPrimaryCard && !hasValidReading && invalidReadingReason != null && !invalidReadingReason.isEmpty()) {
+            out.append(" (").append(sanitizeText(invalidReadingReason)).append(')');
+        }
+        out.append(" | 允许车控: ").append(armed).append('\n');
         if (controls == null || controls.isEmpty()) {
             out.append("槽位快照: 无可用控件\n");
             return out.toString();
