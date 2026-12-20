@@ -52,3 +52,8 @@
 - **开发会话**：仅在独立分支改源码与单测，禁止改版本号、`CHANGELOG.md` 与发版工作流；CI 绿灯后提 PR 合入 `main`。
 - **品牌适配会话**：仅维护 `brand-packs/` 下目标品牌配置、资产、测试与解析缓存，不改其他品牌文件、版本号或 `publish-cf-pages.ps1`。
 - **官网 / 发版会话（唯一发车口）**：按「冻结窗口检查 `main`（含 `build-lite.cjs` 拷入 `quickapp.config.js`、EC P-256 公钥核对、官网 `sync-releases.mjs` 兼容）→ 单次升号与 `CHANGELOG.md` → 按通道触发 `publish-release.yml` → 线上抽查 `/updates/latest.json`、`SHA256SUMS.txt`、`otrong.com/api/releases` 与实验包零泄漏」一次收口。
+
+### 会话调度与隔离
+
+- **禁止向运行中或阻塞会话叠加新任务**：派发前先核实会话状态，绝不往正在运行（`ACTIVE`）或阻塞（`BLOCKED`）的会话里继续叠加新任务、新分支或新 PR。
+- **空闲会话复用原则**：已经跑完空闲（`COMPLETED`）的会话可以复用；但尽量避免把无关新任务混进上下文差异过大的会话以免发生偏移，必要时新开干净的独立会话并起清晰准确的当前任务名。
