@@ -267,7 +267,7 @@ $indexHtml = @"
     <ul>
       <li id="installer" class="pkg">
         <a class="pkg-link" href="./$InstallerTag/$installerName">车控安装助手 $installerVersion</a><span class="badge">推荐</span>
-        <span class="desc">自动检查并校验手机/穿戴端稳定版（支持离线内置包），按设备型号匹配安装包；手环通过蓝牙直推安装 RPK，小米 Watch 5 等手表通过局域网无线调试安装 APK，减少手动选包与电脑 ADB 折腾。</span>
+        <span class="desc">自动检查并校验手机/穿戴端稳定版（支持离线内置包），按设备型号匹配安装包；手环通过蓝牙直推安装 RPK，小米 Watch 5 / 6 等手表通过局域网无线调试安装 APK，减少手动选包与电脑 ADB 折腾。</span>
       </li>
     </ul>
   </div>
@@ -281,7 +281,7 @@ $indexHtml = @"
     <ul>
       $(PackageLink $companionNames[2] '普通版 RPK' '适配最近发布的新款小米穿戴设备（手环 / 手表），性能充足、推荐优先安装。')
       $(PackageLink $companionNames[3] 'Lite RPK' '适配发布较早或性能/内存相对受限的旧款穿戴设备，精简界面与资源，运行更流畅。')
-      $(PackageLink $companionNames[1] '穿戴版 APK' '适配支持直接安装 APK 的智能手表（如小米 Watch 5、OPPO 手表、Wear OS 等安卓手表）。')
+      $(PackageLink $companionNames[1] '穿戴版 APK' '适配支持直接安装 APK 的智能手表（如小米 Watch 5 / 6、OPPO 手表、Wear OS 等安卓手表）。')
       $iconLink
     </ul>
   </div>

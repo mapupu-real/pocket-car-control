@@ -46,7 +46,7 @@ enum WearableProfile {
         if (normalized.matches(BAND_PREFIX + "8pro" + SUFFIX)) return BAND_8_PRO;
         if (normalized.matches(BAND_PREFIX + "9pro" + SUFFIX)) return BAND_9_PRO;
         if (normalized.matches(BAND_PREFIX + "(9|10)" + SUFFIX)) return STRAIGHT_BAND;
-        if (normalized.matches("(xiaomiwatch5|小米watch5|小米手表5|m2501w1)" + SUFFIX)) return WATCH_5;
+        if (normalized.matches("(xiaomiwatch[56]|小米watch[56]|小米手表[56]|m2501w1)" + SUFFIX)) return WATCH_5;
         if (normalized.matches("(xiaomi|小米)(watch|手表)s4" + SUFFIX)) return WATCH_S4;
         if (normalized.matches("((xiaomi|小米)(watch|手表)(s[35-9]|h1)|(redmi|红米)(watch|手表)[4-9])" + SUFFIX)) {
             return VELA_WATCH;

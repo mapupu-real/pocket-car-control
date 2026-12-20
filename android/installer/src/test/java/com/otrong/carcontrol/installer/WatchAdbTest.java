@@ -13,6 +13,7 @@ public class WatchAdbTest {
     @Test
     public void installsOnlyOntoAndroidWatchTargets() {
         assertTrue(WatchAdb.isWatch("M2501W1", ""));
+        assertTrue(WatchAdb.isWatch("Xiaomi Watch 6", ""));
         assertTrue(WatchAdb.isWatch("Wear OS", "feature:android.hardware.type.watch\r\n"));
         assertFalse(WatchAdb.isWatch("Android phone", "feature:android.hardware.type.watch.fake\n"));
     }

@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 车辆 | 吉利银河星耀 8，2025 款尊贵版 | 项目车主反馈，具体功能以官方卡片为准 |
 | 手环 / Vela 穿戴 | 小米手环 10 Pro / 9 Pro / 8 Pro（336×480）、小米手环 10（212×520 跑道屏）、480×480 圆形 Vela 手表 | 10 Pro / 8 Pro 已有安装与真机反馈；已适配 8 Pro 状态栏防重叠与 `144×144` 留白应用图标（兼顾 8 Pro 与 10 Pro 桌面尺寸），手环 10 与圆形表盘已加入自适应布局与单测 |
-| 小米 Watch 5 | 480×480 圆形表盘（支持 Vela RPK 或 ADB 侧载 `wrist-car-control-watch.apk`） | 已提供 Vela 圆屏适配与独立 Android/Wear 蓝牙 SPP 伴侣客户端，真机渠道与固件反馈待补录 |
+| 小米 Watch 5 / 6 | 圆形表盘（支持 ADB / 无线调试侧载 `wrist-car-control-watch.apk` 或兼容型号 Vela RPK） | 已提供 Vela 圆屏适配与独立 Android/Wear 蓝牙 SPP 伴侣客户端，真机渠道与固件反馈待补录 |
 | 手机 | Android，最低 API 28 | 已有用户反馈和 Android 模拟器验证，具体机型待补录 |
 | 银河 App | 1.59.0 | 资源名称和布局解析的适配依据 |
 | 吉利汽车 App | 3.58.0（`com.geely.consumer`） | 官方中号小组件的 APK 资源核对，车型与动作需实车验证 |
