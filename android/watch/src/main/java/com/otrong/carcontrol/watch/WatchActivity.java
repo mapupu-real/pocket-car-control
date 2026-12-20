@@ -85,6 +85,7 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
     private boolean controlPending;
     private boolean cachedVehicle;
     private boolean controlDirectionsSupported;
+    private boolean switchStateCheck = true;
     private boolean lockUnlocked;
 
     private String mode = "";
@@ -769,6 +770,7 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
         lynkControlLabels = "LYNKCO".equals(brand) ? reply.optJSONObject("controlLabels") : null;
         controlStates = reply.optJSONObject("controlStates");
 
+        switchStateCheck = reply.optBoolean("switchStateCheck", true);
         JSONObject reportedDirections = reply.optJSONObject("controlDirections");
         controlDirectionsSupported = reportedDirections != null;
         cachedVehicle = reply.optBoolean("vehicleCached", false);
@@ -780,9 +782,9 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
         if (!controlPending) {
             for (String action : replyAvailable) {
                 if (mapped.contains(action) && !WatchProtocol.blocksControl(lynkControlLabels, controlStates, action)
-                        && ("demo".equals(mode) || directions.containsKey(action)
-                        || (!WatchProtocol.needsDirection(action, controlDirectionsSupported)
-                        && !("lock".equals(action) && cachedVehicle)))) {
+                        && WatchProtocol.canExposeAction(mode, switchStateCheck, directions.containsKey(action),
+                        WatchProtocol.needsDirection(action, controlDirectionsSupported),
+                        "lock".equals(action), cachedVehicle)) {
                     available.add(action);
                 }
             }
@@ -933,8 +935,9 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
             return;
         }
         if ("live".equals(mode) && !available.contains(action)
-                && (WatchProtocol.needsDirection(action, controlDirectionsSupported)
-                || action.startsWith("lynk_") || ("lock".equals(action) && cachedVehicle))) {
+                && (action.startsWith("lynk_")
+                || (switchStateCheck && (WatchProtocol.needsDirection(action, controlDirectionsSupported)
+                || ("lock".equals(action) && cachedVehicle))))) {
             String reason = blockedControls.optString(action);
             String notice = (controlDirectionsSupported || "lock".equals(action))
                     ? (!controlNotice.isEmpty() ? controlNotice : (!reason.isEmpty() ? reason : "请刷新车况，核对按钮状态"))
@@ -1011,6 +1014,7 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
         blockedControls = new JSONObject();
         controlStates = null;
         statusOnly = true;
+        switchStateCheck = true;
         controlDirectionsSupported = false;
         controlDirections.clear();
         modeLabel = "demo".equals(mode) ? "演示离线" : "离线";
@@ -1106,6 +1110,7 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
         mapped = new ArrayList<>();
         available = new ArrayList<>();
         lockUnlocked = false;
+        switchStateCheck = true;
         controlDirections = new LinkedHashMap<>();
         lynkControlLabels = null;
         controlStates = null;

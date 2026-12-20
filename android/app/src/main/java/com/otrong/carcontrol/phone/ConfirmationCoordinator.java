@@ -94,12 +94,11 @@ final class ConfirmationCoordinator {
     }
 
     static boolean defaultWearable(BrandConfig brand, CarAction action, BrandAdapter.Target target) {
-        if (brand != null && brand.externalControl()) return true;
         return !isStatelessQuickAction(action, target);
     }
 
     static boolean defaultVoice(BrandConfig brand) {
-        return brand != null && brand.externalControl();
+        return false;
     }
 
     static String strictRefreshKey(BrandConfig brand) {
@@ -107,7 +106,7 @@ final class ConfirmationCoordinator {
     }
 
     static boolean readStrictRefresh(SharedPreferences prefs, BrandConfig brand) {
-        return prefs.getBoolean(strictRefreshKey(brand), true);
+        return prefs.getBoolean(strictRefreshKey(brand), false);
     }
 
     boolean strictRefreshEnabled() {

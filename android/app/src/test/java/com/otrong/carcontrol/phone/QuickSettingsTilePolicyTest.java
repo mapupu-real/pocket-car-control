@@ -139,6 +139,16 @@ public final class QuickSettingsTilePolicyTest {
         var once = new QuickSettingsTilePolicy.Request(CarAction.LOCK, c.target(), 0);
         assertTrue(once.consume(CarAction.LOCK, c, 100));
         assertFalse(once.consume(CarAction.LOCK, c, 101));
+
+        // Directionless non-Lynk control becomes clickable when switchStateCheck is disabled
+        var directionless = control(null, "");
+        assertEquals(QuickSettingsTilePolicy.TileState.UNAVAILABLE,
+                QuickSettingsTilePolicy.evaluate(CarAction.LOCK, true, directionless, true).state());
+        var seamlessTile = QuickSettingsTilePolicy.evaluate(CarAction.LOCK, true, directionless, false);
+        assertEquals(QuickSettingsTilePolicy.TileState.INACTIVE, seamlessTile.state());
+        assertTrue(seamlessTile.requiresUnlock());
+        var seamlessReq = new QuickSettingsTilePolicy.Request(CarAction.LOCK, directionless.target(), 0);
+        assertTrue(seamlessReq.consume(CarAction.LOCK, directionless, 100, false));
     }
 
     private static BrandAdapter.Control control(ControlDirection direction, String blockedReason) {

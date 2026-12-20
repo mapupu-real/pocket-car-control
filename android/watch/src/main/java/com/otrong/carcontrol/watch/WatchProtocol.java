@@ -289,6 +289,12 @@ final class WatchProtocol {
         return isWindow(action) || SWITCH_LABELS.containsKey(action);
     }
 
+    static boolean canExposeAction(String mode, boolean switchStateCheck, boolean hasDirection,
+                                   boolean needsDirection, boolean isLock, boolean cachedVehicle) {
+        return "demo".equals(mode) || !switchStateCheck || hasDirection
+                || (!needsDirection && !(isLock && cachedVehicle));
+    }
+
     static Map<String, String> readControlDirections(JSONObject directions, String lockState) {
         Map<String, String> result = new LinkedHashMap<>();
         if (directions != null) {
