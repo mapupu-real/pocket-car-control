@@ -63,7 +63,8 @@ final class MiHomeVoice implements VoiceAdapter {
                     TRUNK_OPEN, TRUNK_CLOSE, CHARGE_PORT_OPEN, CHARGE_PORT_CLOSE -> true;
             default -> false;
         };
-        if (command.action == CarAction.CHARGE_PORT && !"ZEEKR_V1".equals(namespace)
+        if (command.action == CarAction.CHARGE_PORT
+                && !"ZEEKR_V1".equals(namespace) && !BrandConfig.HONGQI_NAMESPACE.equals(namespace)
                 || command == Command.TRUNK_OPEN || command == Command.TRUNK_CLOSE) return false;
         if (BrandConfig.LI_AUTO_NAMESPACE.equals(namespace)) return switch (command) {
             case TEST, LOCK, UNLOCK, CLIMATE, TRUNK, FIND, WINDOW_OPEN, WINDOW_CLOSE, HEAT, COOL, DEFROST,
@@ -151,6 +152,12 @@ final class MiHomeVoice implements VoiceAdapter {
         };
         if (BrandConfig.ZHIJI_NAMESPACE.equals(namespace)) return switch (command) {
             case TEST, LOCK_TOGGLE, LOCK, UNLOCK, CLIMATE, FIND -> true;
+            default -> false;
+        };
+        if (BrandConfig.HONGQI_NAMESPACE.equals(namespace)) return switch (command) {
+            case TEST, LOCK_TOGGLE, LOCK, UNLOCK, CLIMATE, ENGINE,
+                    WINDOW_TOGGLE, WINDOW_OPEN, WINDOW_CLOSE, TRUNK, SUNROOF,
+                    CHARGE_PORT_OPEN, CHARGE_PORT_CLOSE, SENTRY, LI_REMOTE, FIND -> true;
             default -> false;
         };
         if (command.name().startsWith("LI_")) return false;

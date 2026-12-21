@@ -22,6 +22,7 @@
 - [极越汽车 v2](jiyue-v2.brandpack)
 - [萤火虫 v1](firefly-v1.brandpack)
 - [智己汽车 v1](zhiji-v1.brandpack)
+- [红旗 v1](hongqi-v1.brandpack)
 
 旧的 `lixiang.brandpack`、`deepal-v2.brandpack`、`deepal-v3.brandpack`、`changan.brandpack` 仅用于旧版兼容和升级测试，不再进入官网推荐目录。页面和手机品牌资源中心均将上述外置适配包标注为「试用」：模拟卡片验证不能替代登录后的官方回读、实体穿戴通信和车主在安全环境下的实车确认。
 
@@ -171,3 +172,11 @@
 官方 App 3.3.0（261216142，`com.immotors.lapp`），支持官方 5x2 中号小组件 `com.immotors.vehicle.widget.AppWidgetNormal`（布局 `vehicle_widget_normal`，初始占位布局 `vehicle_widget_init`）。支持纯电续航、电量百分比、车辆昵称、维护状态与分钟精度更新时间回读；双 `ImageButton` 切换槽位（`vehicle_widget_ic_*`）识别车锁、空调、寻车鸣笛三项远程车控（排除蓝牙钥匙），接入米家语音（`ZHIJI_EXTERNAL`）与快捷磁贴。
 
 智己汽车官方 App 签名证书 SHA-256 为 `15109ff456060db7f035bdd6c8d22f785e7f062da4e823b2c6e4901559baae8a`。APK 经梆梆加固，`lock_n`/`lock_c` 语义、真实回读、点击行为及实车响应待车主在安全环境下验证。
+
+## 红旗 v1
+
+> **后台保活提示（支持后台直控）**：车主实测确认，只要将「**红旗智联**」App 保持在手机后台运行（建议在系统多任务锁定并设为电池无限制），点击官方小组件按钮即可直接在后台下发车控指令；若后台进程被系统清理，官方组件才会回退跳转红旗智联前端。
+
+官方 App 6.1.01（2026120213，`com.sunao.qm.qm_android`，红旗智联），支持官方 4×2 车况车控小组件 `com.qiming.hqzl.control.appwidget.VehStateAppWidget4x2Provider`（布局 `control_app_widget_veh_state_4x2`，同时兼容 `control_app_widget_veh_state_4x4`）；不要绑定 2×2 小号组件（`VehStateAppWidgetProvider`，无车控按钮）。红旗智联将总续航（`tv_value` + `tv_km`）、油电分项续航（`tv_percent_e*` / `tv_percent*`）与更新时间（`tv_time`）以定制「奇淼体（`Qimiao Type`）」渲染为透明 `Bitmap` 写入 `ImageView`，由手机端内置 `BitmapTextReader` 纯本地识别并结合原生油电 `ProgressBar`（`progress_percent_e*` / `progress_percent*`）同步总续航、纯电/燃油续航与百分比、充电/告警提示、分钟精度时间（含非数字相对时间位图摘要锚定）及车型渲染图（`iv_car_4_2` / `iv_car`），自动拦截访客引导层（`iv_visitor`）与 `--` 空占位条。统一 11 槽 `icon_buttons` 同时兼容红旗 2.0 四槽自定义区（`item_1..4`）、红旗 1.0 五槽区（`btn_lock` / `btn_air` / `btn_engine` / `btn_window` / `btn_find_car`）与 E-QM5 双槽区（`btn_eqm5_lock` / `btn_eqm5_air`），识别车锁、空调、发动机、车窗（含透气态关闭）、后备箱、天窗、充电口盖、哨兵模式、授权驾驶、寻车共十项车控，接入米家语音（`HONGQI_EXTERNAL`）、OPPO 小布确认页与快捷磁贴。
+
+红旗智联官方 App 签名证书 SHA-256 为 `92d90f16d159a838317f42347efbab5cc361b6f2701c42a9227ffd2b0f1d8eae`。该版本 `AppWidgetProvider` 声明 `android:exported="false"`（由系统 `AppWidgetService` 托管派发），且 APK 经梆梆加固；更多车型与固件版本下的实车表现仍请车主在安全环境下确认。

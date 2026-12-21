@@ -92,7 +92,7 @@ final class LiAuto {
             var containers = new java.util.HashSet<String>();
             var slotIcons = new java.util.HashSet<String>();
             var slotsJson = value.getJSONArray("slots");
-            if (slotsJson.length() < 1 || slotsJson.length() > 6) throw new JSONException("车控位置数量无效");
+            if (slotsJson.length() < 1 || slotsJson.length() > 12) throw new JSONException("车控位置数量无效");
             for (int i = 0; i < slotsJson.length(); i++) {
                 var slot = slotsJson.getJSONObject(i);
                 String container = BrandPack.resource(slot, "container");
@@ -251,7 +251,7 @@ final class LiAuto {
 
     static boolean available(boolean login, boolean car, String name, String status) {
         return !login && car && !name.isEmpty() && !name.equals("--") && !name.equals("无车辆") && !name.equals("选择我的车辆")
-                && !status.matches(".*(未登录|登录已?失效|未选择车辆|无可用车辆|过期|暂无车辆|无车辆|未绑定|离线|升级中|OTA|不可用|当前车辆不支持|车端已关闭数据分享|开启你的蔚来之旅|开启乐道之旅|开启您的爱车之旅|维修中|行驶中).*");
+                && !status.matches(".*(未登录|登录已?失效|未选择车辆|无可用车辆|过期|暂无车辆|无车辆|未绑定|离线|升级中|OTA|不可用|当前车辆不支持|车端已关闭数据分享|开启你的蔚来之旅|开启乐道之旅|开启您的爱车之旅|开始探索红旗之旅|维修中|行驶中).*");
     }
 
     static WidgetIcons.Match match(CarAction action, String label, WidgetIcons.Match icon, String status) {

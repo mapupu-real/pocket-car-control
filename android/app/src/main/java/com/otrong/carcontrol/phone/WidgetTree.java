@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
@@ -15,12 +16,15 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.function.Predicate;
 
 final class WidgetTree {
@@ -84,8 +88,12 @@ final class WidgetTree {
         boolean visible() { return nodes.visibleContainers() > 0; }
     }
 
+    private static final Map<Bitmap, BitmapTextReader.Inspection> BITMAP_TEXT_CACHE = new WeakHashMap<>();
+
     final BrandConfig config;
     private final LynkWidgetIcons lynkIcons;
+    private long lastTimeInkDigest;
+    private String lastTimeInkStamp = "";
     WidgetTree(BrandConfig config) {
         this.config = config;
         lynkIcons = config == BrandConfig.LYNKCO ? new LynkWidgetIcons() : null;
@@ -121,7 +129,8 @@ final class WidgetTree {
 
     VehicleStatus read(View root, long now, ZoneId zone) {
         if (loading(root) || showsGuest(root)) return VehicleStatus.EMPTY;
-        if (config.external()) return config.pack.read(name -> text(named(root, name)), name -> named(root, name) != null,
+        if (config.external()) return config.pack.read(name -> packFieldText(root, name, now, zone),
+                name -> named(root, name) != null,
                 names -> firstProgressPercent(root, names), now, zone,
                 android.text.format.DateFormat.is24HourFormat(root.getContext()));
         View mileage = named(root, config.mileage);
@@ -136,7 +145,7 @@ final class WidgetTree {
         if (loading(root)) return "widget_loading";
         if (config.external()) {
             String reason = config.pack.diagnoseEmpty(
-                    name -> text(named(root, name)),
+                    name -> packFieldText(root, name, now, zone),
                     name -> named(root, name) != null,
                     names -> firstProgressPercent(root, names),
                     now,
@@ -534,17 +543,17 @@ final class WidgetTree {
 
     private String iconIdentity(View root, String version, String slot, WidgetIcons.Match match, boolean activeSlotView) {
         String extra = config.pack == null ? ""
-                : "|" + text(named(root, config.pack.total()))
-                + "|" + firstVisibleText(root, config.pack.electrics())
-                + "|" + firstVisibleText(root, config.pack.batteries())
-                + "|" + firstVisibleText(root, config.pack.fuels())
-                + "|" + firstVisibleText(root, config.pack.fuelPercentFields())
-                + "|" + firstVisibleText(root, config.pack.charges())
-                + "|" + firstVisibleText(root, config.pack.times());
+                : "|" + packIdentityText(root, config.pack.total())
+                + "|" + firstVisiblePackIdentityText(root, config.pack.electrics())
+                + "|" + firstVisiblePackIdentityText(root, config.pack.batteries())
+                + "|" + firstVisiblePackIdentityText(root, config.pack.fuels())
+                + "|" + firstVisiblePackIdentityText(root, config.pack.fuelPercentFields())
+                + "|" + firstVisiblePackIdentityText(root, config.pack.charges())
+                + "|" + firstVisiblePackIdentityText(root, config.pack.times());
         return version + "|" + slot + (activeSlotView ? "|on|" : "|") + match.action().id + "|" + match.lockState() + "|"
                 + (match.direction() == null ? "" : match.direction().id)
-                + "|" + text(named(root, config.mileageValue)) + "|" + text(named(root, config.time))
-                + "|" + text(named(root, config.motion)) + extra;
+                + "|" + packIdentityText(root, config.mileageValue) + "|" + packIdentityText(root, config.time)
+                + "|" + packIdentityText(root, config.motion) + extra;
     }
 
     boolean liPrompt(View root, String slot) {
@@ -578,9 +587,9 @@ final class WidgetTree {
                     || config.pack.noCars().stream().anyMatch(name -> named(root, name) != null)
                     || ("widget_trad_car_4x2".equals(config.pack.layout()) && named(root, "layout_no_car") != null);
             if (!loginVisible && loading(root) && named(root, config.mileage) == null) return false;
-            String vehicle = config.mileageValue.isEmpty() ? "owner" : text(named(root, config.mileageValue));
+            String vehicle = config.mileageValue.isEmpty() ? "owner" : packIdentityText(root, config.mileageValue);
             return !LiAuto.available(loginVisible, named(root, config.mileage) != null,
-                    vehicle, text(named(root, config.motion)));
+                    vehicle, packIdentityText(root, config.motion));
         }
         return config == BrandConfig.ZEEKR
                 && (named(root, "fl_visitor") != null || named(root, config.mileage) == null);
@@ -721,7 +730,12 @@ final class WidgetTree {
                 return true;
             }
         }
-        if (config.pack != null && (entry.equals(config.pack.login()) || config.pack.noCars().contains(entry))) {
+        if (config.pack != null && (entry.equals(config.pack.login()) || config.pack.noCars().contains(entry)
+                || entry.equals(config.pack.total()) || entry.equals(config.pack.totalUnit())
+                || entry.equals(config.pack.totalLabel()) || entry.equals(config.pack.motion())
+                || config.pack.electrics().contains(entry) || config.pack.batteries().contains(entry)
+                || config.pack.fuels().contains(entry) || config.pack.fuelPercentFields().contains(entry)
+                || config.pack.charges().contains(entry) || config.pack.times().contains(entry))) {
             return true;
         }
         return java.util.Arrays.asList(config.electric, config.oil, config.alarm,
@@ -775,16 +789,69 @@ final class WidgetTree {
         return label == null ? "" : label.toString();
     }
 
-    private String firstVisibleText(View root, List<String> names) {
+    private String firstVisiblePackIdentityText(View root, List<String> names) {
         for (String name : names) {
-            String value = text(named(root, name));
+            String value = packIdentityText(root, name);
             if (!value.isEmpty()) return value;
         }
         return "";
     }
 
+    private String packIdentityText(View root, String name) {
+        if (name == null || name.isEmpty()) return "";
+        View view = named(root, name);
+        String plain = text(view);
+        if (!plain.isEmpty() || !config.external() || !(view instanceof ImageView iv)) return plain;
+        BitmapTextReader.Inspection inspected = inspectImageViewBitmap(iv);
+        if (!inspected.text().isEmpty()) return inspected.text();
+        return inspected.inkDigest() != 0L ? Long.toHexString(inspected.inkDigest()) : "";
+    }
+
+    private String packFieldText(View root, String name, long now, ZoneId zone) {
+        if (name == null || name.isEmpty()) return "";
+        View view = named(root, name);
+        String plain = text(view);
+        if (!plain.isEmpty() || !config.external() || !(view instanceof ImageView iv)) return plain;
+        BitmapTextReader.Inspection inspected = inspectImageViewBitmap(iv);
+        boolean isTimeField = config.pack != null && config.pack.times().contains(name);
+        return resolveBitmapField(inspected, isTimeField, now, zone);
+    }
+
+    String resolveBitmapField(BitmapTextReader.Inspection inspected, boolean isTimeField, long now, ZoneId zone) {
+        if (inspected == null) return "";
+        if (!inspected.text().isEmpty()) return inspected.text();
+        if (isTimeField && inspected.inkDigest() != 0L) {
+            if (inspected.inkDigest() != lastTimeInkDigest || lastTimeInkStamp.isEmpty()) {
+                var local = Instant.ofEpochMilli(now).atZone(zone);
+                lastTimeInkDigest = inspected.inkDigest();
+                lastTimeInkStamp = String.format(Locale.ROOT, "%02d:%02d", local.getHour(), local.getMinute());
+            }
+            return lastTimeInkStamp;
+        }
+        return "";
+    }
+
+    private static BitmapTextReader.Inspection inspectImageViewBitmap(ImageView iv) {
+        Drawable drawable = iv.getDrawable();
+        if (!(drawable instanceof BitmapDrawable bd)) return BitmapTextReader.Inspection.EMPTY;
+        Bitmap bitmap = bd.getBitmap();
+        if (bitmap == null || bitmap.isRecycled()) return BitmapTextReader.Inspection.EMPTY;
+        int w = bitmap.getWidth();
+        int h = bitmap.getHeight();
+        if (w < 4 || h < 2 || w > BitmapTextReader.MAX_WIDTH || h > BitmapTextReader.MAX_HEIGHT) {
+            return BitmapTextReader.Inspection.EMPTY;
+        }
+        synchronized (BITMAP_TEXT_CACHE) {
+            BitmapTextReader.Inspection cached = BITMAP_TEXT_CACHE.get(bitmap);
+            if (cached != null) return cached;
+            BitmapTextReader.Inspection computed = BitmapTextReader.inspect(bitmap);
+            BITMAP_TEXT_CACHE.put(bitmap, computed);
+            return computed;
+        }
+    }
+
     private String text(View view) {
-        return view instanceof TextView text ? text.getText().toString().trim() : "";
+        return view instanceof TextView text && text.getText() != null ? text.getText().toString().trim() : "";
     }
 
     private View named(View root, String name) {
