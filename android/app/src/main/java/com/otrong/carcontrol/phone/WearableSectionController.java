@@ -70,6 +70,7 @@ final class WearableSectionController {
     private Button bandDisplayButton;
     private Button autoExitButton;
     private LinearLayout hapticsRow;
+    private TextView hapticsSubtitle;
     private Switch hapticsToggle;
 
     WearableSectionController(Activity activity, GarageApp app, ThemeDialogs dialogs, PhoneUiKit ui,
@@ -125,7 +126,8 @@ final class WearableSectionController {
         ui.bindSurface(hapticsRow, PhoneUiKit.CONTROL, 12);
         LinearLayout hapticsCopy = ui.column();
         hapticsCopy.addView(ui.text("车控震动", 14, PhoneUiKit.INK, false));
-        ui.add(hapticsCopy, ui.text("轻量版手环确认、执行与异常提示时短震", 12, PhoneUiKit.MUTED, false), 2);
+        hapticsSubtitle = ui.text(hapticsSubtitleLabel(WearDeviceMode.AUTO), 12, PhoneUiKit.MUTED, false);
+        ui.add(hapticsCopy, hapticsSubtitle, 2);
         hapticsRow.addView(hapticsCopy, new LinearLayout.LayoutParams(0, -2, 1));
         hapticsToggle = ui.styledSwitch("手环车控震动");
         hapticsToggle.setOnCheckedChangeListener((button, checked) -> {
@@ -194,7 +196,10 @@ final class WearableSectionController {
         bandDisplayButton.setVisibility(showVelaControls ? View.VISIBLE : View.GONE);
         int autoExit = app.wearableAutoExitSeconds();
         autoExitButton.setText("息屏自动退出 · " + (autoExit <= 0 ? "关闭" : autoExit + " 秒"));
-        autoExitButton.setVisibility(showVelaControls ? View.VISIBLE : View.GONE);
+        autoExitButton.setVisibility(mode.showsAutoExitControl() ? View.VISIBLE : View.GONE);
+        if (hapticsSubtitle != null) {
+            hapticsSubtitle.setText(hapticsSubtitleLabel(mode));
+        }
         hapticsToggle.setChecked(app.wearableHaptics());
         hapticsRow.setVisibility(showVelaControls ? View.VISIBLE : View.GONE);
 
@@ -286,8 +291,15 @@ final class WearableSectionController {
                 .setTitle("蓝河手表 · " + app.link.blueOsTargetSummary())
                 .setItems(actions, (dialog, which) -> {
                     if (which == 0) {
-                        if (app.hasService()) app.link.reconnectBlueOsWatch();
-                        else requestWearCommunication();
+                        if (app.hasService()) {
+                            if (Build.VERSION.SDK_INT >= 31 && !canScanBluetooth()) {
+                                activity.requestPermissions(
+                                        new String[]{Manifest.permission.BLUETOOTH_SCAN}, bluetoothRequestCode);
+                            }
+                            app.link.reconnectBlueOsWatch();
+                        } else {
+                            requestWearCommunication();
+                        }
                     } else if (which == 1) {
                         showBlueOsWatchPicker();
                     } else if (which == 2) {
@@ -357,18 +369,40 @@ final class WearableSectionController {
         requestWearCommunication();
     }
 
-    private void requestWearCommunication() {
-        List<String> permissions = new ArrayList<>();
-        if (!canConnectBluetooth()) {
+    static List<String> requiredWearCommunicationPermissions(
+            int sdkInt,
+            boolean hasBluetoothConnect,
+            boolean hasBluetoothScan,
+            boolean needsBlueOsScan,
+            boolean shouldAskNotifications) {
+        List<String> permissions = new ArrayList<>(3);
+        if (sdkInt >= 31 && !hasBluetoothConnect) {
             permissions.add(Manifest.permission.BLUETOOTH_CONNECT);
         }
-        if (Build.VERSION.SDK_INT >= 33
-                && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED
-                && !activity.getPreferences(Context.MODE_PRIVATE).getBoolean("askedNotifications", false)) {
-            activity.getPreferences(Context.MODE_PRIVATE).edit().putBoolean("askedNotifications", true).apply();
+        if (sdkInt >= 31 && needsBlueOsScan && !hasBluetoothScan) {
+            permissions.add(Manifest.permission.BLUETOOTH_SCAN);
+        }
+        if (sdkInt >= 33 && shouldAskNotifications) {
             permissions.add(Manifest.permission.POST_NOTIFICATIONS);
         }
+        return List.copyOf(permissions);
+    }
+
+    private void requestWearCommunication() {
+        boolean needsBlueOsScan = app.wearDeviceMode().runsBlueOs() || app.link.hasBlueOsTarget();
+        boolean shouldAskNotifications = Build.VERSION.SDK_INT >= 33
+                && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+                && !activity.getPreferences(Context.MODE_PRIVATE).getBoolean("askedNotifications", false);
+        if (shouldAskNotifications) {
+            activity.getPreferences(Context.MODE_PRIVATE).edit().putBoolean("askedNotifications", true).apply();
+        }
+        List<String> permissions = requiredWearCommunicationPermissions(
+                Build.VERSION.SDK_INT,
+                canConnectBluetooth(),
+                canScanBluetooth(),
+                needsBlueOsScan,
+                shouldAskNotifications);
         if (permissions.isEmpty()) startBandService();
         else activity.requestPermissions(permissions.toArray(new String[0]), bluetoothRequestCode);
     }
@@ -378,12 +412,24 @@ final class WearableSectionController {
             toast.accept("请在系统设置里允许连接附近设备");
             return;
         }
+        if (app.hasService()) {
+            if (app.wearDeviceMode().runsBlueOs() || app.link.hasBlueOsTarget()) {
+                app.link.reconnectBlueOsWatch();
+            }
+            return;
+        }
         startBandService();
     }
 
     boolean canConnectBluetooth() {
         return Build.VERSION.SDK_INT < 31
                 || activity.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    boolean canScanBluetooth() {
+        return Build.VERSION.SDK_INT < 31
+                || activity.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)
                 == PackageManager.PERMISSION_GRANTED;
     }
 
@@ -447,6 +493,12 @@ final class WearableSectionController {
         return "车控触发方式 · " + (longPress ? "长按触发" : "弹框确认");
     }
 
+    static String hapticsSubtitleLabel(WearDeviceMode mode) {
+        return mode == WearDeviceMode.BLUEOS
+                ? "蓝河手表确认、执行与异常提示时短震"
+                : "轻量版手环确认、执行与异常提示时短震";
+    }
+
     private void chooseTriggerMode() {
         int selected = app.wearableLongPress() ? 1 : 0;
         dialogs.builder().setTitle("车控触发方式")
@@ -461,7 +513,8 @@ final class WearableSectionController {
 
     private void chooseBandDisplay() {
         int selected = app.bandDisplay().twoPage() ? 1 : 0;
-        dialogs.builder().setTitle("手环布局")
+        String title = app.wearDeviceMode() == WearDeviceMode.BLUEOS ? "穿戴布局" : "手环布局";
+        dialogs.builder().setTitle(title)
                 .setSingleChoiceItems(new String[]{"单屏 · 车况与车控上下滚动", "双屏 · 车况与车控分开展示"}, selected,
                         (dialog, which) -> {
                             app.selectBandDisplay(which == 1);

@@ -138,7 +138,7 @@ export function parseFrame(rawInput) {
     const index = bytes[2]
     const total = bytes[3]
     const dataLen = bytes.length - HEADER_BYTES
-    if (msgId === 0 || total < 1 || total > MAX_CHUNKS || index >= total || dataLen < 1) return null
+    if (msgId == 0 || total < 1 || total > MAX_CHUNKS || index >= total || dataLen < 1) return null
     if (index < total - 1 && dataLen !== MAX_CHUNK_DATA) return null
     return {
       type,
@@ -258,6 +258,7 @@ export function createWatchMailbox(maxQueue) {
     const parsed = parseFrame(rawPacket)
     if (!parsed) return { kind: 'invalid' }
     if (parsed.type === TYPE_PHONE_RESET) {
+      closing = false
       inbound.reset()
       rxState = RX_IDLE
       if (queue.length > 0) queue[0].cursor = 0

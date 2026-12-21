@@ -19,6 +19,9 @@ final class BlueOsBleFrames {
     static final UUID SERVICE_UUID = UUID.fromString("c7a45200-6b3e-4d91-a812-5f0e9c3d4b10");
     static final UUID MAILBOX_UUID = UUID.fromString("c7a45201-6b3e-4d91-a812-5f0e9c3d4b10");
 
+    static final byte[] ADVERTISE_FOREGROUND_DATA = {0x50, 0x43, 0x43, 0x01};
+    static final byte[] ADVERTISE_STANDBY_DATA = {0x50, 0x43, 0x43, 0x00};
+
     static final int PROTOCOL_VERSION = 1;
     static final int MAX_ATT_BYTES = 20;
     static final int HEADER_BYTES = 4;

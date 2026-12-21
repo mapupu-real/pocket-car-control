@@ -260,7 +260,7 @@ export function createGarageController(options) {
   let handshakeDone = false
   let hapticsEnabled = true
   let triggerMode = 'dialog'
-  let autoExitEnabled = true
+  let autoExitEnabled = false
   let autoExitSeconds = 30
   let followPhoneTheme = true
   let phoneTheme = Object.assign({}, CLASSIC_THEME)
@@ -343,7 +343,7 @@ export function createGarageController(options) {
     themeEditorOpen: false,
     hapticsEnabled: true,
     longPressEnabled: false,
-    autoExitEnabled: true,
+    autoExitEnabled: false,
     autoExitSeconds: 30,
     diagnosticLines: []
   }
@@ -416,8 +416,8 @@ export function createGarageController(options) {
         bandDisplayRevision: bandDisplayRevision,
         hapticsEnabled: hapticsEnabled,
         triggerMode: triggerMode,
-        autoExitEnabled: autoExitEnabled,
-        autoExitSeconds: autoExitSeconds
+        localAutoExitEnabled: autoExitEnabled,
+        localAutoExitSeconds: autoExitSeconds
       }))
     } catch (_e) {}
   }
@@ -443,9 +443,9 @@ export function createGarageController(options) {
           if (parsed.triggerMode === 'long_press' || parsed.triggerMode === 'dialog') {
             triggerMode = parsed.triggerMode
           }
-          if (typeof parsed.autoExitEnabled === 'boolean') autoExitEnabled = parsed.autoExitEnabled
-          if (typeof parsed.autoExitSeconds === 'number') {
-            const normalized = normalizeAutoExit(parsed.autoExitSeconds)
+          if (typeof parsed.localAutoExitEnabled === 'boolean') autoExitEnabled = parsed.localAutoExitEnabled
+          if (typeof parsed.localAutoExitSeconds === 'number') {
+            const normalized = normalizeAutoExit(parsed.localAutoExitSeconds)
             if (normalized > 0) autoExitSeconds = normalized
           }
           rebuildSlots()
@@ -698,19 +698,7 @@ export function createGarageController(options) {
         changed = true
       }
     }
-    if (typeof msg.autoExitSeconds === 'number') {
-      const nextSeconds = normalizeAutoExit(msg.autoExitSeconds)
-      if (nextSeconds <= 0) {
-        if (autoExitEnabled) {
-          autoExitEnabled = false
-          changed = true
-        }
-      } else if (autoExitSeconds !== nextSeconds || !autoExitEnabled) {
-        autoExitSeconds = nextSeconds
-        autoExitEnabled = true
-        changed = true
-      }
-    }
+    // Ignore phone autoExitSeconds (band-only memory optimization): watch auto-exit is controlled strictly by local watch Settings.
     if (msg.theme && typeof msg.theme === 'object') {
       const parsedTheme = readThemeConfig(msg.theme)
       if (parsedTheme) {

@@ -55,6 +55,10 @@ enum WearDeviceMode {
         return this != ANDROID_WATCH;
     }
 
+    boolean showsAutoExitControl() {
+        return this == XIAOMI_VELA || this == AUTO;
+    }
+
     boolean showsThemePreview() {
         return true;
     }

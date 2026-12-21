@@ -3,16 +3,28 @@ import { MAILBOX_UUID, SERVICE_UUID, createWatchMailbox } from './frames.mjs'
 export const CCCD_UUID = '00002902-0000-1000-8000-00805f9b34fb'
 export const HEALTH_INTERVAL_MS = 3000
 export const READVERTISE_AFTER_MS = 6000
+export const BACKGROUND_READVERTISE_AFTER_MS = 20000
 export const REOPEN_AFTER_MS = 10000
 export const DISCONNECT_READVERTISE_MS = 400
 export const PEER_SILENCE_DISCONNECT_MS = 18000
+export const BYE_POST_READ_DISCONNECT_MS = 250
+export const BYE_GRACE_DISCONNECT_MS = 1500
 
 // PROPERTY_READ = 4, PROPERTY_WRITE = 5 in BlueOS @blueos.bluetooth.ble
 export const MAILBOX_PROPERTIES = [4, 5]
 
+export const FOREGROUND_SERVICE_DATA = [0x50, 0x43, 0x43, 0x01]
+export const STANDBY_SERVICE_DATA = [0x50, 0x43, 0x43, 0x00]
+
 export const ADVERTISE_SETTING = {
   interval: 160,
   txPower: -7,
+  connectable: true
+}
+
+export const BACKGROUND_ADVERTISE_SETTING = {
+  interval: 800,
+  txPower: -12,
   connectable: true
 }
 
@@ -54,12 +66,14 @@ export function createBleMailboxServer(options) {
   let server = null
   let serviceReady = false
   let connected = false
+  let inBackground = false
   let connectedDeviceId = ''
   let lastOpenAttemptMs = 0
   let lastAdvertiseMs = 0
   let lastClientActivityMs = 0
   let watchdogTimer = null
   let readvertiseTimer = null
+  let byeDisconnectTimer = null
   let stage = 'stopped'
   let lastError = ''
 
@@ -69,6 +83,7 @@ export function createBleMailboxServer(options) {
         running,
         serviceReady,
         connected,
+        inBackground,
         stage,
         lastError,
         pendingOutbound: mailbox.pendingCount()
@@ -79,16 +94,33 @@ export function createBleMailboxServer(options) {
   function requestAdvertising() {
     if (!running || !server || !serviceReady || connected) return
     try {
-      const marker = new Uint8Array([0x50, 0x43, 0x43, 0x01])
-      server.startAdvertising(
-        ADVERTISE_SETTING,
-        {
-          serviceUuids: [SERVICE_UUID],
+      if (inBackground) {
+        const standby = new Uint8Array(STANDBY_SERVICE_DATA)
+        server.startAdvertising(
+          BACKGROUND_ADVERTISE_SETTING,
+          {
+            serviceData: [{ serviceUuid: SERVICE_UUID, serviceValue: toExactArrayBuffer(standby) }]
+          }
+        )
+        stage = 'standby_advertising'
+      } else {
+        // Keep primary ADV_IND strictly <= 31 bytes (Flags 3B + 128-bit Service UUID 18B = 21B)
+        // and place 22B serviceData in Scan Response so Legacy BLE stacks never truncate SERVICE_UUID.
+        const marker = new Uint8Array(FOREGROUND_SERVICE_DATA)
+        const advData = {
+          serviceUuids: [SERVICE_UUID]
+        }
+        const scanResponse = {
           serviceData: [{ serviceUuid: SERVICE_UUID, serviceValue: toExactArrayBuffer(marker) }]
         }
-      )
+        try {
+          server.startAdvertising(ADVERTISE_SETTING, advData, scanResponse)
+        } catch (_threeArgUnsupported) {
+          server.startAdvertising(ADVERTISE_SETTING, advData)
+        }
+        stage = 'advertising'
+      }
       lastAdvertiseMs = clock()
-      stage = 'advertising'
       lastError = ''
     } catch (err) {
       lastError = '广播请求异常: ' + describeError(err)
@@ -99,6 +131,8 @@ export function createBleMailboxServer(options) {
   function markConnected(deviceId) {
     lastClientActivityMs = clock()
     if (deviceId) connectedDeviceId = deviceId
+    cancelSchedule(byeDisconnectTimer)
+    byeDisconnectTimer = null
     if (connected) return false
     connected = true
     stage = 'connected'
@@ -116,12 +150,14 @@ export function createBleMailboxServer(options) {
   }
 
   function markDisconnected(scheduleReadvertise) {
+    cancelSchedule(byeDisconnectTimer)
+    byeDisconnectTimer = null
     const wasConnected = connected
     connected = false
     connectedDeviceId = ''
     lastClientActivityMs = 0
     mailbox.resetSession()
-    stage = serviceReady ? 'advertising' : 'disconnected'
+    stage = serviceReady ? (inBackground ? 'standby_advertising' : 'advertising') : 'disconnected'
     if (wasConnected && typeof hooks.onConnectionChange === 'function') {
       try { hooks.onConnectionChange(false) } catch (_e) {}
     }
@@ -138,6 +174,8 @@ export function createBleMailboxServer(options) {
   function teardownNativeServer() {
     cancelSchedule(readvertiseTimer)
     readvertiseTimer = null
+    cancelSchedule(byeDisconnectTimer)
+    byeDisconnectTimer = null
     if (!server) {
       serviceReady = false
       connected = false
@@ -232,10 +270,11 @@ export function createBleMailboxServer(options) {
       server.subscribeCharacteristicRead({
         callback: function (req) {
           if (!server || !req) return
+          const closingNow = mailbox.isClosing()
           // On BlueOS watches paired with vivo/iQOO phones, the OS BLE ACL link is already active
           // so subscribeConnectStateChange may never fire STATE_CONNECTED (2). Promote immediately
           // before pulling readNextPacket() so chunk 0 of `hello` returns on the first read.
-          if (!mailbox.isClosing()) {
+          if (!closingNow) {
             markConnected(req.deviceId || '')
           }
           const packet = mailbox.readNextPacket()
@@ -248,6 +287,15 @@ export function createBleMailboxServer(options) {
               value: toExactArrayBuffer(packet)
             })
           } catch (_e) {}
+          if (closingNow && connected) {
+            cancelSchedule(byeDisconnectTimer)
+            byeDisconnectTimer = schedule(function () {
+              byeDisconnectTimer = null
+              if (inBackground && connected) {
+                markDisconnected(true)
+              }
+            }, BYE_POST_READ_DISCONNECT_MS)
+          }
         },
         fail: function (_data, code) {
           lastError = '读回调订阅异常: ' + String(code)
@@ -293,7 +341,9 @@ export function createBleMailboxServer(options) {
         callback: function (evt) {
           const nextState = parseConnectionState(evt)
           if (nextState === 2) {
-            markConnected((evt && evt.deviceId) || '')
+            if (!mailbox.isClosing()) {
+              markConnected((evt && evt.deviceId) || '')
+            }
           } else if (nextState === 0) {
             markDisconnected(true)
           }
@@ -328,6 +378,7 @@ export function createBleMailboxServer(options) {
       const now = clock()
       const elapsedOpen = now - lastOpenAttemptMs
       const elapsedAdv = now - lastAdvertiseMs
+      const readvertiseWindow = inBackground ? BACKGROUND_READVERTISE_AFTER_MS : READVERTISE_AFTER_MS
       if (!serviceReady && elapsedOpen >= REOPEN_AFTER_MS) {
         openNativeServer()
       } else if (connected && lastClientActivityMs > 0 && (now - lastClientActivityMs) >= PEER_SILENCE_DISCONNECT_MS) {
@@ -335,7 +386,7 @@ export function createBleMailboxServer(options) {
         // over a persistent system BLE link without firing subscribeConnectStateChange(0).
         markDisconnected(false)
         requestAdvertising()
-      } else if (serviceReady && !connected && elapsedAdv >= READVERTISE_AFTER_MS) {
+      } else if (serviceReady && !connected && elapsedAdv >= readvertiseWindow) {
         requestAdvertising()
       }
       scheduleWatchdog()
@@ -343,6 +394,9 @@ export function createBleMailboxServer(options) {
   }
 
   function start() {
+    inBackground = false
+    cancelSchedule(byeDisconnectTimer)
+    byeDisconnectTimer = null
     mailbox.markClosing(false)
     if (running) {
       if (!serviceReady) openNativeServer()
@@ -364,11 +418,30 @@ export function createBleMailboxServer(options) {
   }
 
   function prepareExit() {
+    inBackground = true
     mailbox.markClosing(true)
+    cancelSchedule(byeDisconnectTimer)
+    byeDisconnectTimer = null
+    // Keep native GattServer and SERVICE_UUID registered on screen-off so Android never caches
+    // an empty GATT service table for a bonded BlueOS watch.
+    if (connected) {
+      byeDisconnectTimer = schedule(function () {
+        byeDisconnectTimer = null
+        if (inBackground && connected) {
+          markDisconnected(true)
+        }
+      }, BYE_GRACE_DISCONNECT_MS)
+    } else if (running && serviceReady) {
+      mailbox.markClosing(false)
+      requestAdvertising()
+    }
     emitState()
   }
 
   function resumeForeground() {
+    inBackground = false
+    cancelSchedule(byeDisconnectTimer)
+    byeDisconnectTimer = null
     mailbox.markClosing(false)
     if (!running) return start()
     if (!serviceReady) return openNativeServer()
@@ -378,8 +451,11 @@ export function createBleMailboxServer(options) {
 
   function close() {
     running = false
+    inBackground = false
     cancelSchedule(watchdogTimer)
     watchdogTimer = null
+    cancelSchedule(byeDisconnectTimer)
+    byeDisconnectTimer = null
     mailbox.clearAll()
     teardownNativeServer()
     stage = 'stopped'
@@ -394,6 +470,7 @@ export function createBleMailboxServer(options) {
     close,
     isConnected: function () { return connected },
     isServiceReady: function () { return serviceReady },
+    isInBackground: function () { return inBackground },
     stage: function () { return stage },
     lastError: function () { return lastError }
   }
