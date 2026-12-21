@@ -1,9 +1,12 @@
 package com.otrong.carcontrol.phone;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Insets;
+import android.net.Uri;
 import android.os.Build;
 import android.text.InputFilter;
 import android.view.Gravity;
@@ -192,6 +195,10 @@ final class SettingsPageController {
         batteryStatus = ui.addSettingsRow(background, "省电策略设置", "", host::showBatteryGuide);
         lockGuideStatus = ui.addSettingsRow(background, "应用锁定引导", "", host::showLockGuide);
         ui.addSettingsRow(background, "通知监听保活", "后台回收或通知读取失效时检查", host::showNotificationKeepAliveGuide);
+
+        LinearLayout about = ui.addSettingsGroup(fields, AppNotices.SUPPORT_GROUP_TITLE, 12);
+        ui.addSettingsRow(about, AppNotices.SUPPORT_ROW_TITLE, AppNotices.SUPPORT_ROW_SUBTITLE,
+                this::showSupportDialog);
         return page;
     }
 
@@ -396,5 +403,23 @@ final class SettingsPageController {
                 })
                 .setNegativeButton("取消", null)
                 .show();
+    }
+
+    private void showSupportDialog() {
+        dialogs.builder()
+                .setTitle(AppNotices.SUPPORT_DIALOG_TITLE)
+                .setMessage(AppNotices.SUPPORT_DIALOG_MESSAGE)
+                .setNegativeButton(AppNotices.SUPPORT_DIALOG_CANCEL, null)
+                .setPositiveButton(AppNotices.SUPPORT_DIALOG_CONFIRM,
+                        (dialog, which) -> openSupportPage())
+                .show();
+    }
+
+    private void openSupportPage() {
+        try {
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(AppNotices.SUPPORT_URL)));
+        } catch (ActivityNotFoundException unavailable) {
+            Toast.makeText(activity, AppNotices.SUPPORT_OPEN_FAILED_TOAST, Toast.LENGTH_LONG).show();
+        }
     }
 }
