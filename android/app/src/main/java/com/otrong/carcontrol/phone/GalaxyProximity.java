@@ -21,6 +21,8 @@ final class GalaxyProximity {
     private static final String DEVICE_NAME = "galaxyProximity.deviceName";
     private static final String CONFIRMED_ADDRESSES = "galaxyProximity.confirmedAddresses";
     private static final String REVIEWED_RETURN_PEERS = "galaxyProximity.reviewedReturnPeers";
+    static final String CAR_AUDIO_ADDRESS = "galaxyProximity.carAudioAddress";
+    static final String CAR_AUDIO_NAME = "galaxyProximity.carAudioName";
     private static final String UNLOCK = "galaxyProximity.unlock";
     private static final String LOCK = "galaxyProximity.lock";
     private static final String PREFER_NOTIFICATION = "galaxyProximity.preferNotification";
@@ -34,6 +36,11 @@ final class GalaxyProximity {
     private static long nextSession;
 
     record Binding(int cardId, String cardSignature, String address) {}
+
+    record PickerMapping(String address, String deviceName, String carAudioAddress, String carAudioName) {
+        boolean valid() { return GenericKeyProfile.isValidMac(address); }
+        boolean hasCarAudio() { return !carAudioAddress.isEmpty(); }
+    }
 
     record Signal(boolean connected, int dbm, GalaxyProximityPolicy.Band band) {
         String label() {
@@ -100,7 +107,61 @@ final class GalaxyProximity {
         if (binding == null) return "";
         String address = binding.address();
         String name = prefs.getString(DEVICE_NAME, "");
-        return (name.isEmpty() ? "车机" : name + " ·") + " 尾号 " + address.substring(address.length() - 5);
+        String base = (name.isEmpty() ? "车机" : name + " ·") + " 尾号 " + address.substring(address.length() - 5);
+        String audioAddr = carAudioAddress();
+        if (audioAddr.isEmpty()) return base;
+        String audioName = carAudioName();
+        String audioLabel = audioName.isEmpty() ? ("尾号 " + audioAddr.substring(audioAddr.length() - 5)) : audioName;
+        return base + " · 关联车机 " + audioLabel;
+    }
+
+    String carAudioAddress() {
+        return GenericKeyProfile.normalizeMac(prefs.getString(CAR_AUDIO_ADDRESS, ""));
+    }
+
+    String carAudioName() {
+        String raw = prefs.getString(CAR_AUDIO_NAME, "");
+        return raw == null ? "" : raw.trim();
+    }
+
+    static boolean shouldSuppressAutoLock(boolean carAudioConnected) {
+        return GenericKeyCarAudioMonitor.suppressesAutoLock(carAudioConnected);
+    }
+
+    static GenericKeyProfile.MatchMode defaultPickerMatchMode(String savedName, String savedAddress) {
+        String cleanName = savedName == null ? "" : savedName.trim();
+        String normAddr = GenericKeyProfile.normalizeMac(savedAddress);
+        if (cleanName.isEmpty() && !normAddr.isEmpty()) return GenericKeyProfile.MatchMode.ADDRESS_ONLY;
+        return GenericKeyProfile.MatchMode.EXACT_NAME;
+    }
+
+    static GenericKeyProfile toPickerProfile(SharedPreferences prefs) {
+        if (prefs == null) return GenericKeyProfile.EMPTY;
+        String address = GenericKeyProfile.normalizeMac(prefs.getString(DEVICE, ""));
+        String name = prefs.getString(DEVICE_NAME, "");
+        String confirmed = prefs.getString(CONFIRMED_ADDRESSES, "");
+        String audioAddr = GenericKeyProfile.normalizeMac(prefs.getString(CAR_AUDIO_ADDRESS, ""));
+        String audioName = prefs.getString(CAR_AUDIO_NAME, "");
+        return new GenericKeyProfile(
+                address,
+                name,
+                defaultPickerMatchMode(name, address),
+                "",
+                GenericKeyProfile.NO_MANUFACTURER_ID,
+                confirmed,
+                audioAddr,
+                audioName);
+    }
+
+    GenericKeyProfile toPickerProfile() {
+        return toPickerProfile(prefs);
+    }
+
+    static PickerMapping mapFromPickerProfile(GenericKeyProfile profile) {
+        if (profile == null) return new PickerMapping("", "", "", "");
+        String addr = profile.activeScanAddress();
+        String deviceName = profile.matchMode() == GenericKeyProfile.MatchMode.ADDRESS_ONLY ? "" : profile.keyName();
+        return new PickerMapping(addr, deviceName, profile.carAudioAddress(), profile.carAudioName());
     }
 
     boolean running() { return session != 0; }
@@ -438,6 +499,56 @@ final class GalaxyProximity {
         return "钥匙档案已保存，选择要启用的自动动作";
     }
 
+    String bindFromPicker(GenericKeyProfile draft, int reviewedCardId, String reviewedSignature, boolean keepSettings) {
+        if (!app.phoneVisible() || app.brand != BrandConfig.GALAXY || !app.isArmed()) {
+            return "请在手机确认目标车辆并开启允许车控";
+        }
+        PickerMapping mapped = mapFromPickerProfile(draft);
+        if (!mapped.valid()) {
+            return "银河专有测距引擎需要有效的蓝牙 MAC 地址，请先点选扫描到的设备或手动填写 MAC";
+        }
+        GalaxyWidgets.Card card = app.widgets.primary();
+        String signature = app.widgets.galaxyKeyCardSignature();
+        if (card == null || signature.isEmpty()) return "请刷新能显示车辆图的银河官方卡片";
+        if (card.id != reviewedCardId || !signature.equals(reviewedSignature)) return "车辆卡片已变化，请重新核对绑定";
+        boolean sameVehicle = keepSettings && binding != null
+                && binding.cardId() == card.id
+                && binding.address().equalsIgnoreCase(mapped.address())
+                && !conflictsWithBoundName(mapped.deviceName());
+        stop();
+        clearAddressObservation();
+        autoConfirmWaitSince = -1L;
+        binding = new Binding(card.id, signature, mapped.address());
+        nextReturnNoticeCheck = 0L;
+        String prevConfirmed = sameVehicle && addresses != null ? addresses.encode() : "";
+        addresses = new GalaxyKeyAddresses(mapped.address(), prevConfirmed);
+        reviewedReturnPeers = new GalaxyKeyAddresses(mapped.address(),
+                sameVehicle && reviewedReturnPeers != null ? reviewedReturnPeers.encode() : "");
+        status = "";
+        SharedPreferences.Editor editor = prefs.edit()
+                .putInt(CARD, card.id)
+                .putString(SIGNATURE, signature)
+                .putString(DEVICE, mapped.address())
+                .putString(DEVICE_NAME, mapped.deviceName())
+                .putString(CONFIRMED_ADDRESSES, addresses.encode())
+                .putString(REVIEWED_RETURN_PEERS, reviewedReturnPeers.encode())
+                .putString(CAR_AUDIO_ADDRESS, mapped.carAudioAddress())
+                .putString(CAR_AUDIO_NAME, mapped.carAudioName());
+        if (!sameVehicle) {
+            editor.putBoolean(UNLOCK, false).putBoolean(LOCK, false).putBoolean(WAKE_OFFICIAL, false)
+                    .putBoolean(NEAR_QUICK_NOTICE, false).remove(NOTICE_DISMISSED)
+                    .remove(POCKET_UNLOCK);
+        }
+        editor.apply();
+        if (!sameVehicle) unlockProfiles().clearPocketUnlock();
+        revision++;
+        app.note("银河钥匙档案已保存",
+                sameVehicle ? "已更新钥匙规则或关联车机蓝牙，保留原有自动动作" : "已关联官方卡片与蓝牙钥匙",
+                false);
+        app.changed();
+        return sameVehicle ? "已保存银河钥匙配置，保留原有开关" : "钥匙档案已保存，选择要启用的自动动作";
+    }
+
     boolean matchesAuthorizedCard(Binding selected) {
         if (selected == null || !selected.equals(binding) || app.brand != BrandConfig.GALAXY || !app.isArmed()
                 || app.widgets == null) return false;
@@ -575,6 +686,7 @@ final class GalaxyProximity {
         if (!prefs.contains(CARD) && !prefs.contains(MONITORING)) return;
         new GalaxyWashMode(prefs).clear();
         prefs.edit().remove(CARD).remove(SIGNATURE).remove(DEVICE).remove(DEVICE_NAME).remove(CONFIRMED_ADDRESSES).remove(REVIEWED_RETURN_PEERS)
+                .remove(CAR_AUDIO_ADDRESS).remove(CAR_AUDIO_NAME)
                 .remove(UNLOCK).remove(LOCK).remove(WAKE_OFFICIAL).remove(LEGACY_WAKE_OFFICIAL)
                 .remove(NEAR_QUICK_NOTICE).remove(NOTICE_DISMISSED)
                 .remove(GalaxyUnlockProfiles.LEGACY_DEFAULT_WAKE).remove(POCKET_UNLOCK).remove(MONITORING).apply();
