@@ -728,7 +728,7 @@ public final class BrandCenterTest {
 
     @Test public void envelopeKeyIdPinningAndVerificationCacheIsolatePayloads() throws Exception {
         List<String> kids = BrandPackStore.trustedKeyIds();
-        assertEquals(9, kids.size());
+        assertEquals(10, kids.size());
         String key0Kid = kids.get(0);
         String key4Kid = kids.get(4);
 
