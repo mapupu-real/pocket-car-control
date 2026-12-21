@@ -78,10 +78,24 @@ final class GenericKeyBindDialog {
         }
     }
 
+    interface BindingAdapter {
+        BrandConfig expectedBrand();
+        GenericKeyProfile existingProfile();
+        GenericKeyProfile.MatchMode defaultMatchMode();
+        String nameHint();
+        boolean requiresMacAddress();
+        String ruleNote();
+        String audioSectionSummary();
+        String saveAndBind(GenericKeyProfile draft, boolean keepExisting);
+        default boolean hasScreenOffHardwareNote() { return true; }
+    }
+
     private final Activity activity;
     private final GarageApp app;
     private final ThemeDialogs dialogs;
     private final Runnable onBound;
+    private final BindingAdapter adapter;
+    private final BrandConfig expectedBrand;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final GenericKeyBroadcastParser.StickyNameCache nameCache = new GenericKeyBroadcastParser.StickyNameCache();
     private final Map<String, DiscoveredKeyCandidate> candidatesByMac = new LinkedHashMap<>();
@@ -101,15 +115,47 @@ final class GenericKeyBindDialog {
     private final Runnable stopScanTimeout = this::stopLiveScan;
 
     GenericKeyBindDialog(Activity activity, GarageApp app, ThemeDialogs dialogs, Runnable onBound) {
+        this(activity, app, dialogs, onBound, genericAdapter(app));
+    }
+
+    GenericKeyBindDialog(Activity activity, GarageApp app, ThemeDialogs dialogs, Runnable onBound,
+                         BindingAdapter adapter) {
         this.activity = activity;
         this.app = app;
         this.dialogs = dialogs;
         this.onBound = onBound;
+        this.adapter = adapter;
+        this.expectedBrand = adapter.expectedBrand();
+    }
+
+    private static BindingAdapter genericAdapter(GarageApp app) {
+        BrandConfig brand = app.brand;
+        return new BindingAdapter() {
+            @Override public BrandConfig expectedBrand() { return brand; }
+            @Override public GenericKeyProfile existingProfile() { return app.genericKey.profile(); }
+            @Override public GenericKeyProfile.MatchMode defaultMatchMode() { return GenericKeyProfile.MatchMode.EXACT_NAME; }
+            @Override public String nameHint() { return "如 ZEEKR_1234 或前缀 ZEEKR_"; }
+            @Override public boolean requiresMacAddress() { return false; }
+            @Override public String ruleNote() { return ""; }
+            @Override public String audioSectionSummary() {
+                return "手机连上车载蓝牙音乐/通话时自动抑制车内误锁；熄火断连离车后若蓝牙钥匙停发广播可辅助补锁。";
+            }
+            @Override public String saveAndBind(GenericKeyProfile draft, boolean keepExisting) {
+                GenericKeyAutomation.ReviewedWidget topCard = app.genericKey.topCard();
+                if (topCard == null) {
+                    return "请先刷新顶部" + app.brand.name + "小组件显示正常车况后再绑定";
+                }
+                if (!app.genericKey.bind(draft, topCard, keepExisting)) {
+                    return "车卡或授权状态已变化，请重试";
+                }
+                return null;
+            }
+        };
     }
 
     AlertDialog show() {
-        GenericKeyProfile existing = app.genericKey.profile();
-        selectedMode = existing.isValid() ? existing.matchMode() : GenericKeyProfile.MatchMode.EXACT_NAME;
+        GenericKeyProfile existing = adapter.existingProfile();
+        selectedMode = existing.isValid() ? existing.matchMode() : adapter.defaultMatchMode();
         capturedServiceUuid = existing.serviceUuid();
         capturedManufacturerId = existing.manufacturerId();
         confirmedAddresses = existing.confirmedAddresses();
@@ -160,12 +206,17 @@ final class GenericKeyBindDialog {
         add(ruleCard, modeGroup, 0);
 
         add(ruleCard, label("蓝牙名称 / 前缀"), 8);
-        EditText nameInput = styledInput(existing.keyName(), "如 ZEEKR_1234 或前缀 ZEEKR_", 48);
+        EditText nameInput = styledInput(existing.keyName(), adapter.nameHint(), 48);
         add(ruleCard, nameInput, 4);
 
-        add(ruleCard, label("钥匙蓝牙 MAC 地址（名称/前缀模式下可选）"), 10);
+        add(ruleCard, label(adapter.requiresMacAddress()
+                ? "钥匙蓝牙 MAC 地址（当前品牌专有测距引擎必填）"
+                : "钥匙蓝牙 MAC 地址（名称/前缀模式下可选）"), 10);
         EditText addressInput = styledInput(existing.address(), "如 AA:BB:CC:DD:EE:FF", 17);
         add(ruleCard, addressInput, 4);
+        if (!adapter.ruleNote().isEmpty()) {
+            add(ruleCard, summary(adapter.ruleNote()), 6);
+        }
 
         TextView featureBadge = summary("");
         add(ruleCard, featureBadge, 6);
@@ -176,7 +227,7 @@ final class GenericKeyBindDialog {
         // Section 3: Optional associated Car Infotainment/Audio Bluetooth
         add(content, heading("3. 可选关联车机蓝牙（防车内误锁 & 离车辅助）"), 16);
         LinearLayout audioCard = surface();
-        add(audioCard, summary("手机连上车载蓝牙音乐/通话时自动抑制车内误锁；熄火断连离车后若蓝牙钥匙停发广播可辅助补锁。"), 0);
+        add(audioCard, summary(adapter.audioSectionSummary()), 0);
         TextView audioSummary = label("");
         add(audioCard, audioSummary, 8);
 
@@ -195,7 +246,7 @@ final class GenericKeyBindDialog {
             nameInput.setEnabled(!addressOnly);
             nameInput.setAlpha(addressOnly ? 0.5f : 1.0f);
             GenericKeyProfile draft = buildDraftProfile(nameInput, addressInput);
-            if (!capturedServiceUuid.isEmpty() || capturedManufacturerId >= 0) {
+            if (adapter.hasScreenOffHardwareNote() && (!capturedServiceUuid.isEmpty() || capturedManufacturerId >= 0)) {
                 List<String> feats = new ArrayList<>(2);
                 if (!capturedServiceUuid.isEmpty()) {
                     feats.add("UUID " + capturedServiceUuid.substring(0, Math.min(8, capturedServiceUuid.length())));
@@ -209,14 +260,18 @@ final class GenericKeyBindDialog {
                 featureBadge.setVisibility(View.GONE);
             }
 
-            if (!draft.isValid()) {
+            if (adapter.requiresMacAddress() && draft.activeScanAddress().isEmpty()) {
+                livePreview.setText("实时校验：请点选扫描到的设备或填写有效的蓝牙 MAC 地址");
+            } else if (!draft.isValid()) {
                 livePreview.setText("实时校验：请填写至少 2 个字符的蓝牙名称/前缀，或有效的蓝牙 MAC 地址");
             } else {
                 DiscoveredKeyCandidate hit = findMatchingCandidate(draft);
                 if (hit != null) {
                     String sig = (hit.rssi() > -127 && hit.rssi() < 0) ? (" " + hit.rssi() + " dBm") : (hit.connectedGatt() ? "（当前已连接）" : "");
                     livePreview.setText("实时校验：已命中「" + hit.displayTitle() + "」" + sig
-                            + (draft.hasScreenOffHardwareFilter() ? " · 息屏硬件过滤已就绪" : ""));
+                            + (adapter.hasScreenOffHardwareNote() && draft.hasScreenOffHardwareFilter() ? " · 息屏硬件过滤已就绪" : ""));
+                } else if (adapter.requiresMacAddress()) {
+                    livePreview.setText("实时校验：MAC 地址有效，可直接保存并绑定");
                 } else if (draft.hasScreenOffHardwareFilter()) {
                     livePreview.setText("实时校验：规则有效 · 息屏硬件过滤已就绪（靠近车辆即可生效）");
                 } else {
@@ -329,21 +384,31 @@ final class GenericKeyBindDialog {
                     Toast.makeText(activity, "请填写至少 2 个字符的蓝牙名称/前缀，或填写有效 MAC 地址", Toast.LENGTH_LONG).show();
                     return;
                 }
+                if (app.brand != expectedBrand) {
+                    stopLiveScan();
+                    Toast.makeText(activity, "当前品牌已切换，已停止扫描，请重新打开配置", Toast.LENGTH_LONG).show();
+                    dialog.dismiss();
+                    return;
+                }
+                if (adapter.requiresMacAddress() && draft.activeScanAddress().isEmpty()) {
+                    Toast.makeText(activity, "当前品牌需要有效的蓝牙 MAC 地址，请先点选设备或填写 MAC", Toast.LENGTH_LONG).show();
+                    return;
+                }
                 if (!app.isArmed()) {
+                    stopLiveScan();
                     Toast.makeText(activity, "请先在首页开启「允许车控」后再保存绑定", Toast.LENGTH_LONG).show();
                     return;
                 }
-                GenericKeyAutomation.ReviewedWidget topCard = app.genericKey.topCard();
-                if (topCard == null) {
-                    Toast.makeText(activity, "请先刷新顶部" + app.brand.name + "小组件显示正常车况后再绑定", Toast.LENGTH_LONG).show();
-                    return;
-                }
                 boolean keepExisting = existing.isValid();
-                if (!app.genericKey.bind(draft, topCard, keepExisting)) {
-                    Toast.makeText(activity, "车卡或授权状态已变化，请重试", Toast.LENGTH_LONG).show();
+                String error = adapter.saveAndBind(draft, keepExisting);
+                if (error != null) {
+                    Toast.makeText(activity, error, Toast.LENGTH_LONG).show();
                     return;
                 }
-                Toast.makeText(activity, app.genericKey.status(), Toast.LENGTH_SHORT).show();
+                String notice = (app.brand == BrandConfig.GALAXY && app.loadedCarKey() != null)
+                        ? app.loadedCarKey().status()
+                        : (app.brand == BrandConfig.LYNKCO ? app.lynkKey.status() : app.genericKey.status());
+                Toast.makeText(activity, (notice == null || notice.isEmpty()) ? "已保存蓝牙钥匙配置" : notice, Toast.LENGTH_SHORT).show();
                 dialog.dismiss();
                 if (onBound != null) onBound.run();
             });
@@ -439,6 +504,10 @@ final class GenericKeyBindDialog {
     private void startLiveScan(TextView scanStatus, Button rescanButton,
                                Runnable renderCandidates, Runnable updatePreview) {
         stopLiveScan();
+        if (app.brand != expectedBrand || !app.isArmed()) {
+            scanStatus.setText("当前品牌已切换或车控授权已关闭，已停止扫描");
+            return;
+        }
         seedConnectedAndBondedCandidates();
         renderCandidates.run();
         if (GalaxyKeyScan.missingPermissions(activity).length != 0) {
@@ -460,6 +529,14 @@ final class GenericKeyBindDialog {
         ScanCallback callback = new ScanCallback() {
             @Override public void onScanResult(int callbackType, ScanResult result) {
                 if (activeScanCallback != this || result == null || result.getDevice() == null) return;
+                if (activity.isFinishing() || app.brand != expectedBrand || !app.isArmed()) {
+                    main.post(() -> {
+                        stopLiveScan();
+                        rescanButton.setText("重新扫描 (12秒)");
+                        scanStatus.setText("品牌已切换或授权已关闭，已自动停止扫描");
+                    });
+                    return;
+                }
                 String addr;
                 try {
                     addr = GenericKeyProfile.normalizeMac(result.getDevice().getAddress());

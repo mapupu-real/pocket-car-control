@@ -353,6 +353,12 @@ final class BluetoothKeyPanelController {
         ui.bindSurface(switches, PhoneUiKit.CONTROL, 14);
         if (backend == Backend.GENERIC) {
             ui.addSettingsRow(switches, "钥匙规则与关联车机", "修改蓝牙名称/前缀/MAC 或车载音频", this::configureGenericKey);
+        } else if (backend == Backend.GALAXY) {
+            ui.addSettingsRow(switches, "钥匙规则与关联车机", "扫描选择蓝牙钥匙或关联车载音频",
+                    () -> configureGalaxyKey(proximity));
+        } else if (backend == Backend.LYNK) {
+            ui.addSettingsRow(switches, "钥匙规则与关联车机", "扫描选择蓝牙钥匙或关联车载音频",
+                    this::configureLynkKey);
         }
         ui.addSettingsRow(switches, "自动车锁方案", "地点、时段和控锁设置", () -> showUnlockProfiles(backend, proximity));
         Switch unlock = addProximitySwitch(switches, "靠近自动解锁", backend, proximity, ControlDirection.UNLOCK);
@@ -515,8 +521,8 @@ final class BluetoothKeyPanelController {
             }
             case AUTHORIZATION -> host.toggleControl();
             case KEY -> {
-                if (backend == Backend.LYNK) learnLynkVehicle();
-                else if (backend == Backend.GALAXY) chooseGalaxyProximityKey(galaxy);
+                if (backend == Backend.LYNK) configureLynkKey();
+                else if (backend == Backend.GALAXY) configureGalaxyKey(galaxy);
                 else configureGenericKey();
             }
             case READY -> startKeyMonitoring(backend, galaxy);
@@ -539,6 +545,94 @@ final class BluetoothKeyPanelController {
         }
         if (!hasGalaxyProximityPermissions(this::configureGenericKey)) return;
         new GenericKeyBindDialog(activity, app, dialogs, this::renderIfReady).show();
+    }
+
+    private void configureGalaxyKey(GalaxyProximity proximity) {
+        if (!host.isResumed() || keyPanel == null || !keyPanel.isShown()
+                || proximity == null || app.loadedCarKey() != proximity) {
+            return;
+        }
+        if (!app.isArmed()) {
+            host.toast("请先核对银河官方卡片并开启「允许车控」");
+            return;
+        }
+        if (app.widgets == null || app.widgets.primary() == null) {
+            host.toast("请先在首页绑定银河官方小组件");
+            return;
+        }
+        String signature = app.widgets.galaxyKeyCardSignature();
+        if (signature.isEmpty()) {
+            host.toast("请刷新能显示车辆图的银河官方卡片");
+            return;
+        }
+        int cardId = app.widgets.primary().id;
+        if (!hasGalaxyProximityPermissions(() -> configureGalaxyKey(proximity))) return;
+        GenericKeyBindDialog.BindingAdapter adapter = new GenericKeyBindDialog.BindingAdapter() {
+            @Override public BrandConfig expectedBrand() { return BrandConfig.GALAXY; }
+            @Override public GenericKeyProfile existingProfile() { return proximity.toPickerProfile(); }
+            @Override public GenericKeyProfile.MatchMode defaultMatchMode() {
+                return GalaxyProximity.defaultPickerMatchMode(
+                        proximity.savedDeviceName(),
+                        proximity.binding() == null ? "" : proximity.binding().address());
+            }
+            @Override public String nameHint() { return "如 GeelyVehicleXXX 或 Geely_Auto"; }
+            @Override public boolean requiresMacAddress() { return true; }
+            @Override public String ruleNote() {
+                return "说明：银河专有测距引擎继续以 MAC + 车机名称（deviceName）工作，匹配模式与 UUID/厂商 ID 不改变现有底层广播解析与测距状态机。";
+            }
+            @Override public String audioSectionSummary() {
+                return "手机连上车载蓝牙音乐/通话时自动抑制车内误锁与断连误补锁（保留银河现有专有测距与断连补锁逻辑）。";
+            }
+            @Override public boolean hasScreenOffHardwareNote() { return false; }
+            @Override public String saveAndBind(GenericKeyProfile draft, boolean keepExisting) {
+                if (app.loadedCarKey() != proximity) return "当前品牌或车辆状态已变化，请重试";
+                String message = proximity.bindFromPicker(draft, cardId, signature, keepExisting);
+                return message.contains("已保存") ? null : message;
+            }
+        };
+        new GenericKeyBindDialog(activity, app, dialogs, this::renderIfReady, adapter).show();
+    }
+
+    private void configureLynkKey() {
+        if (!host.isResumed() || keyPanel == null || !keyPanel.isShown() || app.brand != BrandConfig.LYNKCO) {
+            return;
+        }
+        if (!app.isArmed()) {
+            host.toast("请先核对顶部领克小组件并开启「允许车控」");
+            return;
+        }
+        var key = app.lynkKey;
+        var card = key.topCard();
+        if (card == null) {
+            host.toast("请先在首页授权顶部领克小组件，等待车辆信息加载");
+            return;
+        }
+        if (requestKeyPermissions(GalaxyKeyScan.missingPermissions(activity), this::configureLynkKey) == false) {
+            return;
+        }
+        var reviewedRun = key.run();
+        GenericKeyBindDialog.BindingAdapter adapter = new GenericKeyBindDialog.BindingAdapter() {
+            @Override public BrandConfig expectedBrand() { return BrandConfig.LYNKCO; }
+            @Override public GenericKeyProfile existingProfile() { return key.toPickerProfile(); }
+            @Override public GenericKeyProfile.MatchMode defaultMatchMode() {
+                return LynkKeyAutomation.defaultPickerMatchMode(key.savedName(), key.address());
+            }
+            @Override public String nameHint() { return "如 Lynk&CoVehicle12345"; }
+            @Override public boolean requiresMacAddress() { return true; }
+            @Override public String ruleNote() {
+                return "说明：领克专有测距引擎继续以 MAC + 车机名称（lynkReviewedPeerName）工作，匹配模式与 UUID/厂商 ID 不改变现有底层广播解析与测距状态机。";
+            }
+            @Override public String audioSectionSummary() {
+                return "手机连上车载蓝牙音乐/通话时自动抑制车内误锁与断连误补锁（保留领克现有专有测距与断连补锁逻辑）。";
+            }
+            @Override public boolean hasScreenOffHardwareNote() { return false; }
+            @Override public String saveAndBind(GenericKeyProfile draft, boolean keepExisting) {
+                if (app.brand != BrandConfig.LYNKCO) return "当前品牌已变化，请重试";
+                String message = key.bindFromPicker(draft, card, keepExisting, reviewedRun);
+                return (message.startsWith("已更新") || message.startsWith("已核对")) ? null : message;
+            }
+        };
+        new GenericKeyBindDialog(activity, app, dialogs, this::renderIfReady, adapter).show();
     }
 
     private boolean openCurrentBrandApp() {

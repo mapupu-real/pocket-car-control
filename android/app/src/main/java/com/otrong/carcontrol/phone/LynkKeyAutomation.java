@@ -23,6 +23,8 @@ final class LynkKeyAutomation {
     private static final String WIDGET_ID = "lynkKeyWidgetId";
     private static final String WIDGET_SIGNATURE = "lynkKeyWidgetSignature";
     private static final String CONFIRMED_ADDRESSES = "lynkKeyConfirmedAddresses";
+    static final String CAR_AUDIO_ADDRESS = "lynkKeyCarAudioAddress";
+    static final String CAR_AUDIO_NAME = "lynkKeyCarAudioName";
     private static final String REVIEWED_NAME = "lynkReviewedPeerName";
     private static final String REVIEWED_HISTORY = "lynkOwnerReviewedAddressesV2";
     private static final String MONITORING = "lynkKeyMonitoringEnabled";
@@ -35,6 +37,11 @@ final class LynkKeyAutomation {
     }
 
     record ReviewedWidget(int id, String signature) {}
+
+    record PickerMapping(String address, String deviceName, String carAudioAddress, String carAudioName) {
+        boolean valid() { return GenericKeyProfile.isValidMac(address); }
+        boolean hasCarAudio() { return !carAudioAddress.isEmpty(); }
+    }
 
     enum CardState {
         READY(""), UNAUTHORIZED("请在首页绑定顶部领克小组件并开启车控授权"),
@@ -99,7 +106,61 @@ final class LynkKeyAutomation {
         String active = address();
         if (!BluetoothAdapter.checkBluetoothAddress(active)) return "";
         String name = savedName();
-        return (name.isEmpty() ? "车机" : name) + " · 地址尾号 " + active.substring(active.length() - 5);
+        String base = (name.isEmpty() ? "车机" : name) + " · 地址尾号 " + active.substring(active.length() - 5);
+        String audioAddr = carAudioAddress();
+        if (audioAddr.isEmpty()) return base;
+        String audioName = carAudioName();
+        String audioLabel = audioName.isEmpty() ? ("尾号 " + audioAddr.substring(audioAddr.length() - 5)) : audioName;
+        return base + " · 关联车机 " + audioLabel;
+    }
+
+    String carAudioAddress() {
+        return GenericKeyProfile.normalizeMac(prefs.getString(CAR_AUDIO_ADDRESS, ""));
+    }
+
+    String carAudioName() {
+        String raw = prefs.getString(CAR_AUDIO_NAME, "");
+        return raw == null ? "" : raw.trim();
+    }
+
+    static boolean shouldSuppressAutoLock(boolean carAudioConnected) {
+        return GenericKeyCarAudioMonitor.suppressesAutoLock(carAudioConnected);
+    }
+
+    static GenericKeyProfile.MatchMode defaultPickerMatchMode(String savedName, String savedAddress) {
+        String cleanName = savedName == null ? "" : savedName.trim();
+        String normAddr = GenericKeyProfile.normalizeMac(savedAddress);
+        if (cleanName.isEmpty() && !normAddr.isEmpty()) return GenericKeyProfile.MatchMode.ADDRESS_ONLY;
+        return GenericKeyProfile.MatchMode.EXACT_NAME;
+    }
+
+    static GenericKeyProfile toPickerProfile(SharedPreferences prefs) {
+        if (prefs == null) return GenericKeyProfile.EMPTY;
+        String addr = GenericKeyProfile.normalizeMac(prefs.getString(ADDRESS, ""));
+        String name = prefs.getString(REVIEWED_NAME, "");
+        String history = prefs.getString(REVIEWED_HISTORY, "");
+        String audioAddr = GenericKeyProfile.normalizeMac(prefs.getString(CAR_AUDIO_ADDRESS, ""));
+        String audioName = prefs.getString(CAR_AUDIO_NAME, "");
+        return new GenericKeyProfile(
+                addr,
+                name,
+                defaultPickerMatchMode(name, addr),
+                "",
+                GenericKeyProfile.NO_MANUFACTURER_ID,
+                history,
+                audioAddr,
+                audioName);
+    }
+
+    GenericKeyProfile toPickerProfile() {
+        return toPickerProfile(prefs);
+    }
+
+    static PickerMapping mapFromPickerProfile(GenericKeyProfile profile) {
+        if (profile == null) return new PickerMapping("", "", "", "");
+        String addr = profile.activeScanAddress();
+        String deviceName = profile.matchMode() == GenericKeyProfile.MatchMode.ADDRESS_ONLY ? "" : profile.keyName();
+        return new PickerMapping(addr, deviceName, profile.carAudioAddress(), profile.carAudioName());
     }
 
     private GalaxyKeyAddresses reviewedAddresses() {
@@ -285,6 +346,41 @@ final class LynkKeyAutomation {
         status = "已核对本车和顶部小组件";
         app.changed();
         return true;
+    }
+
+    String bindFromPicker(GenericKeyProfile draft, ReviewedWidget reviewed, boolean keepSettings, Run reviewedRun) {
+        if (app.brand != BrandConfig.LYNKCO || run != reviewedRun || !app.phoneVisible()) {
+            return "车辆授权或运行状态已变化，请重试";
+        }
+        if (reviewed == null || !Objects.equals(reviewed, topCard())) {
+            return "顶部领克小组件已变化，请重试";
+        }
+        PickerMapping mapped = mapFromPickerProfile(draft);
+        if (!mapped.valid()) {
+            return "领克专有测距引擎需要有效的蓝牙 MAC 地址，请先点选扫描到的设备或手动填写 MAC";
+        }
+        String previous = address();
+        boolean sameVehicle = keepSettings && matchesWidget()
+                && previous.equalsIgnoreCase(mapped.address())
+                && (savedName().isEmpty() || savedName().equalsIgnoreCase(mapped.deviceName()));
+        if (run != null) stop("重新绑定车机，监测已暂停");
+        var history = new GalaxyKeyAddresses(mapped.address(), sameVehicle ? reviewedAddresses().encode() : "");
+        var editor = prefs.edit()
+                .putString(ADDRESS, mapped.address())
+                .putString(REVIEWED_NAME, mapped.deviceName())
+                .putString(REVIEWED_HISTORY, history.encode())
+                .remove(CONFIRMED_ADDRESSES)
+                .putInt(WIDGET_ID, reviewed.id())
+                .putString(WIDGET_SIGNATURE, reviewed.signature())
+                .putString(CAR_AUDIO_ADDRESS, mapped.carAudioAddress())
+                .putString(CAR_AUDIO_NAME, mapped.carAudioName());
+        if (!sameVehicle) editor.remove(UNLOCK).remove(LOCK).putBoolean(WAKE, false).remove(POCKET_UNLOCK);
+        editor.apply();
+        if (!sameVehicle) unlockProfiles().clearPocketUnlock();
+        link.clear();
+        status = sameVehicle ? "已更新领克钥匙配置，保留原有开关" : "已核对本车和顶部小组件";
+        app.changed();
+        return status;
     }
 
     void setEnabled(ControlDirection direction, boolean enabled) {

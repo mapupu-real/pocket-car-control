@@ -69,6 +69,8 @@ public final class GalaxyProximityService extends Service {
     private final KeyReconnectDiscovery reconnectDiscovery = new KeyReconnectDiscovery();
     private final VehicleBeaconVerifier vehicleBeacons = new VehicleBeaconVerifier();
     private final GalaxyKeyWakePolicy.Backoff wakeBackoff = new GalaxyKeyWakePolicy.Backoff();
+    private final GenericKeyCarAudioMonitor carAudioMonitor = new GenericKeyCarAudioMonitor();
+    private String monitoredCarAudioAddress = "";
     private final BroadcastReceiver keyLinkReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { onKeyLinkChanged(intent); }
     };
@@ -954,6 +956,18 @@ public final class GalaxyProximityService extends Service {
         engine.syncUnlockSelection(revision);
     }
 
+    private void syncCarAudioMonitor(long now) {
+        String target = proximity == null ? "" : proximity.carAudioAddress();
+        if (!Objects.equals(monitoredCarAudioAddress, target)) {
+            carAudioMonitor.stop(this);
+            monitoredCarAudioAddress = target;
+            if (!target.isEmpty()) {
+                carAudioMonitor.start(this, main, target, this::requestEvaluation);
+            }
+        }
+        carAudioMonitor.pollNow(now);
+    }
+
     private void resetDistanceEvidence() {
         engine.resetDistanceEvidence();
         sampleSource = null;
@@ -1267,6 +1281,7 @@ public final class GalaxyProximityService extends Service {
             return;
         }
         syncSettings();
+        syncCarAudioMonitor(lastEvaluatedAt);
         boolean lock = proximity.enabled(ControlDirection.LOCK);
         boolean unlock = canMonitorUnlock(now.toLocalDateTime());
         boolean quickNotice = proximity.nearQuickNoticeEnabled();
@@ -1431,6 +1446,10 @@ public final class GalaxyProximityService extends Service {
         }
         GalaxyProximityPolicy.Proposal proposal = engine.nextProposal(lastEvaluatedAt);
         if ((app.washMode.blocked() || runtime.arbiter.blockUnlock()) && proposal != null && proposal.direction() == ControlDirection.UNLOCK) proposal = null;
+        if (proposal != null && proposal.direction() == ControlDirection.LOCK
+                && GalaxyProximity.shouldSuppressAutoLock(carAudioMonitor.connected())) {
+            proposal = null;
+        }
         GalaxyProximityPolicy.Proposal previous = engine.observed();
         String cancelled = engine.observeProposal(proposal, lastEvaluatedAt);
         if (previous != null && !cancelled.isEmpty()) {
@@ -1443,6 +1462,8 @@ public final class GalaxyProximityService extends Service {
             if (!proximity.current(session)) return;
             if (pendingDisconnectLock != null) {
                 showStatus("离开自动上锁 · 正在复核断开前车锁");
+            } else if (lock && GalaxyProximity.shouldSuppressAutoLock(carAudioMonitor.connected())) {
+                showStatus("关联车机蓝牙已连接 · 已抑制车内误锁");
             } else {
                 showStatus(BluetoothKeyDisplay.distanceStatus(engine, lastEvaluatedAt, lock, unlock));
             }
@@ -1744,7 +1765,8 @@ public final class GalaxyProximityService extends Service {
 
     private void maybeArmDisconnectLockGrace(long now) {
         if (app.washMode.active()) return;
-        if (proximity == null || !proximity.enabled(ControlDirection.LOCK) || !app.isArmed()) return;
+        if (proximity == null || !proximity.enabled(ControlDirection.LOCK) || !app.isArmed()
+                || GalaxyProximity.shouldSuppressAutoLock(carAudioMonitor.connected())) return;
         if (ProximityMonitorRuntime.isVehicleDriving(app.widgets, System.currentTimeMillis(), false)) {
             return;
         }
@@ -1767,6 +1789,7 @@ public final class GalaxyProximityService extends Service {
         PendingDisconnectLock grace = pendingDisconnectLock;
         if (grace == null) return;
         if (!lockEnabled || now > grace.deadlineElapsedMs() || !keyAcl.disconnected()
+                || GalaxyProximity.shouldSuppressAutoLock(carAudioMonitor.connected())
                 || app.actions.nonProximityDispatchSeq() != grace.manualDispatchSeq()
                 || cardState == GalaxyProximity.SignatureState.CHANGED
                 || proximity.hasConflictingVehicle(selected, false)
@@ -2168,6 +2191,8 @@ public final class GalaxyProximityService extends Service {
         }
         stopRanging();
         hideQuickControlNotice();
+        carAudioMonitor.stop(this);
+        monitoredCarAudioAddress = "";
         GalaxyKeyBridge.unbindKeepAlive(this);
         lastVehicleScanResult = null;
         if (proximity != null) proximity.updateTransitions(session, engine.recentTransitions());

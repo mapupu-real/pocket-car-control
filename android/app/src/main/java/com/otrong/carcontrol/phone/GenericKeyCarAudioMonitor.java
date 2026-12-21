@@ -402,6 +402,8 @@ final class GenericKeyCarAudioMonitor {
                 || upper.contains("NIO") || upper.contains("XIAOMI") || upper.contains("XPENG")
                 || upper.contains("DEEPAL") || upper.contains("LIXIANG") || upper.contains("LI ")
                 || upper.contains("VOLVO") || upper.contains("CHANGAN") || upper.contains("HONGQI")
-                || upper.contains("AVATR") || upper.contains("VOYAH") || upper.contains("MG");
+                || upper.contains("AVATR") || upper.contains("VOYAH") || upper.contains("MG")
+                || upper.contains("LYNK") || upper.contains("GALAXY")
+                || upper.contains("领克") || upper.contains("银河");
     }
 }
