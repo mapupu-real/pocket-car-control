@@ -25,7 +25,7 @@ final class BrandIcons {
     static final int MAX_DIMENSION = 512;
     static final long PREVIEW_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000L;
     static final int PREVIEW_MAX_TOTAL_BYTES = 2 * 1024 * 1024;
-    static final int PREVIEW_MAX_ENTRIES = 24;
+    static final int PREVIEW_MAX_ENTRIES = 48;
     private static final Object PREVIEW_LOCK = new Object();
     private static final int MAX_MEMORY_BITMAPS = 12;
     private static final Object MEMORY_BITMAP_LOCK = new Object();

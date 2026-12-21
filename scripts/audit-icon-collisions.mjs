@@ -151,8 +151,12 @@ export function auditIconSamples(samples) {
       const sameMatchTarget = Boolean(
         a.actionId && b.actionId && a.actionId === b.actionId && a.direction === b.direction
       );
+      const isDedicatedLockUnlockPair =
+        (a.actionId === 'lock' && b.actionId === 'unlock') ||
+        (a.actionId === 'unlock' && b.actionId === 'lock');
       const sameActionOppositeDir = Boolean(
-        a.actionId && b.actionId && a.actionId === b.actionId && a.direction !== b.direction
+        a.actionId && b.actionId &&
+        ((a.actionId === b.actionId && a.direction !== b.direction) || isDedicatedLockUnlockPair)
       );
 
       pairs.push({

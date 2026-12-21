@@ -431,7 +431,7 @@ final class WidgetIcons {
             diffBestCost += Math.abs(a - ba);
             diffSecondCost += Math.abs(a - sa);
         }
-        int minDiffPixels = Math.max(6, sample.length / 192);
+        int minDiffPixels = Math.max(6, sample.length / 384);
         return diffPixels >= minDiffPixels
                 && diffBestCost <= diffPixels * 48L
                 && diffSecondCost - diffBestCost >= diffPixels * 96L
