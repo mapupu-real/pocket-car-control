@@ -1,0 +1,30 @@
+name: build-vivo-watch
+on:
+  workflow_dispatch:
+  push:
+    paths: ['vivo/watch/**', 'scripts/build-vivo-watch.sh', '.github/workflows/build-vivo-watch.yml']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Fetch blueos-pack toolchain
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release download tools-blueos-pack --repo ${{ github.repository }} --pattern 'blueos-pack.zip' --dir /tmp/toolchain
+          mkdir -p /tmp/toolchain/pack && cd /tmp/toolchain/pack && unzip -q ../blueos-pack.zip
+          ls /tmp/toolchain/pack/blueos-pack/bin/index.js
+      - name: Install packager deps
+        run: cd /tmp/toolchain/pack/blueos-pack && npm install --ignore-scripts --no-audit --no-fund
+      - name: Build rpk
+        env:
+          BLUEOS_PACK_DIR: /tmp/toolchain/pack/blueos-pack
+          VIVO_SIGN_CERT_PEM_CONTENT: ${{ secrets.VIVO_SIGN_CERT_PEM }}
+          VIVO_SIGN_PRIVATE_PEM_CONTENT: ${{ secrets.VIVO_SIGN_PRIVATE_PEM }}
+        run: bash scripts/build-vivo-watch.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vivo-watch-rpk
+          path: artifacts/vivo/*
