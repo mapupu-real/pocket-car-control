@@ -65,7 +65,7 @@ Android 手机应用「**口袋车控**」支持托管读取 **4 个内置品牌
 | **乐道** | `v1` | `com.nio.alps`（`RbAppWidgetProvider2x4` 4×2） | 纯电续航、电量、双行状态与相对时间；双槽矢量轮廓识别车锁、空调、后备箱、车窗、寻车、车辆守卫（哨兵） | `ONVO_EXTERNAL` |
 | **零跑** | `v2` | `com.dahua.leapmotor`（`AlphaWidgetProvider` 4×2 车主大组件） | **需跳官方App（手机解锁态配合语音/快捷磁贴可用）**；纯电/增程双续航、三态油电条、相对时间；独立解锁、独立闭锁、空调、后备箱 | `LEAPMOTOR_EXTERNAL` |
 | **岚图** | `v1` | `com.voyah.fassistant`（`BigCarWidgetProviderNewStyle` 新版 4×2） | 综合与纯电/插混续航、电量、多通道时间；车锁、车窗、寻车及可选空调（跳过扫一扫入口） | `VOYAH_EXTERNAL` |
-| **比亚迪** | `v1` | `com.byd.aeri.caranywhere`（标准 4×2 `WidgetProvider`） | 纯电与 DM 混动综合续航、电量/油量、充电剩余提示；深浅色兼容解锁、闭锁、空调、后备箱、关窗、寻车 | `BYD_EXTERNAL` |
+| **比亚迪** | `v2` | `com.byd.aeri.caranywhere`（标准 4×2 `WidgetProvider`） | 纯电与 DM 混动综合续航、电量/油量、充电剩余提示；深浅色兼容解锁、闭锁、空调、一键熄火、后备箱、关窗、寻车（远程启动由开启空调联动） | `BYD_EXTERNAL` |
 | **奇瑞汽车** | `v2` | `com.digitalmall.chery`（4×2 `MyWidgetProviderM`，兼容标准与 MIUI 布局） | **需跳官方App（手机解锁态配合语音/快捷磁贴可用）**；C-DM 混动/纯电/燃油续航、油电百分比与状态提示；车锁、空调、发动机、后备箱、车窗、天窗、寻车 | `CHERY_EXTERNAL` |
 | **阿维塔** | `v1` | `com.avatar.buyer.client`（4×2 `CarWidgetProvider`） | 纯电/增程综合及分项续航、电量、哨兵与状态提示；车锁、空调、车窗、后备箱、前备厢、寻车 | `AVATR_EXTERNAL` |
 | **小鹏汽车** | `v1` | `com.xiaopeng.mycarinfo`（新版 4×2 `WidgetProviderWideV2`，兼容标准/浅色/深色） | 纯电与超级增程续航、电量；车锁、空调、极速降温、极速升温、智能除味、车窗、后备箱、哨兵模式、寻车 | `XPENG_EXTERNAL` |

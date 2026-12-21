@@ -202,11 +202,11 @@ public final class CheryBrandPackTest {
         assertNull(ControlIcons.targetInkRgb(monoDark, true));
     }
 
-    @Test public void supportsCheryMiHomeAndOppoVoiceIncludingEngineAndSunroof() throws Exception {
+    @Test public void supportsCheryDirectionalTrunkEngineClimateVoiceAndQuickTiles() throws Exception {
         BrandConfig chery = new BrandConfig(BrandPack.parse(cheryJson()));
         assertEquals(BrandConfig.CHERY_NAMESPACE, chery.namespace);
         assertTrue(MiHomeVoice.supported(chery.namespace));
-        assertEquals(12, MiHomeVoice.commands(chery.namespace).length);
+        assertEquals(18, MiHomeVoice.commands(chery.namespace).length);
 
         MiHomeVoice miHome = new MiHomeVoice();
         var engine = miHome.parse(chery, new VoiceAdapter.Notice(
@@ -215,6 +215,42 @@ public final class CheryBrandPackTest {
         assertEquals(CarAction.ENGINE, engine.action());
         assertNull(engine.direction());
         assertEquals(ActionRouter.VoiceRoute.LEGACY_MI_HOME_CONTROL, ActionRouter.classifyVoice(engine, chery));
+
+        var engineOpen = miHome.parse(chery, new VoiceAdapter.Notice(
+                MiHomeVoice.PACKAGE, "1a", 1000L, "CHERY_EXTERNAL:ENGINE_OPEN", null, null));
+        assertNotNull(engineOpen);
+        assertEquals(CarAction.ENGINE, engineOpen.action());
+        assertEquals(ControlDirection.OPEN, engineOpen.direction());
+
+        var engineClose = miHome.parse(chery, new VoiceAdapter.Notice(
+                MiHomeVoice.PACKAGE, "1b", 1000L, "CHERY_EXTERNAL:ENGINE_CLOSE", null, null));
+        assertNotNull(engineClose);
+        assertEquals(CarAction.ENGINE, engineClose.action());
+        assertEquals(ControlDirection.CLOSE, engineClose.direction());
+
+        var trunkOpen = miHome.parse(chery, new VoiceAdapter.Notice(
+                MiHomeVoice.PACKAGE, "2a", 1000L, "CHERY_EXTERNAL:TRUNK_OPEN", null, null));
+        assertNotNull(trunkOpen);
+        assertEquals(CarAction.TRUNK, trunkOpen.action());
+        assertEquals(ControlDirection.OPEN, trunkOpen.direction());
+
+        var trunkClose = miHome.parse(chery, new VoiceAdapter.Notice(
+                MiHomeVoice.PACKAGE, "2b", 1000L, "CHERY_EXTERNAL:TRUNK_CLOSE", null, null));
+        assertNotNull(trunkClose);
+        assertEquals(CarAction.TRUNK, trunkClose.action());
+        assertEquals(ControlDirection.CLOSE, trunkClose.direction());
+
+        var climateOpen = miHome.parse(chery, new VoiceAdapter.Notice(
+                MiHomeVoice.PACKAGE, "2c", 1000L, "CHERY_EXTERNAL:CLIMATE_OPEN", null, null));
+        assertNotNull(climateOpen);
+        assertEquals(CarAction.CLIMATE, climateOpen.action());
+        assertEquals(ControlDirection.OPEN, climateOpen.direction());
+
+        var climateClose = miHome.parse(chery, new VoiceAdapter.Notice(
+                MiHomeVoice.PACKAGE, "2d", 1000L, "CHERY_EXTERNAL:CLIMATE_CLOSE", null, null));
+        assertNotNull(climateClose);
+        assertEquals(CarAction.CLIMATE, climateClose.action());
+        assertEquals(ControlDirection.CLOSE, climateClose.direction());
 
         var sunroof = miHome.parse(chery, new VoiceAdapter.Notice(
                 MiHomeVoice.PACKAGE, "2", 1000L, "CHERY_EXTERNAL:SUNROOF", null, null));
@@ -238,21 +274,62 @@ public final class CheryBrandPackTest {
         assertNull(miHome.parse(chery, new VoiceAdapter.Notice(
                 MiHomeVoice.PACKAGE, "5", 1000L, "CHERY_EXTERNAL:SENTRY", null, null)));
 
-        // Verify MiHomeCommandList resolves configured ENGINE and SUNROOF slots on Chery
+        // Verify Chery trunk preserves icon direction (tailgate_off -> OPEN, tailgate_on -> CLOSE)
+        // for directional voice & Quick Settings tiles while keeping target.direction == null for v1 wear protocol.
         int cardId = 42;
+        for (String iconName : List.of("tailgate_off", "tailgate_on")) {
+            var match = chery.controls.icons().get(iconName);
+            ControlDirection display = GalaxyWidgets.resolveDisplayDirection(chery, CarAction.TRUNK, match, null);
+            assertEquals(match.direction(), display);
+            var target = new BrandAdapter.Target(BrandConfig.Brand.EXTERNAL, cardId, 1L, "car_action3", iconName,
+                    display == ControlDirection.OPEN ? "开启尾门" : "关闭尾门", "", null, null, 1000L);
+            var trunkControl = new BrandAdapter.Control(target, "", "", "", display);
+            assertNull(trunkControl.target().direction());
+            assertEquals(display, trunkControl.wearDirection());
+
+            boolean expectOpen = display == ControlDirection.OPEN;
+            assertEquals(expectOpen, trunkOpen.directionBlock(trunkControl.wearDirection()).isEmpty());
+            assertEquals(!expectOpen, trunkClose.directionBlock(trunkControl.wearDirection()).isEmpty());
+
+            var trunkTile = QuickSettingsTilePolicy.evaluate(CarAction.TRUNK, true, trunkControl);
+            if (expectOpen) {
+                assertEquals(QuickSettingsTilePolicy.TileState.INACTIVE, trunkTile.state());
+                assertEquals("已关闭 · 点击开启", trunkTile.subtitle());
+            } else {
+                assertEquals(QuickSettingsTilePolicy.TileState.ACTIVE, trunkTile.state());
+                assertEquals("已开启 · 点击关闭", trunkTile.subtitle());
+            }
+        }
+
+        // Verify MiHomeCommandList resolves configured ENGINE, TRUNK and SUNROOF slots on Chery
+        var trunkClosedDisplay = GalaxyWidgets.resolveDisplayDirection(
+                chery, CarAction.TRUNK, chery.controls.icons().get("tailgate_off"), null);
         Map<CarAction, BrandAdapter.Control> controls = Map.of(
                 CarAction.ENGINE, new BrandAdapter.Control(new BrandAdapter.Target(
-                        BrandConfig.Brand.EXTERNAL, cardId, 1L, "car_action1", "fp1", "发动机", "",
+                        BrandConfig.Brand.EXTERNAL, cardId, 1L, "car_action1", "fp1", "开启发动机", "",
                         ControlDirection.OPEN, null, 1000L), ""),
                 CarAction.SUNROOF, new BrandAdapter.Control(new BrandAdapter.Target(
-                        BrandConfig.Brand.EXTERNAL, cardId, 1L, "car_action2", "fp2", "天窗", "",
-                        ControlDirection.CLOSE, null, 1000L), "")
+                        BrandConfig.Brand.EXTERNAL, cardId, 1L, "car_action2", "fp2", "关闭天窗", "",
+                        ControlDirection.CLOSE, null, 1000L), ""),
+                CarAction.TRUNK, new BrandAdapter.Control(new BrandAdapter.Target(
+                        BrandConfig.Brand.EXTERNAL, cardId, 1L, "car_action3", "fp3", "开启尾门", "",
+                        null, null, 1000L), "", "", "", trunkClosedDisplay)
         );
         MiHomeCommandList.Snapshot snapshot = MiHomeCommandList.read(
-                chery, cardId, true, Set.of("car_action1", "car_action2"), controls);
+                chery, cardId, true, Set.of("car_action1", "car_action2", "car_action3"), controls);
         assertEquals(MiHomeCommandList.CardState.READABLE, snapshot.state());
         assertTrue(snapshot.rows().stream().anyMatch(
                 r -> "CHERY_EXTERNAL:ENGINE".equals(r.code()) && "已配置".equals(r.status())));
+        assertTrue(snapshot.rows().stream().anyMatch(
+                r -> "CHERY_EXTERNAL:ENGINE_OPEN".equals(r.code()) && "已配置".equals(r.status())));
+        assertTrue(snapshot.rows().stream().anyMatch(
+                r -> "CHERY_EXTERNAL:ENGINE_CLOSE".equals(r.code()) && "已配置 · 当前方向不可用".equals(r.status())));
+        assertTrue(snapshot.rows().stream().anyMatch(
+                r -> "CHERY_EXTERNAL:TRUNK".equals(r.code()) && "已配置".equals(r.status())));
+        assertTrue(snapshot.rows().stream().anyMatch(
+                r -> "CHERY_EXTERNAL:TRUNK_OPEN".equals(r.code()) && "已配置".equals(r.status())));
+        assertTrue(snapshot.rows().stream().anyMatch(
+                r -> "CHERY_EXTERNAL:TRUNK_CLOSE".equals(r.code()) && "已配置 · 当前方向不可用".equals(r.status())));
         assertTrue(snapshot.rows().stream().anyMatch(
                 r -> "CHERY_EXTERNAL:SUNROOF".equals(r.code()) && "已配置".equals(r.status())));
 
