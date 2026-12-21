@@ -177,15 +177,30 @@ if ($VivoTag) {
       </li>
 "@
     }
-    $null = Copy-VerifiedRelease $VivoTag $vivoAssets
+    $vivoVerifiedAssets = @(Copy-VerifiedRelease $VivoTag $vivoAssets)
+    $vivoManifestDir = Join-Path $OutputDir 'vivo'
+    New-Item -ItemType Directory -Path $vivoManifestDir -Force | Out-Null
+    $vivoNotesFile = Join-Path (Join-Path $ArtifactsDir $VivoTag) 'RELEASE-NOTES.md'
+    $vivoNotes = if (Test-Path -LiteralPath $vivoNotesFile -PathType Leaf) {
+        (Get-Content -LiteralPath $vivoNotesFile -Raw).Trim()
+    } else { '' }
+    $vivoRelease = [ordered]@{
+        tag_name = $VivoTag
+        name = "v$vivoVersion"
+        draft = $false
+        prerelease = $true
+        body = $vivoNotes
+        assets = $vivoVerifiedAssets
+    }
+    [IO.File]::WriteAllText((Join-Path $vivoManifestDir 'latest.json'), ($vivoRelease | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
     $vivoCard = @"
 
   <div class="card card-beta">
-    <p class="section-title">实验性测试版 · 独立下载</p>
+    <p class="section-title">蓝河手表体验版 · 独立下载</p>
     <ul>
       <li id="vivo-beta" class="pkg">
-        <a class="pkg-link" href="./$VivoTag/$vivoAssetName">vivo 蓝河手表测试版 RPK v$vivoVersion</a><span class="badge badge-beta">内测</span>
-        <span class="desc">适配 vivo WATCH / iQOO WATCH 蓝河系统系列（内测 / 实验状态，未纳入安装助手自动更新）。配套手机端需开启 BLE 同步开关使用。</span>
+        <a class="pkg-link" href="./$VivoTag/$vivoAssetName">腕上车控 vivo 蓝河手表版 RPK v$vivoVersion</a><span class="badge badge-beta">独立体验版</span>
+        <span class="desc">适配 vivo WATCH 3 / 5 / 6 / GT 与 iQOO WATCH 蓝河系统系列（圆屏与方屏自适应，未纳入安装助手自动更新）。手机端直接安装上方正式版「口袋车控」即可（无需独立手机包），表端通过 OrbitV 蓝牙安装后在手机端「穿戴设备」启动通信。</span>
         <span class="desc"><a href="./$VivoTag/SHA256SUMS.txt">SHA-256 校验</a> · 独立标签 $VivoTag</span>
       </li>
 $vivoPhoneItem
