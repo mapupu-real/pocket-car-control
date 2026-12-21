@@ -1,0 +1,220 @@
+{
+  "schema": 2,
+  "id": "HONGQI",
+  "name": "红旗",
+  "version": 1,
+  "minPhoneVersionCode": 197,
+  "officialVersionName": "6.1.01",
+  "packageName": "com.sunao.qm.qm_android",
+  "provider": "com.qiming.hqzl.control.appwidget.VehStateAppWidget4x2Provider",
+  "officialVersion": 2026120213,
+  "certificate": "92d90f16d159a838317f42347efbab5cc361b6f2701c42a9227ffd2b0f1d8eae",
+  "layout": "control_app_widget_veh_state_4x2",
+  "icon": {
+    "path": "hongqi/v1/icon.webp",
+    "sha256": "0486be20978aa4471affa52d507a575617910db4ab24a414a815389f0d1ce442"
+  },
+  "changeNotes": "新增红旗智联 6.1.01 4x2 车况车控小组件（VehStateAppWidget4x2Provider）试装适配：支持奇淼字体位图总续航、油电续航与进度条、更新时间及车型图同步，兼容红旗 2.0/1.0/E-QM5 共 10 项后台车控、米家/小布语音与快捷磁贴（请保持红旗智联后台运行）。",
+  "fields": {
+    "vehicleImage": [
+      "iv_car_4_2",
+      "iv_car"
+    ],
+    "login": "iv_visitor",
+    "total": "tv_value",
+    "totalUnit": "tv_km",
+    "electric": [
+      "tv_percent_e",
+      "tv_percent_e_single"
+    ],
+    "battery": [
+      "tv_percent_e",
+      "tv_percent_e_single"
+    ],
+    "electricBars": [
+      "progress_percent_e",
+      "progress_percent_e_single"
+    ],
+    "fuel": [
+      "tv_percent",
+      "tv_percent_single"
+    ],
+    "fuelPercent": [
+      "tv_percent",
+      "tv_percent_single"
+    ],
+    "fuelBars": [
+      "progress_percent",
+      "progress_percent_single"
+    ],
+    "charge": "tv_charge",
+    "motion": "tv_warning",
+    "time": "tv_time"
+  },
+  "controls": {
+    "profile": "icon_buttons",
+    "vehicleContainer": "rl_content",
+    "alternateLayout": "control_app_widget_veh_state_4x4",
+    "refresh": [
+      "ib_refresh",
+      "flipper",
+      "ll_logo",
+      "tv_time"
+    ],
+    "iconPrefix": "control_widget_icon_",
+    "timePrecision": "minute",
+    "slots": [
+      {
+        "container": "item_1",
+        "icon": "iv_func_icon_1"
+      },
+      {
+        "container": "item_2",
+        "icon": "iv_func_icon_2"
+      },
+      {
+        "container": "item_3",
+        "icon": "iv_func_icon_3"
+      },
+      {
+        "container": "item_4",
+        "icon": "iv_func_icon_4"
+      },
+      {
+        "container": "btn_lock",
+        "icon": "iv_lock"
+      },
+      {
+        "container": "btn_air",
+        "icon": "iv_air"
+      },
+      {
+        "container": "btn_engine",
+        "icon": "iv_engine"
+      },
+      {
+        "container": "btn_window",
+        "icon": "iv_window"
+      },
+      {
+        "container": "btn_find_car",
+        "icon": "iv_find_car"
+      },
+      {
+        "container": "btn_eqm5_lock",
+        "icon": "iv_eqm5_lock"
+      },
+      {
+        "container": "btn_eqm5_air",
+        "icon": "iv_eqm5_air"
+      }
+    ],
+    "actions": [
+      {
+        "id": "lock",
+        "label": "车锁",
+        "unlock": [
+          "control2_ctrl_item_cmd_lock_normal_widget",
+          "control_widget_icon_lock"
+        ],
+        "lock": [
+          "control2_ctrl_item_cmd_lock_selected_widget",
+          "control_widget_icon_unlock"
+        ]
+      },
+      {
+        "id": "climate",
+        "label": "空调",
+        "open": [
+          "control_widget_icon_air_closed"
+        ],
+        "close": [
+          "control_widget_icon_air_open"
+        ]
+      },
+      {
+        "id": "engine",
+        "label": "发动机",
+        "open": [
+          "control2_ctrl_item_cmd_engine_normal_widget",
+          "control_widget_icon_engine_closed"
+        ],
+        "close": [
+          "control2_ctrl_item_cmd_engine_selected_widget",
+          "control_widget_icon_engine_opened"
+        ]
+      },
+      {
+        "id": "window_open",
+        "label": "车窗",
+        "open": [
+          "control2_ctrl_item_cmd_win_normal_widget",
+          "control_widget_icon_window_closed"
+        ],
+        "close": [
+          "control2_ctrl_item_cmd_win_selected_widget",
+          "control2_ctrl_item_cmd_win_ventilation_widget",
+          "control_widget_icon_window_open"
+        ]
+      },
+      {
+        "id": "trunk",
+        "label": "后备箱",
+        "open": [
+          "control2_ctrl_item_cmd_trunk_normal_widget"
+        ],
+        "close": [
+          "control2_ctrl_item_cmd_trunk_selected_widget"
+        ]
+      },
+      {
+        "id": "sunroof",
+        "label": "天窗",
+        "open": [
+          "control2_ctrl_item_cmd_sunroof_normal_widget"
+        ],
+        "close": [
+          "control2_ctrl_item_cmd_sunroof_selected_widget"
+        ]
+      },
+      {
+        "id": "charge_port",
+        "label": "充电口盖",
+        "open": [
+          "control2_ctrl_item_cmd_charge_port_normal_widget"
+        ],
+        "close": [
+          "control2_ctrl_item_cmd_charge_port_selected_widget"
+        ]
+      },
+      {
+        "id": "sentry",
+        "label": "哨兵模式",
+        "open": [
+          "control2_ctrl_item_cmd_sentry_normal_widget"
+        ],
+        "close": [
+          "control2_ctrl_item_cmd_sentry_selected_widget"
+        ]
+      },
+      {
+        "id": "li_remote",
+        "label": "授权驾驶",
+        "open": [
+          "control2_ctrl_item_cmd_auth_start_normal_widget"
+        ],
+        "close": [
+          "control2_ctrl_item_cmd_auth_start_selected_widget"
+        ]
+      },
+      {
+        "id": "find",
+        "label": "寻车",
+        "tap": [
+          "control_widget_icon_findcar",
+          "control2_flash_whistle"
+        ]
+      }
+    ]
+  }
+}

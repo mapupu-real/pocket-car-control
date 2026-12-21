@@ -40,7 +40,7 @@ record BrandPack(String id, String name, int version, String packageName, String
             "^(?:更新于[:：]?|更新时间[:：]?|更新[:：]|今天|updated\\s+(?:on|at)\\s*) *", Pattern.CASE_INSENSITIVE);
     private static final Pattern DATED_SECONDS = Pattern.compile("(.* [0-9]{1,2}:[0-5][0-9]):([0-5][0-9])");
     private static final Pattern UNAVAILABLE = Pattern.compile(
-            "未登录|登录已?失效|未选择车辆|无可用车辆|暂无车辆|无车辆|未绑定|离线|升级中|OTA|不可用|当前车辆不支持|车端已关闭数据分享|开启你的蔚来之旅|开启乐道之旅|开启您的爱车之旅|开启您的随车管家|绑定爱车并激活车控|暂时不支持此功能|维修中|开启您的爱车生活|车型适配中");
+            "未登录|登录已?失效|未选择车辆|无可用车辆|暂无车辆|无车辆|未绑定|离线|升级中|OTA|不可用|当前车辆不支持|车端已关闭数据分享|开启你的蔚来之旅|开启乐道之旅|开启您的爱车之旅|开启您的随车管家|绑定爱车并激活车控|暂时不支持此功能|维修中|开启您的爱车生活|车型适配中|开始探索红旗之旅");
 
     private record NormalizedStamp(String stamp, int seconds) {}
 
@@ -176,12 +176,13 @@ record BrandPack(String id, String name, int version, String packageName, String
         boolean optionalEnergyMeta = owner != null || (controls != null && controls.isIconButtons());
         List<String> batteries = resourceOrList(fields, "battery", optionalEnergyMeta);
         String battery = batteries.isEmpty() ? "" : batteries.get(0);
-        if (electric.isEmpty() && battery.isEmpty() && fuel.isEmpty() && fuelPercentField.isEmpty() && total.isEmpty()) {
-            throw new JSONException("缺少续航或能耗字段");
-        }
         String deputyFuel = optionalField(fields, "deputyFuel");
         List<String> electricBars = fields.has("electricBars") ? resources(fields, "electricBars") : List.of();
         List<String> fuelBars = fields.has("fuelBars") ? resources(fields, "fuelBars") : List.of();
+        if (electric.isEmpty() && battery.isEmpty() && fuel.isEmpty() && fuelPercentField.isEmpty() && total.isEmpty()
+                && electricBars.isEmpty() && fuelBars.isEmpty()) {
+            throw new JSONException("缺少续航或能耗字段");
+        }
         List<String> charges = resourceOrList(fields, "charge", optionalEnergyMeta);
         List<String> times = resourceOrList(fields, "time", false);
         return new BrandPack(id, field(value, "name", "[^\\p{C}]{1,24}"), version, packageName,
@@ -408,9 +409,10 @@ record BrandPack(String id, String name, int version, String packageName, String
                 electricPercent = bar;
             }
         }
+        boolean totalPlaceholder = !total.isEmpty() && text.apply(total).contains("--");
         if (electricPercent == null && !electricBars.isEmpty()) {
             Integer bar = progressPercent.apply(electricBars);
-            if (bar != null && (!percent.contains("--") || bar > 0)) {
+            if (bar != null && (bar > 0 || (!percent.contains("--") && !distance.contains("--") && !totalPlaceholder))) {
                 electricPercent = bar;
             }
         }
@@ -420,7 +422,7 @@ record BrandPack(String id, String name, int version, String packageName, String
         }
         if (fuelPercent == null && !fuelBars.isEmpty()) {
             Integer bar = progressPercent.apply(fuelBars);
-            if (bar != null && (!rawFuel.contains("--") || bar > 0)) {
+            if (bar != null && (bar > 0 || (!rawFuel.contains("--") && !totalPlaceholder))) {
                 fuelPercent = bar;
             }
         }
