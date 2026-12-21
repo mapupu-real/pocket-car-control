@@ -1,5 +1,13 @@
 # pocket-car-control 更新日志
 
+## 腕上车控 vivo 蓝河手表版 0.2.2（4）
+
+- 包含表端熄屏待机自动重连修复（#193）：
+  - 息屏时保持活跃 GATT 会话不断链，避免待机后被动断连。
+  - 广播重切前显式调用 `stopAdvertising()`，避开 `ALREADY_STARTED` 状态导致广播重启失败。
+  - 放宽 Doze / 后台静默容差至 180 秒。
+- 复用 `0.2.0` / `0.2.1` 同一套 Release 签名证书，可无缝覆盖升级；独立 `vivo` 通道严格隔离，请配合正式版口袋车控 `0.6.31`（`phone-v0.6.31`）及以上使用。
+
 ## 手机 0.6.31（199）
 
 - 新增多品牌通用蓝牙钥匙与可选关联车机蓝牙联动（#189）：新增 `GenericKeyAutomation`、`GenericKeyService` 与 `GenericKeyBindDialog`，支持动态覆盖吉利、极氪及非前台拉起品牌包；新增可选关联车机经典蓝牙（A2DP/HFP/ACL）防车内误锁抑制与 `ACL_DISCONNECTED` 10s 离车补锁辅助。
