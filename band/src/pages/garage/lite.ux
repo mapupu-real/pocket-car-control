@@ -285,6 +285,7 @@ export default createGaragePage({ lite: true })
 
   .watch-home-top {
   width: 100%;
+  flex-grow: 0;
   flex-direction: column;
   align-items: center;
 }

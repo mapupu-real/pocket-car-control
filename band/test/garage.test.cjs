@@ -3069,3 +3069,136 @@ test('noCarImage status reply evicts stale cached decorative car image and switc
   assert.equal(storage.has('car-image-cache'), false)
   assert.equal(files.has('internal://files/car_stale_lumo.png'), false)
 })
+
+test('Redmi Watch 6 single-screen BYD PHEV keeps electric and fuel readings across dynamic car-image and cache races', () => {
+  const indexUx = readFileSync(path.join(__dirname, '../src/pages/garage/index.ux'), 'utf8')
+  assert.match(indexUx, /<div class="square-summary" if="\{\{ hasRealCarImage \}\}">/)
+  assert.match(indexUx, /<div class="square-summary-no-car" if="\{\{ !hasRealCarImage \}\}">/)
+  assert.equal(indexUx.includes("hasRealCarImage ? 'square-summary' : 'square-summary-no-car'"), false)
+  assert.match(indexUx, /\.square-summary\s*\{[^}]*flex-direction:\s*row;/)
+  assert.match(indexUx, /\.square-energy-reading\s*\{[^}]*width:\s*100%;[^}]*flex-direction:\s*row;/)
+
+  const files = new Map()
+  const storage = new Map()
+  const redmi = start({
+    native: {
+      '@app-module/system.device': {
+        getInfo({ success }) { success({ screenWidth: 432, screenHeight: 514, screenShape: 'rect' }) }
+      },
+      '@app-module/system.storage': {
+        get({ key, success }) { success(storage.get(key) || '') },
+        set({ key, value, complete }) { storage.set(key, value); if (complete) complete() },
+        delete({ key, complete }) { storage.delete(key); if (complete) complete() }
+      },
+      '@app-module/system.file': {
+        writeArrayBuffer({ uri, buffer, success }) { files.set(uri, Buffer.from(buffer)); success() },
+        delete({ uri }) { files.delete(uri) }
+      }
+    }
+  })
+
+  function assertBydPhevSummary(link, expectCar) {
+    const flatNodes = shellElements(link, 'flatSingleShell')
+    assert.equal(flatNodes.some(node => node.classes.includes('square-summary')), expectCar)
+    assert.equal(flatNodes.some(node => node.classes.includes('square-summary-no-car')), !expectCar)
+    assert.equal(flatNodes.some(node => node.classes.includes('square-car')), expectCar)
+    assert.ok(flatNodes.some(node => node.text === '1128'))
+    assert.ok(flatNodes.some(node => node.text === '90%'))
+    assert.ok(flatNodes.some(node => node.text === '80%'))
+    assert.ok(flatNodes.some(node => node.classes.includes('square-fill-electric')))
+    assert.ok(flatNodes.some(node => node.classes.includes('square-fill-fuel')))
+  }
+
+  redmi.hello({ brand: 'BYD', brandName: '比亚迪', features: ['confirm', 'car_image', 'band_display'] })
+  redmi.reply({
+    brand: 'BYD',
+    brandName: '比亚迪',
+    brandControls: true,
+    mapped: ['lock', 'climate', 'windows', 'horn'],
+    available: ['lock', 'climate', 'windows', 'horn'],
+    carImageHash: 'byd_phev_01',
+    carImageChunks: 1,
+    vehicle: { totalKm: 1128, electricPercent: 90, fuelPercent: 80, updatedAt: 1766027000000 }
+  })
+  assert.equal(redmi.page.showFlatSingle, true)
+  assert.equal(redmi.page.hasRealCarImage, false)
+  assertBydPhevSummary(redmi, false)
+
+  // Flip false -> true when car_image_reply finishes saving
+  assert.equal(redmi.sent.at(-1).data.type, 'car_image')
+  redmi.receive({
+    v: 1,
+    id: redmi.sent.at(-1).data.id,
+    type: 'car_image_reply',
+    hash: 'byd_phev_01',
+    index: 0,
+    total: 1,
+    data: 'YWJj'
+  })
+  assert.equal(redmi.page.hasRealCarImage, true)
+  assert.deepEqual({ ...redmi.page.cachedCarImage }, {
+    uri: 'internal://files/car_byd_phev_01.png',
+    hash: 'byd_phev_01',
+    brand: 'BYD'
+  })
+  assertBydPhevSummary(redmi, true)
+
+  // Flip true -> false when phone evicts decorative car image via noCarImage: true
+  redmi.page.syncStatus()
+  redmi.reply({
+    brand: 'BYD',
+    brandName: '比亚迪',
+    brandControls: true,
+    noCarImage: true,
+    mapped: ['lock', 'climate'],
+    available: ['lock', 'climate'],
+    vehicle: { totalKm: 1128, electricPercent: 90, fuelPercent: 80, updatedAt: 1766027010000 }
+  })
+  assert.equal(redmi.page.hasRealCarImage, false)
+  assertBydPhevSummary(redmi, false)
+
+  // Cold-start race: slow car-image-cache resolving after status reply already set brand='BYD' and queued imageSync
+  const raceStorage = new Map([
+    ['vehicle-snapshot', JSON.stringify({
+      brand: 'BYD', brandName: '比亚迪', updatedAt: 1766027010000,
+      totalKm: 1128, electricPercent: 90, fuelPercent: 80, mapped: ['lock', 'climate']
+    })],
+    ['car-image-cache', JSON.stringify({
+      hash: 'byd_cached_77', uri: 'internal://files/car_byd_cached_77.png', brand: 'BYD'
+    })]
+  ])
+  let deliverSlowCarCache = null
+  const raced = start({
+    native: {
+      '@app-module/system.device': {
+        getInfo({ success }) { success({ screenWidth: 432, screenHeight: 514, screenShape: 'rect' }) }
+      },
+      '@app-module/system.storage': {
+        get({ key, success }) {
+          if (key === 'car-image-cache') {
+            deliverSlowCarCache = () => success(raceStorage.get(key) || '')
+            return
+          }
+          success(raceStorage.get(key) || '')
+        },
+        set({ key, value, complete }) { raceStorage.set(key, value); if (complete) complete() }
+      }
+    }
+  })
+  raced.advance(400)
+  assert.equal(raced.page.brand, 'BYD')
+  assert.equal(raced.page.hasRealCarImage, false)
+  assertBydPhevSummary(raced, false)
+
+  deliverSlowCarCache()
+  assert.equal(raced.page.hasRealCarImage, true)
+  assert.equal(raced.page.carImageSrc, 'internal://files/car_byd_cached_77.png')
+  assertBydPhevSummary(raced, true)
+
+  // applyBrand() when brand is already 'BYD' re-binds cachedCarImage if carImageHash was previously cleared
+  raced.page.carImageHash = ''
+  raced.page.carImageSrc = ''
+  raced.page.applyBrand('BYD', '比亚迪')
+  assert.equal(raced.page.carImageHash, 'byd_cached_77')
+  assert.equal(raced.page.hasRealCarImage, true)
+})
