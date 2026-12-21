@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {
   HOLD_STEPS,
   HOLD_STEP_MS,
+  PREFS_STORAGE_KEY,
   SNAPSHOT_STORAGE_KEY,
   createGarageController
 } from '../src/lib/garage-controller.mjs'
@@ -125,6 +126,7 @@ test('isolated startup restores cached vehicle reading or survives storage failu
   assert.equal(h1.getRender().isCached, true)
   assert.equal(h1.getRender().energyItems.length, 2)
   assert.equal(h1.getRender().roundCarImage, '/common/round-car/suv.png')
+  assert.equal(h1.getRender().autoExitEnabled, false, 'autoExitEnabled must default to false on BlueOS watches')
 
   const h2 = createHarness({ throwingStorage: true })
   h2.controller.onShow()
@@ -245,26 +247,41 @@ test('full handshake, Deepal v4 4-slot direction labels, secondary confirmation,
   assert.equal(cancelReq.type, 'cancel')
   assert.equal(cancelReq.token, token2)
   assert.equal(h.transport.exited, 1)
+  assert.equal(h.transport.closed, 0, 'onHide must NOT destroy native BLE GATT server')
   assert.equal(h.getKeepScreen(), false)
 })
 
-test('syncs phone theme (ridge night / day), two-page bandDisplay, stateless tapActions, live config push, long-press hold, and auto-exit', () => {
-  const h = createHarness({ deviceType: 'watch-square' })
+test('syncs phone theme, two-page bandDisplay, tapActions, live config push, and ignores phone autoExitSeconds unless enabled locally on watch', () => {
+  // Simulate upgrading from 0.2.0 storage where phone-v0.6.29 had poisoned autoExitEnabled: true / 10s
+  const legacyPoisonedPrefs = JSON.stringify({
+    twoPage: true,
+    bandDisplayRevision: 1,
+    autoExitEnabled: true,
+    autoExitSeconds: 10
+  })
+  const h = createHarness({
+    deviceType: 'watch-square',
+    initialStorage: { [PREFS_STORAGE_KEY]: legacyPoisonedPrefs }
+  })
   h.controller.onShow()
+  assert.equal(h.getRender().useTwoPage, true, 'preserves user twoPage preference across 0.2.0 -> 0.2.1 upgrade')
+  assert.equal(h.getRender().autoExitEnabled, false, 'discards 0.2.0 phone-poisoned 10s auto-exit flag')
+  assert.equal(h.getRender().autoExitSeconds, 30)
+
   h.controller.onConnectionChange(true)
 
-  // Phone replies with Ridge Night ("山脊营地 · 夜景"), single-page bandDisplay, autoExitSeconds: 33
+  // Phone-v0.6.29 replies with autoExitSeconds: 10 -> watch 0.2.1 MUST ignore it!
   h.controller.onPhoneMessage({
     v: 1,
     id: h.outbound[0].id,
     type: 'hello-reply',
-    phoneApp: '0.6.28',
+    phoneApp: '0.6.29',
     protocol: 1,
     brand: 'CHERY_EXTERNAL',
     brandName: '奇瑞汽车',
     haptics: true,
     trigger: 'dialog',
-    autoExitSeconds: 33,
+    autoExitSeconds: 10,
     theme: {
       themeId: 'ridge',
       mode: 'fixed',
@@ -278,10 +295,11 @@ test('syncs phone theme (ridge night / day), two-page bandDisplay, stateless tap
 
   assert.equal(h.getRender().themeArt, '/common/themes/rect/ridge-night.jpg')
   assert.equal(h.getRender().themeDay, false)
-  assert.equal(h.getRender().autoExitSeconds, 33)
+  assert.equal(h.getRender().autoExitEnabled, false, 'must ignore phone hello-reply autoExitSeconds')
+  assert.equal(h.getRender().autoExitSeconds, 30)
   assert.equal(h.getRender().useTwoPage, false)
 
-  // Status reply includes engine, sunroof, and stateless tap trunk (tapActions from PR #169)
+  // Status reply also carries autoExitSeconds: 10 from old phone -> still ignored
   h.controller.onPhoneMessage({
     v: 1,
     id: h.outbound[1].id,
@@ -290,6 +308,7 @@ test('syncs phone theme (ridge night / day), two-page bandDisplay, stateless tap
     brand: 'CHERY_EXTERNAL',
     brandName: '奇瑞汽车',
     vehicleName: '风云 T9',
+    autoExitSeconds: 10,
     mapped: ['lock', 'engine', 'sunroof', 'trunk'],
     available: ['lock', 'engine', 'sunroof', 'trunk'],
     tapActions: ['trunk'],
@@ -321,6 +340,7 @@ test('syncs phone theme (ridge night / day), two-page bandDisplay, stateless tap
   assert.equal(dayState.themeDay, true)
   assert.equal(dayState.themeArt, '/common/themes/rect/ridge-day.jpg')
   assert.equal(dayState.heroCompact, true)
+  assert.equal(dayState.autoExitEnabled, false)
   assert.deepEqual(dayState.slots.map(s => s.label), ['上锁', '开发动机', '关天窗', '后备箱'])
   assert.equal(dayState.slots[1].icon, '/common/day-icons/lynk-engine.png')
   assert.equal(dayState.slots[2].icon, '/common/day-icons/lynk-sunroof.png')
@@ -330,9 +350,11 @@ test('syncs phone theme (ridge night / day), two-page bandDisplay, stateless tap
     v: 1,
     type: 'config',
     trigger: 'long_press',
-    haptics: true
+    haptics: true,
+    autoExitSeconds: 10
   })
   assert.equal(h.getRender().longPressEnabled, true)
+  assert.equal(h.getRender().autoExitEnabled, false)
 
   // Short tap in long_press mode prompts user to long-press
   h.controller.tapSlot('trunk')
@@ -366,9 +388,17 @@ test('syncs phone theme (ridge night / day), two-page bandDisplay, stateless tap
   h.controller.onSessionReset()
   assert.equal(h.outbound[h.outbound.length - 1].type, 'hello')
 
-  // Auto-exit fires after 33s hidden
+  // Screen off for 120s with default autoExitEnabled === false MUST NOT exit the app!
   h.controller.onHide()
-  h.advance(32000)
+  h.advance(120000)
+  assert.equal(h.getExitCount(), 0, 'watch must stay alive in background with GATT service intact')
+
+  // Only when user explicitly turns on local watch Settings auto-exit does it exit after 30s hidden
+  h.controller.onShow()
+  h.controller.setAutoExitEnabled(true)
+  assert.equal(h.getRender().autoExitEnabled, true)
+  h.controller.onHide()
+  h.advance(29000)
   assert.equal(h.getExitCount(), 0)
   h.advance(1500)
   assert.equal(h.getExitCount(), 1)

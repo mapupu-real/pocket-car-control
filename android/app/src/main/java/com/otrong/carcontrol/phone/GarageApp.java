@@ -1186,12 +1186,7 @@ public final class GarageApp extends Application {
                         hello.put("bandDisplay", bandDisplay.json()).put("autoExitSeconds", wearableAutoExitSeconds);
                     }
                     if (session.transport() == ModuleRegistry.Wear.BLUEOS_BLE) {
-                        hello.put("features", new JSONArray().put("confirm").put("cancel").put("refresh")
-                                .put(ThemeConfig.FEATURE).put(BandDisplay.FEATURE).put(BandMessage.COMPACT_EXECUTE_ACK));
-                        hello.put("theme", sanitizeBlueOsTheme(wearableThemeReply()))
-                                .put("bandDisplay", bandDisplay.json())
-                                .put("autoExitSeconds", wearableAutoExitSeconds);
-                        return hello;
+                        return applyBlueOsHelloFields(hello, sanitizeBlueOsTheme(wearableThemeReply()), bandDisplay.json());
                     }
                     hello.getJSONArray("features").put(BandMessage.COMPACT_EXECUTE_ACK).put(WearThemeSync.FEATURE);
                     return hello;
@@ -1289,13 +1284,7 @@ public final class GarageApp extends Application {
             if (session.transport() == ModuleRegistry.Wear.VELA) {
                 response.put("bandDisplay", bandDisplay.json()).put("autoExitSeconds", wearableAutoExitSeconds);
             } else if (session.transport() == ModuleRegistry.Wear.BLUEOS_BLE) {
-                response.remove("actionIcons");
-                response.remove("carImageHash");
-                response.remove("carImageChunks");
-                response.remove("noCarImage");
-                response.put("theme", sanitizeBlueOsTheme(wearableThemeReply()))
-                        .put("bandDisplay", bandDisplay.json())
-                        .put("autoExitSeconds", wearableAutoExitSeconds);
+                applyBlueOsStateFields(response, sanitizeBlueOsTheme(wearableThemeReply()), bandDisplay.json());
             }
             return response;
         });
@@ -1406,6 +1395,28 @@ public final class GarageApp extends Application {
         ActionRouter.ControlPause pause = actions.controlPause();
         return report.put("phoneConfirmation", pause == ActionRouter.ControlPause.PHONE_CONFIRM)
                 .put("controlPending", pause != ActionRouter.ControlPause.NONE);
+    }
+
+    static JSONObject applyBlueOsHelloFields(JSONObject hello, JSONObject sanitizedTheme, JSONObject bandDisplayJson)
+            throws JSONException {
+        hello.remove("autoExitSeconds");
+        hello.put("features", new JSONArray().put("confirm").put("cancel").put("refresh")
+                .put(ThemeConfig.FEATURE).put(BandDisplay.FEATURE).put(BandMessage.COMPACT_EXECUTE_ACK));
+        hello.put("theme", sanitizedTheme)
+                .put("bandDisplay", bandDisplayJson);
+        return hello;
+    }
+
+    static JSONObject applyBlueOsStateFields(JSONObject response, JSONObject sanitizedTheme, JSONObject bandDisplayJson)
+            throws JSONException {
+        response.remove("actionIcons");
+        response.remove("carImageHash");
+        response.remove("carImageChunks");
+        response.remove("noCarImage");
+        response.remove("autoExitSeconds");
+        response.put("theme", sanitizedTheme)
+                .put("bandDisplay", bandDisplayJson);
+        return response;
     }
 
     static boolean isDirectionUnknownBlock(BrandAdapter.Control control) {
