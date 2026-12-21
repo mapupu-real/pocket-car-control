@@ -180,12 +180,29 @@
       <stack class="{{ 'square-hero' + (layoutProfile === 'rect' ? ' flat-hero-rect' : '') }}" if="{{ hasRealCarImage }}">
         <image class="{{ 'square-car' + (layoutProfile === 'rect' ? ' flat-car-rect' : '') + (flatSingleTall ? ' flat-car-tall' : '') }}" src="{{ carImageSrc }}" @error="onCarImageError"></image>
       </stack>
-      <div class="{{ hasRealCarImage ? 'square-summary' : 'square-summary-no-car' }}">
-        <div class="{{ hasRealCarImage ? 'square-total' : 'square-total-no-car' }}">
-          <text class="{{ 'square-range' + (hasRealCarImage ? '' : ' square-range-no-car') + (total.length > 3 ? (hasRealCarImage ? ' square-range-compact' : ' square-range-no-car-compact') : '') + themeInk }}">{{ total }}</text>
+      <div class="square-summary" if="{{ hasRealCarImage }}">
+        <div class="square-total">
+          <text class="{{ 'square-range' + (total.length > 3 ? ' square-range-compact' : '') + themeInk }}">{{ total }}</text>
           <text class="{{ 'square-unit' + themeMuted }}" if="{{ total !== '—' }}">{{ totalUnit }}</text>
         </div>
-        <div class="{{ hasRealCarImage ? 'square-energy' : 'square-energy-no-car' }}" if="{{ rangeBreakdown.length }}">
+        <div class="square-energy" if="{{ rangeBreakdown.length }}">
+          <div class="square-energy-item" for="{{ rangeBreakdown }}" tid="id">
+            <div class="square-energy-reading">
+              <image class="square-icon" src="{{ themeIconPath + 'energy-' + $item.id + '.png' }}"></image>
+              <text class="{{ 'square-energy-value' + themeInk }}">{{ $item.value }}</text>
+            </div>
+            <div class="{{ 'square-track' + (themeDay ? ' square-track-day' : '') }}" if="{{ $item.percent !== null }}">
+              <div class="{{ 'square-fill square-fill-' + $item.id + (themeDay ? ' square-fill-' + $item.id + '-day' : '') }}" if="{{ $item.percent > 0 }}" style="width: {{ $item.percent }}%"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="square-summary-no-car" if="{{ !hasRealCarImage }}">
+        <div class="square-total-no-car">
+          <text class="{{ 'square-range square-range-no-car' + (total.length > 3 ? ' square-range-no-car-compact' : '') + themeInk }}">{{ total }}</text>
+          <text class="{{ 'square-unit' + themeMuted }}" if="{{ total !== '—' }}">{{ totalUnit }}</text>
+        </div>
+        <div class="square-energy-no-car" if="{{ rangeBreakdown.length }}">
           <div class="square-energy-item" for="{{ rangeBreakdown }}" tid="id">
             <div class="square-energy-reading">
               <image class="square-icon" src="{{ themeIconPath + 'energy-' + $item.id + '.png' }}"></image>
@@ -1480,6 +1497,7 @@ export default createGaragePage({ lite: false })
   padding: 11px 15px 0;
   flex-direction: column;
   align-items: center;
+  justify-content: flex-start;
 }
 
   .square-shell-classic {
@@ -1645,13 +1663,17 @@ export default createGaragePage({ lite: false })
   width: 306px;
   height: 49px;
   flex-shrink: 0;
+  flex-direction: row;
   align-items: center;
+  justify-content: flex-start;
 }
 
   .square-total {
   width: 127px;
   height: 49px;
   margin-right: 2px;
+  flex-shrink: 0;
+  flex-direction: row;
   align-items: flex-end;
 }
 
@@ -1676,17 +1698,22 @@ export default createGaragePage({ lite: false })
 
   .square-energy {
   flex: 1;
+  min-width: 0;
+  flex-direction: row;
   align-items: center;
 }
 
   .square-energy-item {
   flex: 1;
+  min-width: 0;
   margin-left: 6px;
   flex-direction: column;
 }
 
   .square-energy-reading {
+  width: 100%;
   height: 23px;
+  flex-direction: row;
   align-items: center;
 }
 
@@ -1928,6 +1955,7 @@ export default createGaragePage({ lite: false })
   width: 248px;
   height: 32px;
   margin-top: 4px;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
 }
@@ -2034,6 +2062,7 @@ export default createGaragePage({ lite: false })
 
   .round-summary {
   height: 25px;
+  margin-top: 0px;
 }
 
   .round-total {
@@ -2053,6 +2082,7 @@ export default createGaragePage({ lite: false })
 
   .round-energy {
   height: 23px;
+  margin-top: 0px;
 }
 
   .round-energy-item {
@@ -2096,6 +2126,8 @@ export default createGaragePage({ lite: false })
 
   .round-meta {
   height: 26px;
+  margin-top: 0px;
+  margin-bottom: 0px;
 }
 
   .round-refresh {

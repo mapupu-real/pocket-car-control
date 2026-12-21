@@ -752,6 +752,9 @@ export function createGaragePage(options = {}) {
       this.carImageUri = cached.uri
       this.carImageSrc = cached.uri
       this.carImageFromCache = true
+      if (this.imageSync && this.imageSync.hash === cached.hash && (!this.pending || this.pending.type !== 'car_image')) {
+        this.imageSync = null
+      }
     }
   },
 
@@ -2370,7 +2373,10 @@ export function createGaragePage(options = {}) {
   applyBrand(value, name) {
     const brand = this.normalizeBrand(value)
     this.externalBrandName = this.displayBrandName(name)
-    if (brand === this.brand) return
+    if (brand === this.brand) {
+      if (!this.carImageHash) this.resolveCarImageCache()
+      return
+    }
     this.brand = brand
     this.clearConfirmation()
     this.carImageUri = ""
@@ -2482,7 +2488,8 @@ export function createGaragePage(options = {}) {
       this.imageSync = null
       const imageBrand = this.brand
       saveCarImage(completedHash, base64Text, this.carImageUri, (uri, savedHash) => {
-        if (!this.visible || imageBrand !== this.brand) return
+        if (this.destroyed || imageBrand !== this.brand) return
+        this.cachedCarImage = { uri, hash: savedHash, brand: imageBrand }
         this.carImageHash = savedHash
         this.carImageUri = uri
         this.carImageSrc = uri
