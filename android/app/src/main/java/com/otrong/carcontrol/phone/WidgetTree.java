@@ -176,7 +176,11 @@ final class WidgetTree {
         if (config == BrandConfig.LYNKCO) {
             return named(root, "fr_sx") != null && named(root, "ll_loading_auth") == null;
         }
-        return (config == BrandConfig.GALAXY || config.controls != null) && loading(root);
+        return (config == BrandConfig.GALAXY || config == BrandConfig.ZEEKR || config.controls != null) && loading(root);
+    }
+
+    boolean transientStatusBannerVisible(View root) {
+        return config == BrandConfig.ZEEKR && named(root, "tv_action_status_update") != null;
     }
 
     View stalledRefreshTarget(ViewGroup root) {
