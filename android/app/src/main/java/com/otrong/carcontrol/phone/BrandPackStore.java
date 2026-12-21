@@ -40,7 +40,9 @@ final class BrandPackStore {
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEyrhaM+Fuh5yk1qRUOzfN20GciqyUxJF4CMg+adgN5FJsOZPIc/AYCP4eIYB3UU4h3BvPegE3Te0HF+ik/0LfBQ==",
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEnBEzvUi4yGe2y2wN8ZRFAx4qqHxWd3qKx4MKagOMCEe6uDx0SGCAU7aAzfvnp02CMZ7fPaIjpWq9uYKQDvhn0g==",
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECnCl6xAF8PuFO7gvKUr0m3/TWws6H26y0MQAAR1xbM0QznNuzs6Iq2Cm2Afdb0i2EAlFf1uk85gR65lcJ86mww==",
-            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEN0ZvunQBKF8ajR78+ZbgXe0FS/+FnGhX8+hOw5m6j106vWnM3RN5f1/rt/TKgfdHLQfFm0jOVkfI12WyuwnegQ=="
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEN0ZvunQBKF8ajR78+ZbgXe0FS/+FnGhX8+hOw5m6j106vWnM3RN5f1/rt/TKgfdHLQfFm0jOVkfI12WyuwnegQ==",
+            // Unified long-term brand-pack signing key (kid 50d365f3cdc03364); private half in GitHub Actions secret BRANDPACK_SIGN_KEY_PEM.
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzyS2RH57vhtDdOAenxT0i+3PCY2TDMJwmww2JNePHmmZSxiJK7VBMzVW7pjoQxffRSiNiYtNSvSYpdoiKlMjOw=="
     );
 
     record TrustedKey(String kid, PublicKey publicKey) {}

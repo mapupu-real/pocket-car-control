@@ -1,0 +1,67 @@
+name: sign-brand-pack
+
+# Sign brand packs with the unified long-term key (secret BRANDPACK_SIGN_KEY_PEM,
+# kid 50d365f3cdc03364). Manual trigger only. Packs signed here require a phone
+# build that trusts the unified public key (versionCode >= 203); set each pack's
+# minPhoneVersionCode accordingly in its rules JSON before signing.
+on:
+  workflow_dispatch:
+    inputs:
+      packs:
+        description: 'Space-separated rules files, e.g. "aion.json arcfox.json"'
+        required: true
+        type: string
+      min_phone_version_code:
+        description: 'Optional: set minPhoneVersionCode to this value before signing'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sign packs
+        env:
+          BRANDPACK_SIGN_KEY_PEM: ${{ secrets.BRANDPACK_SIGN_KEY_PEM }}
+          PACKS: ${{ inputs.packs }}
+          MIN_CODE: ${{ inputs.min_phone_version_code }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$BRANDPACK_SIGN_KEY_PEM" > /tmp/bp-key.pem
+          trap 'rm -f /tmp/bp-key.pem' EXIT
+          openssl pkey -in /tmp/bp-key.pem -pubout -outform DER -out /tmp/bp-pub.der
+          KID=$(sha256sum /tmp/bp-pub.der | cut -c1-16)
+          echo "kid=$KID"
+          for rules in $PACKS; do
+            path="brand-packs/$rules"
+            test -f "$path"
+            if [ -n "$MIN_CODE" ]; then
+              jq --argjson v "$MIN_CODE" '.minPhoneVersionCode = $v' "$path" > /tmp/rules.json
+              mv /tmp/rules.json "$path"
+            fi
+            base=$(basename "$rules" .json)
+            version=$(jq -r '.version' "$path")
+            out="brand-packs/${base}-v${version}.brandpack"
+            openssl dgst -sha256 -sign /tmp/bp-key.pem -out /tmp/bp-sig.bin "$path"
+            jq -n --arg kid "$KID" \
+                  --arg payload "$(base64 -w0 "$path")" \
+                  --arg signature "$(base64 -w0 /tmp/bp-sig.bin)" \
+                  '{kid:$kid,payload:$payload,signature:$signature}' > "$out"
+            echo "signed $out (minPhoneVersionCode=$(jq -r '.minPhoneVersionCode' "$path"))"
+          done
+      - name: Commit signed packs
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add brand-packs/
+          if git diff --cached --quiet; then
+            echo "no changes"
+          else
+            git commit -m "chore(brand-packs): sign with unified key (${{ inputs.packs }})"
+            git push
+          fi
