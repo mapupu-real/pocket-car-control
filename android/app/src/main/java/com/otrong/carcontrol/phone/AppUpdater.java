@@ -1,0 +1,675 @@
+package com.otrong.carcontrol.phone;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import javax.net.ssl.HttpsURLConnection;
+
+/**
+ * Manifest parsing, version comparison, cooldown/skip policy, SHA-256 verification,
+ * and APK v3.1 rotation-safe signing compatibility checks for in-app updates.
+ */
+final class AppUpdater {
+    static final String MIRROR_BASE = "https://car.otrong.com";
+    static final String UPDATES_MANIFEST_URL = MIRROR_BASE + "/updates/latest.json";
+    static final String VIVO_MANIFEST_URL = MIRROR_BASE + "/vivo/latest.json";
+    static final String OFFICIAL_SITE_URL = "https://otrong.com/";
+    static final String VIVO_DOWNLOAD_URL = "https://otrong.com/?tab=download&device=vivo";
+    static final String INSTALLER_PACKAGE = "com.otrong.carcontrol.installer";
+    static final String APK_PROVIDER_AUTHORITY = "com.otrong.carcontrol.phone.updates";
+    static final String PHONE_ASSET_NAME = "pocket-car-control.apk";
+    static final String WEAR_WATCH_ASSET_NAME = "wrist-car-control-watch.apk";
+    static final String WEAR_BAND_ASSET_NAME = "wrist-car-control.rpk";
+    static final String WEAR_LITE_ASSET_NAME = "wrist-car-control-lite.rpk";
+
+    static final String PHONE_TAG_PREFIX = "phone-v";
+    static final String WEAR_TAG_PREFIX = "wear-v";
+    static final String VIVO_TAG_PREFIX = "vivo-v";
+
+    static final String PREFS_NAME = "app_updater";
+    static final String KEY_LAST_AUTO_CHECK_MS = "last_auto_check_ms";
+    static final String KEY_SKIPPED_PHONE_VERSION = "skipped_phone_version";
+    static final String KEY_SKIPPED_WEAR_VERSION = "skipped_wear_version";
+
+    static final long AUTO_CHECK_COOLDOWN_MS = 12L * 60L * 60L * 1000L;
+    static final int MAX_MANIFEST_BYTES = 512 * 1024;
+    static final int MAX_SHA256_SUMS_BYTES = 128 * 1024;
+    static final int MAX_APK_BYTES = 32 * 1024 * 1024;
+    private static final int METADATA_TIMEOUT_SECONDS = 15;
+    private static final int DOWNLOAD_TIMEOUT_SECONDS = 120;
+    private static final int MAX_NOTES_CHARS = 4000;
+
+    private static final String DOWNLOAD_GITHUB = "https://github.com/zjs215/pocket-car-control/releases/download/";
+    private static final String LEGACY_DOWNLOAD_GITHUB = "https://github.com/zjs215/geely-band-control/releases/download/";
+
+    record ReleaseInfo(
+            String tag,
+            String version,
+            String name,
+            String body,
+            String assetName,
+            long assetSize,
+            String digestSha256,
+            String downloadUrl,
+            boolean isVivo
+    ) {}
+
+    record UpdatesManifest(ReleaseInfo phone, ReleaseInfo wear) {}
+
+    record CheckResult(ReleaseInfo phone, ReleaseInfo wear, ReleaseInfo vivo, String error) {}
+
+    interface ProgressListener {
+        void onProgress(int percent, long downloadedBytes, long totalBytes);
+    }
+
+    private AppUpdater() {}
+
+    static boolean isVersion(String value) {
+        return value != null && value.matches("[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}");
+    }
+
+    static String versionOfTag(String tag) {
+        if (tag == null) return "";
+        if (tag.startsWith(PHONE_TAG_PREFIX)) return tag.substring(PHONE_TAG_PREFIX.length());
+        if (tag.startsWith(WEAR_TAG_PREFIX)) return tag.substring(WEAR_TAG_PREFIX.length());
+        if (tag.startsWith(VIVO_TAG_PREFIX)) return tag.substring(VIVO_TAG_PREFIX.length());
+        if (tag.startsWith("v")) return tag.substring(1);
+        return "";
+    }
+
+    static int compareVersions(String first, String second) {
+        if (!isVersion(first) || !isVersion(second)) return 0;
+        String[] left = first.split("\\.");
+        String[] right = second.split("\\.");
+        for (int i = 0; i < 3; i++) {
+            int diff = Integer.compare(Integer.parseInt(left[i]), Integer.parseInt(right[i]));
+            if (diff != 0) return diff;
+        }
+        return 0;
+    }
+
+    static boolean isNewerVersion(String installedVersion, String availableVersion) {
+        return isVersion(installedVersion) && isVersion(availableVersion)
+                && compareVersions(availableVersion, installedVersion) > 0;
+    }
+
+    static boolean shouldRunAutoCheck(long lastCheckMs, long nowMs, long cooldownMs) {
+        if (cooldownMs <= 0 || lastCheckMs <= 0 || nowMs < lastCheckMs) return true;
+        return nowMs - lastCheckMs >= cooldownMs;
+    }
+
+    static boolean shouldPromptPhoneUpdate(String installedVersion,
+                                           String availableVersion,
+                                           String skippedVersion,
+                                           boolean manualCheck,
+                                           boolean screenReady,
+                                           boolean otherDialogShowing,
+                                           boolean coveredByOverlay) {
+        if (!isNewerVersion(installedVersion, availableVersion)) return false;
+        if (manualCheck) return true;
+        if (!screenReady || otherDialogShowing || coveredByOverlay) return false;
+        return !availableVersion.equals(skippedVersion == null ? "" : skippedVersion.trim());
+    }
+
+    static boolean shouldPromptWearUpdate(String installedWearVersion,
+                                          String availableWearVersion,
+                                          String skippedWearVersion,
+                                          boolean manualCheck,
+                                          boolean screenReady,
+                                          boolean otherDialogShowing,
+                                          boolean coveredByOverlay) {
+        // Never false-alarm when the watch's installed version cannot be read.
+        if (!isVersion(installedWearVersion) || !isNewerVersion(installedWearVersion, availableWearVersion)) {
+            return false;
+        }
+        if (manualCheck) return true;
+        if (!screenReady || otherDialogShowing || coveredByOverlay) return false;
+        return !availableWearVersion.equals(skippedWearVersion == null ? "" : skippedWearVersion.trim());
+    }
+
+    static boolean isSkippedVersion(SharedPreferences prefs, String key, String version) {
+        if (prefs == null || !isVersion(version)) return false;
+        return version.equals(prefs.getString(key, ""));
+    }
+
+    static void skipVersion(SharedPreferences prefs, String key, String version) {
+        if (prefs == null || !isVersion(version)) return;
+        prefs.edit().putString(key, version).apply();
+    }
+
+    static void recordAutoCheck(SharedPreferences prefs, long nowMs) {
+        if (prefs == null) return;
+        prefs.edit().putLong(KEY_LAST_AUTO_CHECK_MS, nowMs).apply();
+    }
+
+    static long lastAutoCheck(SharedPreferences prefs) {
+        return prefs == null ? 0L : prefs.getLong(KEY_LAST_AUTO_CHECK_MS, 0L);
+    }
+
+    static String wearDownloadUrl(boolean blueOsMode) {
+        return blueOsMode ? VIVO_DOWNLOAD_URL : OFFICIAL_SITE_URL;
+    }
+
+    static String sha256SumsUrl(ReleaseInfo release) {
+        return MIRROR_BASE + "/" + release.tag() + "/SHA256SUMS.txt";
+    }
+
+    static String formatNotes(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        String text = raw.replace("\r\n", "\n").replace('\r', '\n').trim();
+        if (text.isEmpty()) return "";
+        StringBuilder formatted = new StringBuilder(Math.min(text.length(), MAX_NOTES_CHARS));
+        int blankLines = 0;
+        for (String rawLine : text.split("\n", -1)) {
+            String line = rawLine.trim();
+            if (line.isEmpty()) {
+                if (formatted.length() > 0 && blankLines == 0) {
+                    formatted.append('\n');
+                    blankLines = 1;
+                }
+                continue;
+            }
+            blankLines = 0;
+            line = line.replaceAll("^#{1,6}\\s+", "");
+            if (line.startsWith("- ") || line.startsWith("* ")) {
+                line = "• " + line.substring(2).trim();
+            }
+            line = line.replaceAll("\\[([^\\]]+)\\]\\(([^)]+)\\)", "$1")
+                    .replace("**", "")
+                    .replace("__", "")
+                    .replace("`", "");
+            if (formatted.length() > 0) formatted.append('\n');
+            if (formatted.length() + line.length() > MAX_NOTES_CHARS) {
+                int remaining = Math.max(0, MAX_NOTES_CHARS - formatted.length() - 1);
+                if (remaining > 0) formatted.append(line, 0, Math.min(line.length(), remaining));
+                formatted.append('…');
+                break;
+            }
+            formatted.append(line);
+        }
+        return formatted.toString().trim();
+    }
+
+    static UpdatesManifest parseUpdatesManifest(String json) throws IOException {
+        if (json == null || json.isBlank()) throw new IOException("更新清单为空");
+        try {
+            JSONObject root = new JSONObject(json);
+            JSONArray releases = root.getJSONArray("releases");
+            ReleaseInfo phone = null;
+            ReleaseInfo wear = null;
+            for (int i = 0; i < releases.length(); i++) {
+                JSONObject item = releases.optJSONObject(i);
+                if (item == null) continue;
+                if (item.optBoolean("draft") || item.optBoolean("prerelease")) continue;
+                String tag = item.optString("tag_name", "").trim();
+                String version = versionOfTag(tag);
+                if (!isVersion(version)) continue;
+                JSONArray assets = item.optJSONArray("assets");
+                if (assets == null) continue;
+
+                boolean isPhoneChannel = tag.startsWith(PHONE_TAG_PREFIX) || tag.startsWith("v");
+                boolean isWearChannel = tag.startsWith(WEAR_TAG_PREFIX) || tag.startsWith("v");
+
+                if (isPhoneChannel) {
+                    ReleaseInfo candidate = findAsset(item, tag, version, assets, false, PHONE_ASSET_NAME);
+                    if (candidate != null && (phone == null || compareVersions(candidate.version(), phone.version()) > 0)) {
+                        phone = candidate;
+                    }
+                }
+                if (isWearChannel) {
+                    ReleaseInfo candidate = findAsset(item, tag, version, assets, false,
+                            WEAR_WATCH_ASSET_NAME, WEAR_BAND_ASSET_NAME, WEAR_LITE_ASSET_NAME);
+                    if (candidate != null && (wear == null || compareVersions(candidate.version(), wear.version()) > 0)) {
+                        wear = candidate;
+                    }
+                }
+            }
+            return new UpdatesManifest(phone, wear);
+        } catch (JSONException invalid) {
+            throw new IOException("更新清单格式无效", invalid);
+        }
+    }
+
+    static ReleaseInfo parseVivoManifest(String json) throws IOException {
+        if (json == null || json.isBlank()) throw new IOException("蓝河手表更新清单为空");
+        try {
+            JSONObject item = new JSONObject(json);
+            if (item.optBoolean("draft")) throw new IOException("暂无可用的蓝河手表版本");
+            String tag = item.optString("tag_name", "").trim();
+            if (!tag.startsWith(VIVO_TAG_PREFIX)) throw new IOException("蓝河手表版本标签无效");
+            String version = versionOfTag(tag);
+            if (!isVersion(version)) throw new IOException("蓝河手表版本号无效");
+            JSONArray assets = item.optJSONArray("assets");
+            if (assets == null) throw new IOException("蓝河手表清单缺少安装包");
+            for (int i = 0; i < assets.length(); i++) {
+                JSONObject asset = assets.optJSONObject(i);
+                if (asset == null) continue;
+                String name = asset.optString("name", "").trim();
+                if (!name.endsWith(".rpk") || !"uploaded".equals(asset.optString("state"))) continue;
+                long size = asset.optLong("size", 0L);
+                String digest = normalizeDigest(asset.optString("digest", ""));
+                String url = asset.optString("browser_download_url", "").trim();
+                if (size <= 0 || digest.isEmpty() || !isAllowedAssetUrl(tag, name, url)) continue;
+                return new ReleaseInfo(tag, version, item.optString("name", "").trim(),
+                        formatNotes(item.optString("body", "")), name, size, digest, url, true);
+            }
+            throw new IOException("蓝河手表清单未包含有效 RPK 安装包");
+        } catch (JSONException invalid) {
+            throw new IOException("蓝河手表更新清单格式无效", invalid);
+        }
+    }
+
+    private static ReleaseInfo findAsset(JSONObject release,
+                                         String tag,
+                                         String version,
+                                         JSONArray assets,
+                                         boolean isVivo,
+                                         String... candidateNames) {
+        for (String targetName : candidateNames) {
+            for (int i = 0; i < assets.length(); i++) {
+                JSONObject asset = assets.optJSONObject(i);
+                if (asset == null || !targetName.equals(asset.optString("name"))) continue;
+                if (!"uploaded".equals(asset.optString("state"))) continue;
+                long size = asset.optLong("size", 0L);
+                String digest = normalizeDigest(asset.optString("digest", ""));
+                String url = asset.optString("browser_download_url", "").trim();
+                if (size <= 0 || size > MAX_APK_BYTES || digest.isEmpty() || !isAllowedAssetUrl(tag, targetName, url)) {
+                    continue;
+                }
+                return new ReleaseInfo(
+                        tag,
+                        version,
+                        release.optString("name", "").trim(),
+                        formatNotes(release.optString("body", "")),
+                        targetName,
+                        size,
+                        digest,
+                        url,
+                        isVivo
+                );
+            }
+        }
+        return null;
+    }
+
+    private static String normalizeDigest(String raw) {
+        if (raw == null) return "";
+        String value = raw.trim().toLowerCase(Locale.ROOT);
+        if (value.startsWith("sha256:")) value = value.substring(7);
+        return value.matches("[0-9a-f]{64}") ? value : "";
+    }
+
+    static boolean isAllowedAssetUrl(String tag, String assetName, String url) {
+        if (tag == null || assetName == null || url == null) return false;
+        String suffix = tag + "/" + assetName;
+        return (MIRROR_BASE + "/" + suffix).equals(url)
+                || (DOWNLOAD_GITHUB + suffix).equals(url)
+                || (LEGACY_DOWNLOAD_GITHUB + suffix).equals(url);
+    }
+
+    static boolean isAllowedHost(String host) {
+        if (host == null) return false;
+        String lower = host.toLowerCase(Locale.ROOT);
+        return lower.equals("car.otrong.com")
+                || lower.equals("github.com")
+                || lower.equals("api.github.com")
+                || lower.equals("release-assets.githubusercontent.com")
+                || lower.equals("objects.githubusercontent.com");
+    }
+
+    /**
+     * Parses standard sha256sum output ("<hex>  <file>" or "<hex> *<file>") and returns
+     * the lowercase 64-character SHA-256 hex string for targetFileName, or "".
+     */
+    static String parseSha256Sums(String text, String targetFileName) {
+        if (text == null || text.isEmpty() || targetFileName == null || targetFileName.isEmpty()) {
+            return "";
+        }
+        String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
+        for (String rawLine : normalized.split("\n")) {
+            String line = rawLine.trim();
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            int sep = -1;
+            for (int i = 0; i < line.length(); i++) {
+                char c = line.charAt(i);
+                if (c == ' ' || c == '\t') {
+                    sep = i;
+                    break;
+                }
+            }
+            if (sep != 64) continue;
+            String hex = line.substring(0, 64).toLowerCase(Locale.ROOT);
+            if (!hex.matches("[0-9a-f]{64}")) continue;
+            String file = line.substring(sep).trim();
+            if (file.startsWith("*")) file = file.substring(1).trim();
+            if (targetFileName.equals(file)) return hex;
+        }
+        return "";
+    }
+
+    static boolean verifySha256(String actualHex, String expectedHex) {
+        String actual = normalizeDigest(actualHex);
+        String expected = normalizeDigest(expectedHex);
+        if (actual.isEmpty() || expected.isEmpty()) return false;
+        return MessageDigest.isEqual(
+                actual.getBytes(StandardCharsets.US_ASCII),
+                expected.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    static String sha256Hex(byte[] data) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(data);
+            return toHex(digest);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 unavailable", impossible);
+        }
+    }
+
+    static String sha256Hex(File file) throws IOException {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (InputStream input = new FileInputStream(file)) {
+                byte[] buffer = new byte[16 * 1024];
+                for (int count; (count = input.read(buffer)) != -1; ) {
+                    digest.update(buffer, 0, count);
+                }
+            }
+            return toHex(digest.digest());
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 unavailable", impossible);
+        }
+    }
+
+    private static String toHex(byte[] bytes) {
+        char[] digits = "0123456789abcdef".toCharArray();
+        char[] out = new char[bytes.length * 2];
+        for (int i = 0; i < bytes.length; i++) {
+            int value = bytes[i] & 0xFF;
+            out[i * 2] = digits[value >>> 4];
+            out[i * 2 + 1] = digits[value & 0x0F];
+        }
+        return new String(out);
+    }
+
+    /**
+     * Checks whether the downloaded APK is signing-compatible with the installed app.
+     * Both sets should include getApkContentsSigners() and (when single-signer) the full
+     * getSigningCertificateHistory() so APK v3.1 rotated keys match seamlessly across
+     * API 24-32 (legacy cert) and API 33+ (rotated cert + lineage history).
+     */
+    static boolean verifySigningCompatibility(Set<String> installedCerts, Set<String> archiveCerts) {
+        if (installedCerts == null || installedCerts.isEmpty()
+                || archiveCerts == null || archiveCerts.isEmpty()) {
+            return false;
+        }
+        for (String cert : archiveCerts) {
+            String normalized = normalizeDigest(cert);
+            if (!normalized.isEmpty() && installedCerts.contains(normalized)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static Set<String> extractSigningCertSha256s(SigningInfo signingInfo) {
+        Set<String> result = new HashSet<>();
+        if (signingInfo == null) return result;
+        addSignatures(result, signingInfo.getApkContentsSigners());
+        if (!signingInfo.hasMultipleSigners()) {
+            addSignatures(result, signingInfo.getSigningCertificateHistory());
+        }
+        return result;
+    }
+
+    private static void addSignatures(Set<String> out, Signature[] signatures) {
+        if (signatures == null) return;
+        for (Signature signature : signatures) {
+            if (signature == null) continue;
+            out.add(sha256Hex(signature.toByteArray()));
+        }
+    }
+
+    static String verifyApkPackageAndSignature(Context context,
+                                               File apkFile,
+                                               String expectedPackageName,
+                                               long currentVersionCode) {
+        PackageManager pm = context.getPackageManager();
+        PackageInfo archive = pm.getPackageArchiveInfo(
+                apkFile.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
+        if (archive == null) return "无法解析下载的 APK 安装包";
+        if (!expectedPackageName.equals(archive.packageName)) {
+            return "安装包名不匹配（预期 " + expectedPackageName + "）";
+        }
+        long archiveCode = archive.getLongVersionCode();
+        if (archiveCode < currentVersionCode) {
+            return "安装包构建号（#" + archiveCode + "）低于当前版本（#" + currentVersionCode + "），无法覆盖升级";
+        }
+        PackageInfo installed;
+        try {
+            installed = pm.getPackageInfo(expectedPackageName, PackageManager.GET_SIGNING_CERTIFICATES);
+        } catch (PackageManager.NameNotFoundException missing) {
+            return "未能读取当前已安装应用信息";
+        }
+        Set<String> installedCerts = extractSigningCertSha256s(installed.signingInfo);
+        Set<String> archiveCerts = extractSigningCertSha256s(archive.signingInfo);
+        if (archiveCerts.isEmpty()) return "下载的安装包缺少有效签名";
+        if (!verifySigningCompatibility(installedCerts, archiveCerts)) {
+            return "安装包签名与当前应用不兼容，已阻止安装";
+        }
+        return null;
+    }
+
+    static CheckResult fetchLatest(boolean blueOsMode) {
+        ReleaseInfo phone = null;
+        ReleaseInfo wear = null;
+        ReleaseInfo vivo = null;
+        String error = null;
+
+        try {
+            String mainJson = new String(
+                    httpGetBytes(UPDATES_MANIFEST_URL, MAX_MANIFEST_BYTES, METADATA_TIMEOUT_SECONDS),
+                    StandardCharsets.UTF_8);
+            UpdatesManifest manifest = parseUpdatesManifest(mainJson);
+            phone = manifest.phone();
+            wear = manifest.wear();
+        } catch (IOException failed) {
+            error = "检查更新失败：" + safeReason(failed);
+        }
+
+        if (blueOsMode) {
+            try {
+                String vivoJson = new String(
+                        httpGetBytes(VIVO_MANIFEST_URL, MAX_MANIFEST_BYTES, METADATA_TIMEOUT_SECONDS),
+                        StandardCharsets.UTF_8);
+                vivo = parseVivoManifest(vivoJson);
+            } catch (IOException failed) {
+                if (error == null) error = "蓝河手表更新信息暂不可用：" + safeReason(failed);
+            }
+        }
+        return new CheckResult(phone, wear, vivo, error);
+    }
+
+    static void downloadAndVerifyPhoneApk(ReleaseInfo release,
+                                          File destFile,
+                                          ProgressListener progress,
+                                          AtomicBoolean cancelled) throws IOException {
+        if (cancelled.get()) throw new IOException("已取消下载");
+        String sumsUrl = sha256SumsUrl(release);
+        String sumsText = new String(
+                httpGetBytes(sumsUrl, MAX_SHA256_SUMS_BYTES, METADATA_TIMEOUT_SECONDS),
+                StandardCharsets.UTF_8);
+        String expectedSha = parseSha256Sums(sumsText, release.assetName());
+        if (expectedSha.isEmpty()) {
+            throw new IOException("SHA256SUMS.txt 中未找到 " + release.assetName() + " 的校验值");
+        }
+        if (!release.digestSha256().isEmpty() && !verifySha256(expectedSha, release.digestSha256())) {
+            throw new IOException("更新清单与 SHA256SUMS.txt 校验值不一致");
+        }
+        if (cancelled.get()) throw new IOException("已取消下载");
+
+        File parent = destFile.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            throw new IOException("无法创建更新缓存目录");
+        }
+        File tempFile = new File(parent, destFile.getName() + ".part");
+        try {
+            downloadToFile(release.downloadUrl(), tempFile, release.assetSize(), progress, cancelled);
+            if (release.assetSize() > 0 && tempFile.length() != release.assetSize()) {
+                throw new IOException("安装包大小校验失败（预期 " + release.assetSize() + " 字节）");
+            }
+            String actualSha = sha256Hex(tempFile);
+            if (!verifySha256(actualSha, expectedSha)) {
+                throw new IOException("安装包 SHA-256 校验失败，文件可能已损坏");
+            }
+            if (destFile.exists() && !destFile.delete()) {
+                throw new IOException("无法替换旧的更新缓存文件");
+            }
+            if (!tempFile.renameTo(destFile)) {
+                throw new IOException("保存已校验的安装包失败");
+            }
+        } finally {
+            if (tempFile.exists()) tempFile.delete();
+        }
+    }
+
+    private static byte[] httpGetBytes(String source, int maxSize, int timeoutSeconds) throws IOException {
+        URL url = new URL(source);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+        for (int redirect = 0; redirect < 4; redirect++) {
+            validateUrl(url);
+            HttpsURLConnection connection = (HttpsURLConnection) url.openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(10_000);
+            connection.setReadTimeout(20_000);
+            connection.setRequestProperty("User-Agent", "Pocket-Car-Control-Android");
+            try {
+                checkDeadline(deadline, null);
+                int status = connection.getResponseCode();
+                if (isRedirect(status)) {
+                    String location = connection.getHeaderField("Location");
+                    if (location == null || location.isEmpty()) throw new IOException("重定向地址缺失");
+                    url = new URL(url, location);
+                    continue;
+                }
+                if (status != 200) throw new IOException("服务器返回 HTTP " + status);
+                try (InputStream input = connection.getInputStream()) {
+                    ByteArrayOutputStream output = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[8192];
+                    for (int count; (count = input.read(buffer)) != -1; ) {
+                        checkDeadline(deadline, null);
+                        if (count > maxSize - output.size()) throw new IOException("响应内容超出大小限制");
+                        output.write(buffer, 0, count);
+                    }
+                    return output.toByteArray();
+                }
+            } finally {
+                connection.disconnect();
+            }
+        }
+        throw new IOException("重定向次数过多");
+    }
+
+    private static void downloadToFile(String source,
+                                       File target,
+                                       long expectedSize,
+                                       ProgressListener progress,
+                                       AtomicBoolean cancelled) throws IOException {
+        URL url = new URL(source);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(DOWNLOAD_TIMEOUT_SECONDS);
+        for (int redirect = 0; redirect < 4; redirect++) {
+            validateUrl(url);
+            HttpsURLConnection connection = (HttpsURLConnection) url.openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(12_000);
+            connection.setReadTimeout(30_000);
+            connection.setRequestProperty("User-Agent", "Pocket-Car-Control-Android");
+            try {
+                checkDeadline(deadline, cancelled);
+                int status = connection.getResponseCode();
+                if (isRedirect(status)) {
+                    String location = connection.getHeaderField("Location");
+                    if (location == null || location.isEmpty()) throw new IOException("下载地址缺失");
+                    url = new URL(url, location);
+                    continue;
+                }
+                if (status != 200) throw new IOException("下载服务器返回 HTTP " + status);
+                long contentLength = connection.getContentLengthLong();
+                long total = expectedSize > 0 ? expectedSize : Math.max(0L, contentLength);
+                long downloaded = 0L;
+                int lastPercent = -1;
+                try (InputStream input = connection.getInputStream();
+                     FileOutputStream output = new FileOutputStream(target)) {
+                    byte[] buffer = new byte[16 * 1024];
+                    for (int count; (count = input.read(buffer)) != -1; ) {
+                        checkDeadline(deadline, cancelled);
+                        if (downloaded + count > MAX_APK_BYTES) {
+                            throw new IOException("安装包超出允许大小");
+                        }
+                        output.write(buffer, 0, count);
+                        downloaded += count;
+                        if (progress != null) {
+                            int percent = total > 0 ? (int) Math.min(100L, (downloaded * 100L) / total) : -1;
+                            if (percent != lastPercent || percent == 100) {
+                                lastPercent = percent;
+                                progress.onProgress(percent, downloaded, total);
+                            }
+                        }
+                    }
+                }
+                return;
+            } finally {
+                connection.disconnect();
+            }
+        }
+        throw new IOException("下载跳转次数过多");
+    }
+
+    private static void validateUrl(URL url) throws IOException {
+        if (!"https".equals(url.getProtocol())
+                || url.getUserInfo() != null
+                || (url.getPort() != -1 && url.getPort() != 443)
+                || !isAllowedHost(url.getHost())) {
+            throw new IOException("下载地址不受信任");
+        }
+    }
+
+    private static boolean isRedirect(int status) {
+        return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+    }
+
+    private static void checkDeadline(long deadline, AtomicBoolean cancelled) throws IOException {
+        if (cancelled != null && cancelled.get()) throw new IOException("已取消下载");
+        if (Thread.currentThread().isInterrupted() || System.nanoTime() - deadline >= 0) {
+            throw new IOException("网络连接超时");
+        }
+    }
+
+    private static String safeReason(IOException error) {
+        String message = error == null ? "" : error.getMessage();
+        return (message == null || message.isBlank()) ? "网络请求失败" : message;
+    }
+}

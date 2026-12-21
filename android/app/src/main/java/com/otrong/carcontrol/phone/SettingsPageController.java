@@ -54,6 +54,7 @@ final class SettingsPageController {
         void showBatteryGuide();
         void showLockGuide();
         void showNotificationKeepAliveGuide();
+        void checkForUpdates();
     }
 
     private final Activity activity;
@@ -197,6 +198,8 @@ final class SettingsPageController {
         ui.addSettingsRow(background, "通知监听保活", "后台回收或通知读取失效时检查", host::showNotificationKeepAliveGuide);
 
         LinearLayout about = ui.addSettingsGroup(fields, AppNotices.SUPPORT_GROUP_TITLE, 12);
+        ui.addSettingsRow(about, "检查更新", currentVersionSubtitle(),
+                host::checkForUpdates);
         ui.addSettingsRow(about, AppNotices.SUPPORT_ROW_TITLE, AppNotices.SUPPORT_ROW_SUBTITLE,
                 this::showSupportDialog);
         return page;
@@ -403,6 +406,10 @@ final class SettingsPageController {
                 })
                 .setNegativeButton("取消", null)
                 .show();
+    }
+
+    private String currentVersionSubtitle() {
+        return "当前版本 v" + BuildConfig.VERSION_NAME;
     }
 
     private void showSupportDialog() {
