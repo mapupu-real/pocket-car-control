@@ -63,8 +63,8 @@ final class MiHomeVoice implements VoiceAdapter {
                     TRUNK_OPEN, TRUNK_CLOSE, CHARGE_PORT_OPEN, CHARGE_PORT_CLOSE -> true;
             default -> false;
         };
-        if (command.action == CarAction.CHARGE_PORT || command == Command.TRUNK_OPEN
-                || command == Command.TRUNK_CLOSE) return false;
+        if (command.action == CarAction.CHARGE_PORT && !"ZEEKR_V1".equals(namespace)
+                || command == Command.TRUNK_OPEN || command == Command.TRUNK_CLOSE) return false;
         if (BrandConfig.LI_AUTO_NAMESPACE.equals(namespace)) return switch (command) {
             case TEST, LOCK, UNLOCK, CLIMATE, TRUNK, FIND, WINDOW_OPEN, WINDOW_CLOSE, HEAT, COOL, DEFROST,
                     LI_REMOTE, LI_FRUNK, LI_LEFT, LI_RIGHT, LI_WHEEL -> true;
@@ -156,7 +156,8 @@ final class MiHomeVoice implements VoiceAdapter {
         if (command.name().startsWith("LI_")) return false;
         if ("ZEEKR_V1".equals(namespace) || "GEELY_V1".equals(namespace)) return switch (command) {
             case TEST, LOCK_TOGGLE, LOCK, UNLOCK, CLIMATE, FIND -> true;
-            case TRUNK, TRUNK_TOGGLE -> "ZEEKR_V1".equals(namespace);
+            case TRUNK, TRUNK_TOGGLE, SENTRY, DEFROST, PURIFY,
+                    CHARGE_PORT_OPEN, CHARGE_PORT_CLOSE -> "ZEEKR_V1".equals(namespace);
             case WINDOW_TOGGLE, WINDOW_VENT, WINDOW_CLOSE -> "GEELY_V1".equals(namespace);
             default -> false;
         };

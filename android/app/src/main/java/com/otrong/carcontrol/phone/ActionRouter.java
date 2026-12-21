@@ -644,7 +644,9 @@ final class ActionRouter {
         }
         BrandAdapter.Target target = control.target();
         if (confirmations.switchStateCheckEnabled()
-                && app.brand != BrandConfig.LYNKCO && request.direction() == null && target.direction() == ControlDirection.CLOSE) {
+                && app.brand != BrandConfig.LYNKCO
+                && (missingRequiredDirection(request)
+                || request.direction() == null && target.direction() == ControlDirection.CLOSE)) {
             app.reply(session, request, "blocked", "请更新手环端后使用「" + target.title() + "」");
             return;
         }

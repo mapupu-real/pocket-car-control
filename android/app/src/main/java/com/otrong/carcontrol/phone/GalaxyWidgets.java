@@ -785,10 +785,19 @@ class GalaxyWidgets implements BrandAdapter {
                     card.validReading && card.latest.updatedAt() > 0L, refresh != null && refresh.card == card)) {
                 return null;
             }
+            if (shouldPreserveZeekrReading(config == BrandConfig.ZEEKR, true,
+                    card.validReading && card.latest.updatedAt() > 0L, true, false)) {
+                return null;
+            }
         }
         long readingAt = receivedAt > 0L ? receivedAt : System.currentTimeMillis();
         VehicleStatus update = normal ? tree.read(card.view, readingAt, ZoneId.systemDefault())
                 : VehicleStatus.EMPTY;
+        if (update.updatedAt() == 0 && shouldPreserveZeekrReading(config == BrandConfig.ZEEKR, normal,
+                card.validReading && card.latest.updatedAt() > 0L, false,
+                normal && tree.transientStatusBannerVisible(card.view))) {
+            update = card.latest;
+        }
         if (config.external() && update.updatedAt() == 0) {
             if (shouldPreserveExternalReading(true, normal, false,
                     card.validReading && card.latest.updatedAt() > 0L, refresh != null && refresh.card == card)) {
@@ -972,8 +981,8 @@ class GalaxyWidgets implements BrandAdapter {
                     if (direction == ControlDirection.UNLOCK) title = "解锁车门";
                     if (direction == ControlDirection.LOCK) title = "上锁车门";
                 }
-            } else if (config.externalControl() && action == CarAction.TRUNK) {
-                String trunkName = config.ownerButtons != null ? "后备箱" : "尾门";
+            } else if ((config.externalControl() || config == BrandConfig.ZEEKR) && action == CarAction.TRUNK) {
+                String trunkName = config.ownerButtons != null || config == BrandConfig.ZEEKR ? "后备箱" : "尾门";
                 if (direction == null) {
                     if (!statelessTap) blockedReason = "请核对" + trunkName + "状态";
                     else if (title.isEmpty()) title = trunkName;
@@ -1294,6 +1303,12 @@ class GalaxyWidgets implements BrandAdapter {
                                                  boolean loading, boolean hasPreviousReading,
                                                  boolean refreshing) {
         return external && normalLayout && hasPreviousReading && (loading || refreshing);
+    }
+
+    static boolean shouldPreserveZeekrReading(boolean zeekr, boolean normalLayout,
+                                              boolean hasPreviousReading, boolean loading,
+                                              boolean transientStatusBanner) {
+        return zeekr && normalLayout && hasPreviousReading && (loading || transientStatusBanner);
     }
 
     static long externalControlReadingAgeMs(long reportedWallMs, long confirmedElapsedMs,

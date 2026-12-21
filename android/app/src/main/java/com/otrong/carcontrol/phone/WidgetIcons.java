@@ -1,6 +1,7 @@
 package com.otrong.carcontrol.phone;
 
 import android.annotation.SuppressLint;
+import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -12,6 +13,7 @@ import android.util.TypedValue;
 import android.widget.ImageView;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +27,7 @@ final class WidgetIcons {
     }
 
     private record Icon(Bitmap bitmap, Match match, boolean vector) {}
-    private record Catalog(String version, int density, List<Icon> icons) {}
+    private record Catalog(String version, int density, int nightMode, List<Icon> icons) {}
 
     private static final Match DISABLED = new Match(null, "");
 
@@ -44,10 +46,12 @@ final class WidgetIcons {
         if (drawable == null) return null;
         Resources resources = image.getResources();
         int density = resources.getDisplayMetrics().densityDpi;
+        int nightMode = resources.getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         if (config.ownerButtons != null) {
             Catalog catalog = catalogs.get(resources);
-            if (catalog == null || !catalog.version().equals(version) || catalog.density() != density) {
-                catalog = new Catalog(version, density, load(resources));
+            if (catalog == null || !catalog.version().equals(version)
+                    || catalog.density() != density || catalog.nightMode() != nightMode) {
+                catalog = new Catalog(version, density, nightMode, load(resources));
                 catalogs.put(resources, catalog);
             }
             return matchRendered(drawable, catalog, false, false);
@@ -55,8 +59,9 @@ final class WidgetIcons {
         if (config.iconPrefix == null) return null;
         if (drawable instanceof BitmapDrawable bitmapDrawable) {
             Catalog catalog = catalogs.get(resources);
-            if (catalog == null || !catalog.version().equals(version) || catalog.density() != density) {
-                catalog = new Catalog(version, density, load(resources));
+            if (catalog == null || !catalog.version().equals(version)
+                    || catalog.density() != density || catalog.nightMode() != nightMode) {
+                catalog = new Catalog(version, density, nightMode, load(resources));
                 catalogs.put(resources, catalog);
             }
             Match exact = uniqueMatch(bitmapDrawable.getBitmap(), catalog);
@@ -64,8 +69,9 @@ final class WidgetIcons {
         }
         if (allowsRenderedFallback(config)) {
             Catalog renderedCatalog = renderedCatalogs.get(resources);
-            if (renderedCatalog == null || !renderedCatalog.version().equals(version) || renderedCatalog.density() != density) {
-                renderedCatalog = new Catalog(version, density, loadRenderedControls(resources));
+            if (renderedCatalog == null || !renderedCatalog.version().equals(version)
+                    || renderedCatalog.density() != density || renderedCatalog.nightMode() != nightMode) {
+                renderedCatalog = new Catalog(version, density, nightMode, loadRenderedControls(resources));
                 renderedCatalogs.put(resources, renderedCatalog);
             }
             Match fallback = matchRendered(drawable, renderedCatalog, true, activeSlotView);
@@ -82,7 +88,7 @@ final class WidgetIcons {
     static Match matchRenderedSample(Bitmap sample48, List<Map.Entry<Bitmap, Match>> entries) {
         List<Icon> icons = new ArrayList<>(entries.size());
         for (var entry : entries) icons.add(new Icon(entry.getKey(), entry.getValue(), false));
-        Catalog catalog = new Catalog("test", 480, icons);
+        Catalog catalog = new Catalog("test", 480, 0, icons);
         Match match = uniqueMatch(sample48, catalog);
         if (match == null) match = nearMatch(sample48, catalog);
         return match != null && match.action() != null ? match : null;
@@ -309,6 +315,33 @@ final class WidgetIcons {
         };
     }
 
+    static Map<String, Match> zeekrIcons() {
+        Map<String, Match> map = new LinkedHashMap<>();
+        map.put("lock", new Match(CarAction.LOCK, WidgetTree.LOCKED));
+        map.put("unlock", new Match(CarAction.LOCK, WidgetTree.UNLOCKED));
+        map.put("air", new Match(CarAction.CLIMATE, "", ControlDirection.OPEN));
+        map.put("air_open", new Match(CarAction.CLIMATE, "", ControlDirection.CLOSE));
+        map.put("search", new Match(CarAction.FIND, ""));
+        for (String closedTrunk : List.of("back", "back_suv", "back_mpv",
+                "back_unlock", "back_unlock_suv", "back_unlock_mpv")) {
+            map.put(closedTrunk, new Match(CarAction.TRUNK, "", ControlDirection.OPEN));
+        }
+        for (String openTrunk : List.of("back_open", "back_open_suv", "back_open_mpv")) {
+            map.put(openTrunk, new Match(CarAction.TRUNK, "", ControlDirection.CLOSE));
+        }
+        map.put("vehicle_widget_car_sentry", new Match(CarAction.SENTRY, "", ControlDirection.OPEN));
+        map.put("vehicle_ic_sentry_open", new Match(CarAction.SENTRY, "", ControlDirection.CLOSE));
+        map.put("vehicle_widget_quicker_charge_fast_close",
+                new Match(CarAction.CHARGE_PORT, "", ControlDirection.OPEN));
+        map.put("vehicle_widget_quicker_charge_fast_open",
+                new Match(CarAction.CHARGE_PORT, "", ControlDirection.CLOSE));
+        map.put("vehicle_widget_env_hot", new Match(CarAction.DEFROST, "", ControlDirection.OPEN));
+        map.put("vehicle_env_hot_open", new Match(CarAction.DEFROST, "", ControlDirection.CLOSE));
+        map.put("vehicle_widget_env_wind_normal", new Match(CarAction.PURIFY, "", ControlDirection.OPEN));
+        map.put("vehicle_env_wind_open", new Match(CarAction.PURIFY, "", ControlDirection.CLOSE));
+        return Collections.unmodifiableMap(map);
+    }
+
     private List<Icon> load(Resources resources) {
         List<Icon> icons = new ArrayList<>();
         if (config.ownerButtons != null) {
@@ -324,12 +357,9 @@ final class WidgetIcons {
             return icons;
         }
         if (config == BrandConfig.ZEEKR) {
-            add(icons, resources, new Match(CarAction.LOCK, WidgetTree.LOCKED), "lock");
-            add(icons, resources, new Match(CarAction.LOCK, WidgetTree.UNLOCKED), "unlock");
-            add(icons, resources, new Match(CarAction.CLIMATE, "", ControlDirection.OPEN), "air");
-            add(icons, resources, new Match(CarAction.CLIMATE, "", ControlDirection.CLOSE), "air_open");
-            add(icons, resources, new Match(CarAction.FIND, ""), "search");
-            add(icons, resources, new Match(CarAction.TRUNK, ""), "back", "back_suv", "back_mpv");
+            for (var entry : zeekrIcons().entrySet()) {
+                add(icons, resources, entry.getValue(), entry.getKey());
+            }
             return icons;
         }
         if (config == BrandConfig.GEELY) {
