@@ -127,6 +127,8 @@ jobs:
               }
               gh release download $candidate --repo $repo --dir $vDir @vPatterns
               if ($LASTEXITCODE -eq 0) {
+                $vNotes = if ($null -ne $vRel.body) { [string]$vRel.body } else { '' }
+                Set-Content -LiteralPath (Join-Path $vDir 'RELEASE-NOTES.md') -Value $vNotes -Encoding utf8
                 $vivoTag = $candidate
                 break
               }
