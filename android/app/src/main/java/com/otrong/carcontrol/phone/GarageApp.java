@@ -1292,6 +1292,7 @@ public final class GarageApp extends Application {
                 response.remove("actionIcons");
                 response.remove("carImageHash");
                 response.remove("carImageChunks");
+                response.remove("noCarImage");
                 response.put("theme", sanitizeBlueOsTheme(wearableThemeReply()))
                         .put("bandDisplay", bandDisplay.json())
                         .put("autoExitSeconds", wearableAutoExitSeconds);
@@ -1381,9 +1382,14 @@ public final class GarageApp extends Application {
         if (carImage != null) {
             loggedMissingCarImage = false;
             response.put("carImageHash", carImage.hash()).put("carImageChunks", carImage.chunks().size());
-        } else if (!loggedMissingCarImage && widgets.read().updatedAt() > 0) {
-            loggedMissingCarImage = true;
-            appendEvent("未提取到官方车辆图", "本次车况将使用穿戴端默认车辆图", true);
+        } else {
+            if (widgets.currentCardDisablesCarImage()) {
+                response.put("noCarImage", true);
+            }
+            if (!loggedMissingCarImage && widgets.read().updatedAt() > 0) {
+                loggedMissingCarImage = true;
+                appendEvent("未提取到官方车辆图", "穿戴端将自动切换为无车图数字仪表布局", true);
+            }
         }
         return response.put("controlDirections", directions)
                 .put("vehicleCached", widgets.showsLastReading())

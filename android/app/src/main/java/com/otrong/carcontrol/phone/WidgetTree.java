@@ -583,30 +583,112 @@ final class WidgetTree {
     }
 
 
-    ImageView vehicleImage(ViewGroup root) {
-        if (root == null || root.getWidth() <= 0 || root.getHeight() <= 0) return null;
-        if (config == BrandConfig.ZEEKR) {
-            View car = named(root, "iv_vehicle_image");
-            return car instanceof ImageView image && image.getDrawable() != null ? image : null;
+    boolean disablesVehicleImage() {
+        return disablesVehicleImageForBrand(config.id, config.pack);
+    }
+
+    static boolean disablesVehicleImageForBrand(String brandId, BrandPack pack) {
+        if (pack == null) return false;
+        if (pack.disablesVehicleImage()) return true;
+        if (!pack.vehicleImages().isEmpty()) return false;
+        return "ONVO".equals(brandId) || "FIREFLY".equals(brandId);
+    }
+
+    static List<String> knownBrandVehicleImageIds(String brandId, BrandPack pack) {
+        if (pack != null && !pack.vehicleImages().isEmpty() && !pack.disablesVehicleImage()) {
+            return pack.vehicleImages();
         }
-        if (config == BrandConfig.LYNKCO) {
-            View car = named(root, "car_img");
-            return car instanceof ImageView image && image.getDrawable() != null ? image : null;
+        if (brandId == null) return List.of();
+        return switch (brandId) {
+            case "ZEEKR" -> List.of("iv_vehicle_image");
+            case "LYNKCO" -> List.of("car_img");
+            case "MG", "ROEWE" -> List.of("middle_widget_image_placeholder");
+            case "ZHIJI" -> List.of("iv_car");
+            case "LEAPMOTOR" -> List.of("ivWidgetBigCar");
+            default -> List.of();
+        };
+    }
+
+    static boolean isNonVehicleImageId(String rawId) {
+        if (rawId == null || rawId.isEmpty()) return false;
+        String name = rawId.toLowerCase(java.util.Locale.ROOT);
+        if (name.equals("bg") || name.startsWith("bg_") || name.startsWith("iv_bg") || name.startsWith("img_bg")
+                || name.endsWith("_bg") || name.endsWith("background") || name.contains("_bg_")
+                || name.contains("card_bg") || name.contains("widget_bg")) {
+            return true;
+        }
+        for (String token : new String[]{
+                "placeholder", "default_car", "defaultcar", "no_car", "nocar", "empty", "fail", "error",
+                "img_reload", "reload", "refresh", "loading", "setting", "edit",
+                "lumo", "glow", "shadow", "mask", "divider", "line", "border",
+                "logo", "brand", "avatar", "portrait", "qrcode", "qr_code", "barcode",
+                "arrow", "chevron", "location", "warn", "alert",
+                "lock", "unlock", "battery", "fuel", "oil", "charge", "sentinel", "sentry", "honk", "trunk"
+        }) {
+            if (name.contains(token)) return true;
+        }
+        return false;
+    }
+
+    static boolean isHeuristicVehicleCandidate(String rawId, int w, int h, int rootW, int rootH) {
+        if (w < 48 || h < 28 || rootW <= 0 || rootH <= 0) return false;
+        if (w > h * 4.5f) return false;
+        if (w <= h * 1.15f && w < rootW * 0.25f) return false;
+        if (isNonVehicleImageId(rawId)) return false;
+        String name = rawId == null ? "" : rawId.toLowerCase(java.util.Locale.ROOT);
+        boolean namedCar = isExplicitVehicleName(name);
+        if (!namedCar && h < rootH * 0.22f) return false;
+        if (!namedCar && w >= rootW * 0.92f && h >= rootH * 0.85f) return false;
+        return true;
+    }
+
+    private static boolean isExplicitVehicleName(String lowerName) {
+        return lowerName.contains("car") || lowerName.contains("vehicle")
+                || lowerName.contains("model") || lowerName.contains("auto");
+    }
+
+    private static ImageView visibleDrawableImage(View view) {
+        return view instanceof ImageView image
+                && image.getVisibility() == View.VISIBLE
+                && image.getDrawable() != null
+                && image.getWidth() > 0
+                && image.getHeight() > 0 ? image : null;
+    }
+
+    ImageView vehicleImage(ViewGroup root) {
+        if (root == null || root.getWidth() <= 0 || root.getHeight() <= 0 || disablesVehicleImage()) return null;
+        if (("MG".equals(config.id) || "ROEWE".equals(config.id))
+                && (named(root, "middle_widget_no_image_placeholder") != null
+                || named(root, "ll_middle_widget_vehicle_g25") != null)) {
+            return null;
+        }
+        if ("LEAPMOTOR".equals(config.id) && named(root, "tvWidgetBigFail") != null) {
+            return null;
+        }
+        List<String> exactIds = knownBrandVehicleImageIds(config.id, config.pack);
+        if (!exactIds.isEmpty()) {
+            for (String exactId : exactIds) {
+                ImageView matched = visibleDrawableImage(named(root, exactId));
+                if (matched != null) return matched;
+            }
+            return null;
         }
         List<ImageView> candidates = new ArrayList<>();
         collectVehicleImages(root, candidates);
+        View primaryContainer = config.external() && config.mileage != null ? named(root, config.mileage) : null;
         ImageView best = null;
         int bestScore = -1;
         for (ImageView candidate : candidates) {
             int w = candidate.getWidth();
             int h = candidate.getHeight();
-            if (w < 48 || h < 24) continue;
-            if (w >= root.getWidth() * 0.92f && h >= root.getHeight() * 0.85f) continue;
-            if (w <= h * 1.15f && w < root.getWidth() * 0.25f) continue;
-            String name = resource(candidate).toLowerCase(java.util.Locale.ROOT);
-            if (name.contains("placeholder") || "img_reload".equals(name) || name.endsWith("bg") || name.startsWith("bg_")) continue;
-            if ("ivwidgetbigcar".equals(name) && named(root, "tvWidgetBigFail") != null) continue;
-            int bonus = (name.contains("car") || name.contains("vehicle") || name.contains("model")) ? 100_000 : 0;
+            String rawName = resource(candidate);
+            if (!isHeuristicVehicleCandidate(rawName, w, h, root.getWidth(), root.getHeight())) continue;
+            String lower = rawName.toLowerCase(java.util.Locale.ROOT);
+            if ("ivwidgetbigcar".equals(lower) && named(root, "tvWidgetBigFail") != null) continue;
+            int bonus = isExplicitVehicleName(lower) ? 100_000 : 0;
+            if (primaryContainer != null && isDescendantOf(candidate, primaryContainer)) {
+                bonus += 25_000;
+            }
             int score = bonus + w * h;
             if (score > bestScore) {
                 bestScore = score;
@@ -616,11 +698,36 @@ final class WidgetTree {
         return best;
     }
 
+    private static boolean isDescendantOf(View view, View ancestor) {
+        for (View cur = view; cur != null; cur = cur.getParent() instanceof View p ? p : null) {
+            if (cur == ancestor) return true;
+        }
+        return false;
+    }
+
+    private boolean isExcludedVehicleNode(String entry) {
+        if (entry == null || entry.isEmpty()) return false;
+        if (config.slots.contains(entry) || config.settingsViews.contains(entry)
+                || config.refreshViews.contains(entry) || config.loading.contains(entry)) {
+            return true;
+        }
+        for (BrandConfig.Slot slot : config.slotModels) {
+            if (entry.equals(slot.container()) || entry.equals(slot.icon())
+                    || entry.equals(slot.progress()) || entry.equals(slot.activeIcon())) {
+                return true;
+            }
+        }
+        if (config.pack != null && (entry.equals(config.pack.login()) || config.pack.noCars().contains(entry))) {
+            return true;
+        }
+        return java.util.Arrays.asList(config.electric, config.oil, config.alarm,
+                config.external() ? null : config.mileage, config.confirm, config.settings, config.refresh).contains(entry);
+    }
+
     private void collectVehicleImages(View view, List<ImageView> out) {
         if (view == null || view.getVisibility() != View.VISIBLE) return;
         String entry = resource(view);
-        if (config.slots.contains(entry) || java.util.Arrays.asList(config.electric, config.oil, config.alarm,
-                config.external() ? null : config.mileage, config.confirm, config.settings, config.refresh).contains(entry)) return;
+        if (isExcludedVehicleNode(entry)) return;
         if (view instanceof ImageView image) {
             if (image.getDrawable() != null && image.getWidth() > 0 && image.getHeight() > 0) {
                 out.add(image);
