@@ -140,6 +140,7 @@ public final class MainActivity extends Activity {
     private boolean externalControlBusy;
     private AlertDialog officialDialog;
     private AlertDialog freeNoticeDialog;
+    private AppUpdateController appUpdater;
     private Button confirmationSettings;
     private Button lynkManualMark;
     private Button voiceConfirmation;
@@ -247,7 +248,26 @@ public final class MainActivity extends Activity {
             @Override public void showBatteryGuide() { runtimeLogs.showBatteryGuide(); }
             @Override public void showLockGuide() { runtimeLogs.showLockGuide(); }
             @Override public void showNotificationKeepAliveGuide() { runtimeLogs.showNotificationKeepAliveGuide(); }
+            @Override public void checkForUpdates() {
+                if (appUpdater != null) appUpdater.checkManually();
+            }
         });
+        appUpdater = new AppUpdateController(this, dialogs,
+                getSharedPreferences(AppUpdater.PREFS_NAME, MODE_PRIVATE),
+                new AppUpdateController.Host() {
+                    @Override public boolean isScreenReady() { return controlScreenReady(); }
+                    @Override public boolean isOtherDialogShowing() {
+                        return (officialDialog != null && officialDialog.isShowing())
+                                || (freeNoticeDialog != null && freeNoticeDialog.isShowing());
+                    }
+                    @Override public boolean isCoveredByOverlay() {
+                        return settingsOpen || ledger.pageOpen()
+                                || (brandCenter != null && brandCenter.pageOpen())
+                                || app.needsBrandSelection();
+                    }
+                    @Override public WearDeviceMode wearDeviceMode() { return app.wearDeviceMode(); }
+                    @Override public String installedWearVersion() { return ""; }
+                });
     }
 
     private void chooseBrand() {
@@ -391,6 +411,10 @@ public final class MainActivity extends Activity {
         bluetoothKeySection.continuePendingPermissionAction();
         bluetoothKeySection.resumePendingKeyBindings();
         maybeShowFreeNotice();
+        if (appUpdater != null) {
+            appUpdater.continuePendingInstall();
+            appUpdater.maybeAutoCheck();
+        }
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -418,6 +442,10 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (appUpdater != null) {
+            appUpdater.onDestroy();
+            appUpdater = null;
+        }
         if (freeNoticeDialog != null) {
             freeNoticeDialog.dismiss();
             freeNoticeDialog = null;
@@ -1094,7 +1122,8 @@ public final class MainActivity extends Activity {
     }
 
     private void maybeShowFreeNotice() {
-        boolean otherDialogShowing = officialDialog != null && officialDialog.isShowing();
+        boolean otherDialogShowing = (officialDialog != null && officialDialog.isShowing())
+                || (appUpdater != null && appUpdater.isDialogShowing());
         boolean freeDialogShowing = freeNoticeDialog != null && freeNoticeDialog.isShowing();
         boolean covered = settingsOpen || ledger.pageOpen()
                 || (brandCenter != null && brandCenter.pageOpen())
