@@ -1,0 +1,202 @@
+{
+  "schema": 2,
+  "id": "TRUMPCHI",
+  "name": "广汽传祺",
+  "version": 1,
+  "minPhoneVersionCode": 201,
+  "officialVersionName": "6.3.0",
+  "packageName": "com.cloudy.component",
+  "provider": "com.ds.widget.ui.widget.SecondWidget",
+  "officialVersion": 600300,
+  "certificate": "5b6d24594def20700c289f470e99b38645e70df72b23e3096bb7a2b787a41894",
+  "layout": "widget_second",
+  "icon": {
+    "path": "trumpchi/v1/icon.webp",
+    "sha256": "7041b9e335402c03237732a09d80a00f9f577f2f805cd2ed2390430ebbce3d60"
+  },
+  "changeNotes": "新增广汽传祺 4x2/4x4 桌面车控微件（SecondWidget）试装适配：支持续航里程、实车图片与更新时间同步，独立解锁、独立上锁、空调（制冷/制热/关空调）、发动机、后备箱、车窗与寻车（鸣笛/闪灯）七项后台静默车控，接入语音、快捷磁贴与通用蓝牙钥匙。",
+  "fields": {
+    "vehicleImage": "iv_car_img",
+    "login": "layout_empty",
+    "total": "tv_remain_voyage_course",
+    "motion": "tv_address",
+    "time": "tv_refresh_time"
+  },
+  "controls": {
+    "profile": "icon_buttons",
+    "vehicleContainer": "rr_back_ground",
+    "alternateLayout": [
+      "widget_first"
+    ],
+    "settings": "iv_setting",
+    "refresh": [
+      "ll_refresh",
+      "iv_refresh",
+      "tv_refresh_time"
+    ],
+    "iconPrefix": "ic_widget_",
+    "timePrecision": "minute",
+    "loading": [
+      "refresh_progress"
+    ],
+    "slots": [
+      {
+        "container": "iv_01",
+        "icon": "icon_01",
+        "progress": "progress_01",
+        "label": "tv_01"
+      },
+      {
+        "container": "iv_02",
+        "icon": "icon_02",
+        "progress": "progress_02",
+        "label": "tv_02"
+      },
+      {
+        "container": "iv_03",
+        "icon": "icon_03",
+        "progress": "progress_03",
+        "label": "tv_03"
+      },
+      {
+        "container": "iv_04",
+        "icon": "icon_04",
+        "progress": "progress_04",
+        "label": "tv_04"
+      }
+    ],
+    "actions": [
+      {
+        "id": "unlock",
+        "label": "解锁",
+        "tap": [
+          "unlock"
+        ],
+        "tapLabels": [
+          "解锁",
+          "开锁",
+          "车辆解锁"
+        ]
+      },
+      {
+        "id": "lock",
+        "label": "上锁",
+        "direction": "lock",
+        "tap": [
+          "lock"
+        ],
+        "tapLabels": [
+          "上锁",
+          "闭锁",
+          "锁车",
+          "落锁"
+        ]
+      },
+      {
+        "id": "climate",
+        "label": "空调",
+        "open": [
+          "air_ice",
+          "air_hot"
+        ],
+        "close": [
+          "air_close"
+        ],
+        "openLabels": [
+          "开空调",
+          "开启空调",
+          "打开空调",
+          "空调开",
+          "制冷",
+          "制热"
+        ],
+        "closeLabels": [
+          "关空调",
+          "关闭空调",
+          "空调关"
+        ]
+      },
+      {
+        "id": "engine",
+        "label": "发动机",
+        "open": [
+          "engine_open"
+        ],
+        "close": [
+          "engine_close"
+        ],
+        "openLabels": [
+          "启动",
+          "启动引擎",
+          "启动发动机",
+          "开启引擎",
+          "远程启动"
+        ],
+        "closeLabels": [
+          "熄火",
+          "关闭引擎",
+          "关闭发动机"
+        ]
+      },
+      {
+        "id": "trunk",
+        "label": "后备箱",
+        "open": [
+          "hatch_open"
+        ],
+        "close": [
+          "hatch_close"
+        ],
+        "openLabels": [
+          "开后备箱",
+          "打开后备箱",
+          "开启后备箱",
+          "开启尾门",
+          "开尾门"
+        ],
+        "closeLabels": [
+          "关后备箱",
+          "关闭后备箱",
+          "关闭尾门",
+          "关尾门"
+        ]
+      },
+      {
+        "id": "window_open",
+        "label": "车窗",
+        "open": [
+          "window_open"
+        ],
+        "close": [
+          "window_close"
+        ],
+        "openLabels": [
+          "开窗",
+          "开启车窗",
+          "打开车窗",
+          "透气",
+          "车辆透气",
+          "通风"
+        ],
+        "closeLabels": [
+          "关窗",
+          "关闭车窗"
+        ]
+      },
+      {
+        "id": "find",
+        "label": "寻车",
+        "tap": [
+          "horn",
+          "light"
+        ],
+        "tapLabels": [
+          "鸣笛",
+          "闪灯",
+          "寻车",
+          "闪灯鸣笛"
+        ]
+      }
+    ]
+  }
+}

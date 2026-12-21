@@ -268,6 +268,7 @@ final class BrandConfig {
     static final String YIPAI_NAMESPACE = "YIPAI_EXTERNAL";
     static final String ARCFOX_NAMESPACE = "ARCFOX_EXTERNAL";
     static final String AION_NAMESPACE = "AION_EXTERNAL";
+    static final String TRUMPCHI_NAMESPACE = "TRUMPCHI_EXTERNAL";
 
     static boolean knownVoiceNamespace(String namespace) {
         return namespace != null

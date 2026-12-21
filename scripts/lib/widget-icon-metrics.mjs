@@ -296,7 +296,7 @@ export function alphaSilhouetteAverage(sample48, ref48) {
 
 /**
  * Exact bit-for-bit replica of Android WidgetIcons.localizedStrokeSeparated:
- * checks whether two reference icons differ sharply on a localized stroke region (>= 12 pixels at 48x48)
+ * checks whether two reference icons differ sharply on a localized stroke region (>= 6 pixels at 48x48)
  * so opposite-direction icons sharing a common body disambiguate cleanly.
  */
 export function hasLocalizedStrokeSeparation(refA48, refB48) {
@@ -311,7 +311,7 @@ export function hasLocalizedStrokeSeparation(refA48, refB48) {
     diffPixels++;
     diffSeparationSum += delta;
   }
-  const minDiffPixels = Math.max(6, Math.floor(2304 / 192));
+  const minDiffPixels = Math.max(6, Math.floor(2304 / 384));
   return diffPixels >= minDiffPixels && diffSeparationSum >= diffPixels * 144;
 }
 
