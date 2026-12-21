@@ -1,5 +1,7 @@
 package com.otrong.carcontrol.phone;
 
+import android.content.Intent;
+
 import org.junit.Test;
 
 import static org.junit.Assert.*;
@@ -72,6 +74,50 @@ public final class ForegroundLaunchPolicyTest {
         assertTrue(ForegroundLaunchPolicy.timeoutNote("奇瑞汽车", false).contains("暂未收到小组件状态回传"));
         assertEquals("已在锁屏下尝试转交执行，若未生效请解锁手机核对",
                 ForegroundLaunchPolicy.timeoutNote("奇瑞汽车", true));
+    }
+
+    @Test public void activeOfficialAppLaunchAndQuickTileCollapseRouting() {
+        // Pure background-broadcast brands are 100% untouched
+        assertFalse(ForegroundLaunchPolicy.shouldActivelyLaunchOfficialApp(false, true, false));
+        assertFalse(ForegroundLaunchPolicy.shouldCollapseAndLaunchFromQuickTile(false, "dispatched"));
+
+        // Failed widget click never launches official app spuriously
+        assertFalse(ForegroundLaunchPolicy.shouldActivelyLaunchOfficialApp(true, false, false));
+        assertFalse(ForegroundLaunchPolicy.shouldCollapseAndLaunchFromQuickTile(true, "blocked"));
+
+        // Voice / wearable / in-app dispatches actively launch official app after click queues the action
+        assertTrue(ForegroundLaunchPolicy.shouldActivelyLaunchOfficialApp(true, true, false));
+
+        // Quick Settings tile delegates to TileService.startActivityAndCollapse without double-launching
+        assertFalse(ForegroundLaunchPolicy.shouldActivelyLaunchOfficialApp(true, true, true));
+        assertTrue(ForegroundLaunchPolicy.shouldCollapseAndLaunchFromQuickTile(true, "dispatched"));
+
+        assertNull(ForegroundLaunchPolicy.prepareOfficialLaunchIntent(null));
+        int flags = ForegroundLaunchPolicy.requiredLaunchFlags();
+        assertTrue((flags & Intent.FLAG_ACTIVITY_NEW_TASK) != 0);
+        assertTrue((flags & Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED) != 0);
+        assertTrue(ForegroundLaunchPolicy.POST_CLICK_LAUNCH_DELAY_MS >= 100L
+                && ForegroundLaunchPolicy.POST_CLICK_LAUNCH_DELAY_MS <= 350L);
+    }
+
+    @Test public void overlayPermissionGuidanceAndSavePromptPolicy() {
+        assertTrue(ForegroundLaunchPolicy.shouldPromptOverlayPermissionOnSave(true, true, false));
+        assertFalse(ForegroundLaunchPolicy.shouldPromptOverlayPermissionOnSave(true, true, true));
+        assertFalse(ForegroundLaunchPolicy.shouldPromptOverlayPermissionOnSave(false, true, false));
+        assertFalse(ForegroundLaunchPolicy.shouldPromptOverlayPermissionOnSave(true, false, false));
+
+        String missingCopy = ForegroundLaunchPolicy.overlayPermissionStatusCopy(false, "奇瑞汽车");
+        assertTrue(missingCopy.contains("未开启悬浮窗"));
+        assertTrue(missingCopy.contains("奇瑞汽车"));
+
+        String grantedCopy = ForegroundLaunchPolicy.overlayPermissionStatusCopy(true, "奇瑞汽车");
+        assertTrue(grantedCopy.contains("悬浮窗已开启"));
+        assertTrue(grantedCopy.contains("后台弹出界面"));
+
+        String promptMsg = ForegroundLaunchPolicy.overlayPermissionPromptMessage("");
+        assertTrue(promptMsg.contains("官方 App"));
+        assertTrue(promptMsg.contains("显示在其他应用上层"));
+        assertTrue(promptMsg.contains("后台弹出界面"));
     }
 
     @Test public void confirmationKeyIsScopedPerBrand() {

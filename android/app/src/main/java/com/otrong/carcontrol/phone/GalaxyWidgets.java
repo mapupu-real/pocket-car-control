@@ -9,7 +9,9 @@ import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProviderInfo;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.Intent;
+import android.content.IntentSender;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -182,7 +184,7 @@ class GalaxyWidgets implements BrandAdapter {
         host = new AppWidgetHost(context, config.hostId) {
             @Override protected AppWidgetHostView onCreateView(Context viewContext, int id,
                                                               AppWidgetProviderInfo info) {
-                return new HostedView(viewContext);
+                return new HostedView(new WidgetClickContext(viewContext));
             }
 
             @Override public void onAppWidgetRemoved(int id) {
@@ -218,6 +220,54 @@ class GalaxyWidgets implements BrandAdapter {
                 // The visible host may need a layout pass before its new buttons have bounds.
                 main.post(() -> onChange.accept(card.id));
             }
+        }
+    }
+
+    private boolean allowForegroundLaunchClick;
+
+    private final class WidgetClickContext extends ContextWrapper {
+        WidgetClickContext(Context base) {
+            super(base);
+        }
+
+        @Override public void startActivity(Intent intent) {
+            if (allowForegroundLaunchClick) {
+                Bundle bal = ForegroundLaunchPolicy.backgroundActivityLaunchOptions();
+                if (bal != null) {
+                    super.startActivity(intent, bal);
+                    return;
+                }
+            }
+            super.startActivity(intent);
+        }
+
+        @Override public void startActivity(Intent intent, Bundle options) {
+            super.startActivity(intent, allowForegroundLaunchClick
+                    ? ForegroundLaunchPolicy.mergeBackgroundActivityLaunchOptions(options)
+                    : options);
+        }
+
+        @Override public void startIntentSender(IntentSender intent, Intent fillInIntent,
+                                                int flagsMask, int flagsValues, int extraFlags)
+                throws IntentSender.SendIntentException {
+            if (allowForegroundLaunchClick) {
+                Bundle bal = ForegroundLaunchPolicy.backgroundActivityLaunchOptions();
+                if (bal != null) {
+                    super.startIntentSender(intent, fillInIntent, flagsMask, flagsValues, extraFlags, bal);
+                    return;
+                }
+            }
+            super.startIntentSender(intent, fillInIntent, flagsMask, flagsValues, extraFlags);
+        }
+
+        @Override public void startIntentSender(IntentSender intent, Intent fillInIntent,
+                                                int flagsMask, int flagsValues, int extraFlags,
+                                                Bundle options)
+                throws IntentSender.SendIntentException {
+            super.startIntentSender(intent, fillInIntent, flagsMask, flagsValues, extraFlags,
+                    allowForegroundLaunchClick
+                            ? ForegroundLaunchPolicy.mergeBackgroundActivityLaunchOptions(options)
+                            : options);
         }
     }
 
@@ -433,21 +483,8 @@ class GalaxyWidgets implements BrandAdapter {
                         hasNormalLayout(card) && tree.loading(card.view));
     }
 
-    @SuppressWarnings("deprecation")
     private static Bundle configureActivityOptions() {
-        if (Build.VERSION.SDK_INT >= 36) {
-            return ActivityOptions.makeBasic()
-                    .setPendingIntentBackgroundActivityStartMode(
-                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS)
-                    .toBundle();
-        }
-        if (Build.VERSION.SDK_INT >= 34) {
-            return ActivityOptions.makeBasic()
-                    .setPendingIntentBackgroundActivityStartMode(
-                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
-                    .toBundle();
-        }
-        return null;
+        return ForegroundLaunchPolicy.backgroundActivityLaunchOptions();
     }
 
     boolean configure(Activity activity, Card card) {
@@ -1521,10 +1558,15 @@ class GalaxyWidgets implements BrandAdapter {
     }
 
     boolean clickAuthorizedControl(CarAction action, Target authorized) {
-        return clickAuthorizedControl(action, authorized, false);
+        return clickAuthorizedControl(action, authorized, false, false);
     }
 
     boolean clickAuthorizedControl(CarAction action, Target authorized, boolean allowLoadingFallback) {
+        return clickAuthorizedControl(action, authorized, allowLoadingFallback, false);
+    }
+
+    boolean clickAuthorizedControl(CarAction action, Target authorized,
+                                   boolean allowLoadingFallback, boolean allowForegroundLaunch) {
         Card card = primary();
         if (card == null || card.id != authorized.cardId()) return false;
         // wireState() embeds control state in replies, so listeners can call resolve() while execute()
@@ -1535,14 +1577,25 @@ class GalaxyWidgets implements BrandAdapter {
         if (current != null && current.ready() && authorized.equals(current.target())
                 && card.view.revision == authorized.revision()) {
             WidgetTree.Button button = findButton(buttons(card), authorized);
-            return button != null && button.view().performClick();
+            return button != null && performWidgetClick(button.view(), allowForegroundLaunch);
         }
         if (allowLoadingFallback && action == CarAction.LOCK && current != null && "loading".equals(current.slotState())
                 && card.lastLockTarget != null && card.lastLockTarget.slot().equals(authorized.slot())) {
             View slotView = tree.slotClickTarget(card.view, authorized.slot());
-            return slotView != null && slotView.performClick();
+            return slotView != null && performWidgetClick(slotView, allowForegroundLaunch);
         }
         return false;
+    }
+
+    private boolean performWidgetClick(View targetView, boolean allowForegroundLaunch) {
+        if (targetView == null) return false;
+        boolean previous = allowForegroundLaunchClick;
+        allowForegroundLaunchClick = allowForegroundLaunch;
+        try {
+            return targetView.performClick();
+        } finally {
+            allowForegroundLaunchClick = previous;
+        }
     }
 
     private static String lynkVehicleState(Target target, LynkWidgetIcons.Evidence evidence) {

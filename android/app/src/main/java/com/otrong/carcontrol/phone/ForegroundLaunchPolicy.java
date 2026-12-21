@@ -1,16 +1,33 @@
 package com.otrong.carcontrol.phone;
 
+import android.app.Activity;
+import android.app.ActivityOptions;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+
+import java.util.function.Consumer;
+
 /**
- * Policy and user-facing copy for brands whose official widget control button uses
- * {@code PendingIntent.getActivity} to jump into the official app foreground and execute directly.
+ * Policy and user-facing copy for brands whose official widget control button requires bringing
+ * the official app into the foreground (either directly via {@code PendingIntent.getActivity} or
+ * after queueing a widget {@code BroadcastReceiver} command into a Flutter/Activity engine).
  *
  * <p>Foreground launch is always opt-in via user settings so pure background-broadcast brands are
- * completely unaffected. When enabled, screen-off or locked states no longer hard-block dispatch;
- * instead the router attempts a brief wake-up via the existing {@code WAKE_LOCK} permission before
- * forwarding the click and reports an honest lock-screen hint.
+ * completely unaffected. When enabled, widget clicks inject Android 14+ BAL opt-in options and
+ * follow up with an active launcher handoff so queued commands (e.g. Chery remote engine start)
+ * execute immediately without requiring the user to manually tap the official app icon.
  */
 final class ForegroundLaunchPolicy {
     static final long WAKE_LOCK_TIMEOUT_MS = 2_500L;
+    static final long POST_CLICK_LAUNCH_DELAY_MS = 180L;
+    static final int LAUNCH_INTENT_FLAGS =
+            Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED;
+
     static final String FEATURE_TAG = "需跳官方App（解锁/语音）";
     static final String CONFIRM_CONDITION_COPY =
             "需跳转官方 App 执行（请在授权确认中开启「允许跳转官方 App 执行」，手机解锁状态下配合语音或快捷磁贴即可控车）";
@@ -48,6 +65,91 @@ final class ForegroundLaunchPolicy {
 
     static boolean needsWakeAttempt(Readiness readiness) {
         return readiness == Readiness.SCREEN_OFF || readiness == Readiness.LOCKED;
+    }
+
+    static boolean shouldActivelyLaunchOfficialApp(boolean foregroundLaunchEnabled,
+                                                   boolean widgetClicked,
+                                                   boolean delegatedToQuickTile) {
+        return foregroundLaunchEnabled && widgetClicked && !delegatedToQuickTile;
+    }
+
+    static boolean shouldCollapseAndLaunchFromQuickTile(boolean foregroundLaunchEnabled, String dispatchState) {
+        return foregroundLaunchEnabled && "dispatched".equals(dispatchState);
+    }
+
+    static boolean shouldPromptOverlayPermissionOnSave(boolean launchSettingChanged,
+                                                       boolean foregroundLaunchEnabled,
+                                                       boolean overlayPermissionGranted) {
+        return launchSettingChanged && foregroundLaunchEnabled && !overlayPermissionGranted;
+    }
+
+    static int requiredLaunchFlags() {
+        return LAUNCH_INTENT_FLAGS;
+    }
+
+    static Intent prepareOfficialLaunchIntent(Intent baseLauncherIntent) {
+        if (baseLauncherIntent == null) return null;
+        Intent prepared = new Intent(baseLauncherIntent);
+        if (Intent.ACTION_MAIN.equals(prepared.getAction())) {
+            prepared.addCategory(Intent.CATEGORY_LAUNCHER);
+        }
+        prepared.addFlags(LAUNCH_INTENT_FLAGS);
+        return prepared;
+    }
+
+    @SuppressWarnings("deprecation")
+    static Bundle backgroundActivityLaunchOptions() {
+        if (Build.VERSION.SDK_INT >= 36) {
+            return ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS)
+                    .toBundle();
+        }
+        if (Build.VERSION.SDK_INT >= 34) {
+            return ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                    .toBundle();
+        }
+        return null;
+    }
+
+    static Bundle mergeBackgroundActivityLaunchOptions(Bundle existingOptions) {
+        Bundle bal = backgroundActivityLaunchOptions();
+        if (bal == null) return existingOptions;
+        if (existingOptions == null) return bal;
+        Bundle merged = new Bundle(existingOptions);
+        merged.putAll(bal);
+        return merged;
+    }
+
+    static boolean canDrawOverlays(Context context) {
+        return context != null && Settings.canDrawOverlays(context);
+    }
+
+    static void openOverlayPermissionSettings(Activity activity, Consumer<String> toast) {
+        if (activity == null) return;
+        Intent overlay = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.fromParts("package", activity.getPackageName(), null));
+        try {
+            activity.startActivity(overlay);
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            VendorKeepAlive.openApplicationDetails(activity, toast);
+        }
+    }
+
+    static String overlayPermissionStatusCopy(boolean overlayGranted, String appName) {
+        String name = appName == null || appName.isEmpty() ? "官方 App" : appName;
+        if (overlayGranted) {
+            return "后台自动拉起权限：悬浮窗已开启（小米/vivo/OPPO 等系统请同时允许口袋车控与" + name + "「后台弹出界面」）";
+        }
+        return "后台自动拉起权限：未开启悬浮窗（语音或手表在后台触发后无法自动拉起" + name + "，请点击下方按钮开启）";
+    }
+
+    static String overlayPermissionPromptMessage(String appName) {
+        String name = appName == null || appName.isEmpty() ? "官方 App" : appName;
+        return "要在米家语音或手环/手表控车时自动拉起「" + name + "」完成发包（免去手动点开官方 App），请授予口袋车控「显示在其他应用上层（悬浮窗）」权限。\n\n"
+                + "若使用小米澎湃/MIUI、vivo OriginOS 或 OPPO ColorOS，请同时在系统应用权限中允许口袋车控与" + name + "「后台弹出界面」。";
     }
 
     static String blockedHint(Readiness readiness, String appName) {
