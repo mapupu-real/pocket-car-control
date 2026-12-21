@@ -180,6 +180,7 @@ record BandMessage(String id, String type, CarAction action, String token, Contr
                 }
                 reply.remove("carImageHash");
                 reply.remove("carImageChunks");
+                reply.remove("noCarImage");
                 text = reply.toString();
                 if (fits(text)) return text;
                 JSONObject vehicle = reply.optJSONObject("vehicle");

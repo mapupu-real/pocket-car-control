@@ -12,7 +12,9 @@ import android.widget.ImageView;
 import java.io.ByteArrayOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,6 +24,9 @@ final class CarImage {
     static final int CHUNK_CHARS = 1400;
     static final int MAX_CHUNKS = 160;
     private static final int TARGET_CHUNKS = 96;
+    private static final int MIN_VEHICLE_WIDTH = 24;
+    private static final int MIN_VEHICLE_HEIGHT = 12;
+    private static final int TRIM_ALPHA_THRESHOLD = 16;
     private static final int[][] TIERS = {
             {420, 180},
             {360, 154},
@@ -31,6 +36,16 @@ final class CarImage {
     };
 
     record Packaged(String hash, List<String> chunks) {}
+
+    record ExtractionResult(Packaged packaged, boolean rejectedBackdrop) {}
+
+    record NormalizedPixels(int[] pixels, int width, int height, boolean rejectedBackdrop,
+                            boolean mattedBackdrop, boolean opaqueVignette,
+                            boolean bleedLeft, boolean bleedRight, boolean bleedTop, boolean bleedBottom) {
+        static NormalizedPixels rejected() {
+            return new NormalizedPixels(null, 0, 0, true, false, false, false, false, false, false);
+        }
+    }
 
     static final class Cache {
         private final int capacity;
@@ -54,14 +69,31 @@ final class CarImage {
     private CarImage() {}
 
     static Packaged extract(View view) {
-        if (view == null || view.getWidth() <= 0 || view.getHeight() <= 0) return null;
-        Bitmap source = captureSource(view);
-        if (source == null) return null;
+        return extractResult(view).packaged();
+    }
+
+    static ExtractionResult extractResult(View view) {
+        if (view == null || view.getWidth() <= 0 || view.getHeight() <= 0) {
+            return new ExtractionResult(null, false);
+        }
+        Bitmap source = captureVehicleSource(view);
+        if (source == null) return new ExtractionResult(null, false);
         try {
-            Bitmap cropped = trimTransparent(source, 24, 12);
-            Bitmap subject = cropped != null ? cropped : source;
+            int srcW = source.getWidth();
+            int srcH = source.getHeight();
+            if (srcW < MIN_VEHICLE_WIDTH || srcH < MIN_VEHICLE_HEIGHT) {
+                return new ExtractionResult(null, false);
+            }
+            int[] rawPixels = new int[srcW * srcH];
+            source.getPixels(rawPixels, 0, srcW, 0, 0, srcW, srcH);
+            NormalizedPixels normalized = normalizeVehiclePixels(rawPixels, srcW, srcH);
+            if (normalized == null) return new ExtractionResult(null, false);
+            if (normalized.rejectedBackdrop() || normalized.pixels() == null) {
+                return new ExtractionResult(null, normalized.rejectedBackdrop());
+            }
+            Bitmap subject = Bitmap.createBitmap(normalized.width(), normalized.height(), Bitmap.Config.ARGB_8888);
+            subject.setPixels(normalized.pixels(), 0, normalized.width(), 0, 0, normalized.width(), normalized.height());
             try {
-                if (!hasVisibleDetail(subject)) return null;
                 Packaged best = null;
                 for (int[] tier : TIERS) {
                     Bitmap scaled = scaleDown(subject, tier[0], tier[1]);
@@ -78,9 +110,9 @@ final class CarImage {
                     best = candidate;
                     if (candidate.chunks().size() <= TARGET_CHUNKS) break;
                 }
-                return best;
+                return new ExtractionResult(best, false);
             } finally {
-                if (cropped != null) cropped.recycle();
+                subject.recycle();
             }
         } finally {
             source.recycle();
@@ -109,6 +141,23 @@ final class CarImage {
         }
     }
 
+    /**
+     * Recovers the full underlying vehicle bitmap directly from {@link BitmapDrawable} even when
+     * the official widget clips the view via {@code CENTER_CROP}, {@code MATRIX}, or negative margins,
+     * or when the raw bitmap dimensions are smaller than the measured {@link ImageView}.
+     */
+    static Bitmap captureVehicleSource(View view) {
+        if (view instanceof ImageView imageView && imageView.getBackground() == null
+                && imageView.getImageTintList() == null && imageView.getColorFilter() == null
+                && imageView.getDrawable() instanceof BitmapDrawable drawable) {
+            Bitmap raw = drawable.getBitmap();
+            if (raw != null && !raw.isRecycled() && raw.getWidth() >= 48 && raw.getHeight() >= 24) {
+                return raw.copy(Bitmap.Config.ARGB_8888, false);
+            }
+        }
+        return captureSource(view);
+    }
+
     static Bitmap captureSource(View view) {
         if (view instanceof ImageView imageView && imageView.getBackground() == null
                 && imageView.getImageTintList() == null && imageView.getColorFilter() == null
@@ -132,6 +181,456 @@ final class CarImage {
         canvas.setDrawFilter(new PaintFlagsDrawFilter(0, Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG));
         view.draw(canvas);
         return bitmap;
+    }
+
+    /**
+     * Pure-Java normalization pipeline for official widget vehicle renders:
+     * <ol>
+     *   <li>Rejects flat/gradient card backdrops and soft glow blobs lacking vehicle edge structure.</li>
+     *   <li>Keys out contiguous studio backdrops from multi-side smooth border clusters (or falls back
+     *       to a soft 4-side vignette when vehicle paint blends into the studio floor).</li>
+     *   <li>Trims transparent padding (including faint {@code alpha <= 16} shadow halos).</li>
+     *   <li>Detects half-car bleed cuts flush against frame borders and dissolves only the sliced edges
+     *       with a Hermite smoothstep alpha ramp while preserving intact bumpers/headlights crisp.</li>
+     * </ol>
+     */
+    static NormalizedPixels normalizeVehiclePixels(int[] sourcePixels, int w, int h) {
+        if (sourcePixels == null || w < MIN_VEHICLE_WIDTH || h < MIN_VEHICLE_HEIGHT || sourcePixels.length < w * h) {
+            return null;
+        }
+        final int total = w * h;
+        int[] px = Arrays.copyOf(sourcePixels, total);
+
+        int visibleCount = 0;
+        int opaqueCount = 0;
+        int minVisX = w;
+        int minVisY = h;
+        int maxVisX = -1;
+        int maxVisY = -1;
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) {
+                int a = (px[row + x] >>> 24) & 0xFF;
+                if (a > TRIM_ALPHA_THRESHOLD) {
+                    visibleCount++;
+                    if (x < minVisX) minVisX = x;
+                    if (x > maxVisX) maxVisX = x;
+                    if (y < minVisY) minVisY = y;
+                    if (y > maxVisY) maxVisY = y;
+                }
+                if (a >= 220) opaqueCount++;
+            }
+        }
+        if (visibleCount < MIN_VEHICLE_WIDTH * MIN_VEHICLE_HEIGHT || maxVisX < minVisX || maxVisY < minVisY) {
+            return null;
+        }
+
+        int x0 = Math.max(0, w / 5);
+        int x1 = Math.max(x0 + 1, w - w / 5);
+        int y0 = Math.max(0, h / 5);
+        int y1 = Math.max(y0 + 1, h - h / 5);
+        int opaqueEdges = 0;
+        if (horizontalSpanOpaque(px, w, x0, x1, Math.min(h - 1, 1))) opaqueEdges++;
+        if (horizontalSpanOpaque(px, w, x0, x1, Math.max(0, h - 2))) opaqueEdges++;
+        if (verticalSpanOpaque(px, w, Math.min(w - 1, 1), y0, y1)) opaqueEdges++;
+        if (verticalSpanOpaque(px, w, Math.max(0, w - 2), y0, y1)) opaqueEdges++;
+        boolean opaqueBackdrop = opaqueCount >= (long) total * 70L / 100L && opaqueEdges >= 2;
+
+        // Evaluate structural edge density (using premultiplied RGB so both interior panel creases
+        // and sharp cutout silhouettes count, while flat/linear-gradient backdrops & Gaussian glows reject).
+        int sampleStartX = opaqueBackdrop ? Math.max(1, w / 12) : Math.max(0, minVisX - 2);
+        int sampleEndX = opaqueBackdrop ? Math.max(sampleStartX + 1, w - 2 - Math.max(1, w / 12)) : Math.min(w - 2, maxVisX + 1);
+        int sampleStartY = opaqueBackdrop ? Math.max(1, h / 12) : Math.max(0, minVisY - 2);
+        int sampleEndY = opaqueBackdrop ? Math.max(sampleStartY + 1, h - 2 - Math.max(1, h / 12)) : Math.min(h - 2, maxVisY + 1);
+        int structureSamples = 0;
+        int sharpEdges = 0;
+        for (int y = sampleStartY; y < sampleEndY; y += 2) {
+            int row = y * w;
+            int rowDown = Math.min(h - 1, y + 2) * w;
+            for (int x = sampleStartX; x < sampleEndX; x += 2) {
+                int p = px[row + x];
+                int pr = px[row + Math.min(w - 1, x + 2)];
+                int pd = px[rowDown + x];
+                int maxA = Math.max((p >>> 24) & 0xFF, Math.max((pr >>> 24) & 0xFF, (pd >>> 24) & 0xFF));
+                if (maxA <= TRIM_ALPHA_THRESHOLD) continue;
+                structureSamples++;
+                if (premultipliedColorDist(p, pr) + premultipliedColorDist(p, pd) >= 26) {
+                    sharpEdges++;
+                }
+            }
+        }
+        int minSharpPerMille = opaqueBackdrop ? 14 : 8;
+        if (structureSamples == 0 || (long) sharpEdges * 1000L < (long) structureSamples * minSharpPerMille) {
+            return NormalizedPixels.rejected();
+        }
+
+        boolean mattedBackdrop = false;
+        boolean opaqueVignette = false;
+        if (opaqueBackdrop) {
+            mattedBackdrop = keyOutStudioBackdrop(px, w, h, visibleCount);
+            if (!mattedBackdrop) {
+                opaqueVignette = true;
+            }
+        }
+
+        int minX = w;
+        int minY = h;
+        int maxX = -1;
+        int maxY = -1;
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) {
+                if (((px[row + x] >>> 24) & 0xFF) > TRIM_ALPHA_THRESHOLD) {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+        if (maxX < minX || maxY < minY) return null;
+
+        boolean bleedLeft = minX <= 3
+                && verticalBandCoverage(px, w, minX, Math.min(maxX, minX + 2), minY, maxY, 80) >= 0.26f;
+        boolean bleedRight = maxX >= w - 4
+                && verticalBandCoverage(px, w, Math.max(minX, maxX - 2), maxX, minY, maxY, 80) >= 0.26f;
+        boolean bleedTop = minY <= 3
+                && horizontalBandCoverage(px, w, minX, maxX, minY, Math.min(maxY, minY + 2), 80) >= 0.26f;
+        boolean bleedBottom = maxY >= h - 4
+                && horizontalBandCoverage(px, w, minX, maxX, Math.max(minY, maxY - 2), maxY, 80) >= 0.30f;
+
+        int left = bleedLeft ? minX : Math.max(0, minX - 2);
+        int right = bleedRight ? (maxX + 1) : Math.min(w, maxX + 3);
+        int top = bleedTop ? minY : Math.max(0, minY - 2);
+        int bottom = bleedBottom ? (maxY + 1) : Math.min(h, maxY + 3);
+        int cropW = right - left;
+        int cropH = bottom - top;
+        if (cropW < MIN_VEHICLE_WIDTH || cropH < MIN_VEHICLE_HEIGHT) return null;
+
+        int[] cropped = new int[cropW * cropH];
+        for (int y = 0; y < cropH; y++) {
+            System.arraycopy(px, (top + y) * w + left, cropped, y * cropW, cropW);
+        }
+
+        int fadeL = opaqueVignette ? Math.max(8, Math.round(cropW * 0.14f))
+                : (bleedLeft ? Math.max(8, Math.round(cropW * 0.18f)) : 0);
+        int fadeR = opaqueVignette ? Math.max(8, Math.round(cropW * 0.14f))
+                : (bleedRight ? Math.max(8, Math.round(cropW * 0.18f)) : 0);
+        int fadeT = opaqueVignette ? Math.max(6, Math.round(cropH * 0.14f))
+                : (bleedTop ? Math.max(6, Math.round(cropH * 0.16f)) : 0);
+        int fadeB = opaqueVignette ? Math.max(6, Math.round(cropH * 0.14f))
+                : (bleedBottom ? Math.max(6, Math.round(cropH * 0.16f)) : 0);
+
+        if (fadeL > 0 || fadeR > 0 || fadeT > 0 || fadeB > 0) {
+            for (int y = 0; y < cropH; y++) {
+                float fy = 1f;
+                if (fadeT > 0 && y < fadeT) {
+                    fy = Math.min(fy, smoothstep((y + 0.5f) / fadeT));
+                }
+                if (fadeB > 0 && (cropH - 1 - y) < fadeB) {
+                    fy = Math.min(fy, smoothstep((cropH - 0.5f - y) / fadeB));
+                }
+                int row = y * cropW;
+                for (int x = 0; x < cropW; x++) {
+                    int p = cropped[row + x];
+                    int a = (p >>> 24) & 0xFF;
+                    if (a == 0) continue;
+                    float fx = 1f;
+                    if (fadeL > 0 && x < fadeL) {
+                        fx = Math.min(fx, smoothstep((x + 0.5f) / fadeL));
+                    }
+                    if (fadeR > 0 && (cropW - 1 - x) < fadeR) {
+                        fx = Math.min(fx, smoothstep((cropW - 0.5f - x) / fadeR));
+                    }
+                    int nextA = Math.round(a * fx * fy);
+                    cropped[row + x] = nextA <= 0 ? 0 : (nextA << 24) | (p & 0x00FFFFFF);
+                }
+            }
+        }
+
+        return new NormalizedPixels(cropped, cropW, cropH, false,
+                mattedBackdrop, opaqueVignette, bleedLeft, bleedRight, bleedTop, bleedBottom);
+    }
+
+    private static boolean keyOutStudioBackdrop(int[] px, int w, int h, int visibleCount) {
+        final int total = w * h;
+        final int insetLimit = Math.max(2, Math.min(w, h) / 5);
+        List<int[]> borderCandidates = new ArrayList<>(2 * (w + h));
+
+        for (int x = 2; x < w - 2; x++) {
+            for (int y = 0; y < insetLimit && y < h; y++) {
+                int p = px[y * w + x];
+                if (((p >>> 24) & 0xFF) > 180) {
+                    int pl = px[y * w + x - 2];
+                    int pr = px[y * w + x + 2];
+                    int pi = px[Math.min(h - 1, y + 2) * w + x];
+                    if (colorDist(p, pl) <= 14 && colorDist(p, pr) <= 14 && colorDist(p, pi) <= 14) {
+                        borderCandidates.add(new int[]{y * w + x, 0, p});
+                    }
+                    break;
+                }
+            }
+            for (int d = 0; d < insetLimit && h - 1 - d >= 0; d++) {
+                int y = h - 1 - d;
+                int p = px[y * w + x];
+                if (((p >>> 24) & 0xFF) > 180) {
+                    int pl = px[y * w + x - 2];
+                    int pr = px[y * w + x + 2];
+                    int pi = px[Math.max(0, y - 2) * w + x];
+                    if (colorDist(p, pl) <= 14 && colorDist(p, pr) <= 14 && colorDist(p, pi) <= 14) {
+                        borderCandidates.add(new int[]{y * w + x, 1, p});
+                    }
+                    break;
+                }
+            }
+        }
+        for (int y = 2; y < h - 2; y++) {
+            for (int x = 0; x < insetLimit && x < w; x++) {
+                int p = px[y * w + x];
+                if (((p >>> 24) & 0xFF) > 180) {
+                    int pu = px[(y - 2) * w + x];
+                    int pd = px[(y + 2) * w + x];
+                    int pi = px[y * w + Math.min(w - 1, x + 2)];
+                    if (colorDist(p, pu) <= 14 && colorDist(p, pd) <= 14 && colorDist(p, pi) <= 14) {
+                        borderCandidates.add(new int[]{y * w + x, 2, p});
+                    }
+                    break;
+                }
+            }
+            for (int d = 0; d < insetLimit && w - 1 - d >= 0; d++) {
+                int x = w - 1 - d;
+                int p = px[y * w + x];
+                if (((p >>> 24) & 0xFF) > 180) {
+                    int pu = px[(y - 2) * w + x];
+                    int pd = px[(y + 2) * w + x];
+                    int pi = px[y * w + Math.max(0, x - 2)];
+                    if (colorDist(p, pu) <= 14 && colorDist(p, pd) <= 14 && colorDist(p, pi) <= 14) {
+                        borderCandidates.add(new int[]{y * w + x, 3, p});
+                    }
+                    break;
+                }
+            }
+        }
+
+        final class Cluster {
+            final int repColor;
+            int sidesMask;
+            final List<int[]> seeds = new ArrayList<>();
+
+            Cluster(int repColor, int side, int[] seed) {
+                this.repColor = repColor;
+                this.sidesMask = 1 << side;
+                this.seeds.add(seed);
+            }
+        }
+
+        List<Cluster> clusters = new ArrayList<>();
+        for (int[] cand : borderCandidates) {
+            boolean placed = false;
+            for (Cluster cl : clusters) {
+                if (colorDist(cand[2], cl.repColor) <= 28) {
+                    cl.sidesMask |= (1 << cand[1]);
+                    cl.seeds.add(cand);
+                    placed = true;
+                    break;
+                }
+            }
+            if (!placed) {
+                clusters.add(new Cluster(cand[2], cand[1], cand));
+            }
+        }
+
+        int minClusterSeeds = Math.max(12, Math.round(2f * (w + h) * 0.22f));
+        Cluster best = null;
+        for (Cluster cl : clusters) {
+            if (Integer.bitCount(cl.sidesMask) >= 2 && cl.seeds.size() >= minClusterSeeds) {
+                if (best == null || cl.seeds.size() > best.seeds.size()) {
+                    best = cl;
+                }
+            }
+        }
+        if (best == null) return false;
+
+        boolean[] isBg = new boolean[total];
+        int[] seedRgb = new int[total];
+        ArrayDeque<Integer> queue = new ArrayDeque<>(best.seeds.size() * 2);
+        int bgCount = 0;
+        for (int[] seed : best.seeds) {
+            int idx = seed[0];
+            if (!isBg[idx]) {
+                isBg[idx] = true;
+                seedRgb[idx] = seed[2];
+                bgCount++;
+                queue.addLast(idx);
+            }
+        }
+
+        final int[] dx = {-1, 1, 0, 0};
+        final int[] dy = {0, 0, -1, 1};
+        while (!queue.isEmpty()) {
+            int cur = queue.removeFirst();
+            int cx = cur % w;
+            int cy = cur / w;
+            int cp = px[cur];
+            int sp = seedRgb[cur];
+            for (int dir = 0; dir < 4; dir++) {
+                int nx = cx + dx[dir];
+                int ny = cy + dy[dir];
+                if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+                int ni = ny * w + nx;
+                if (isBg[ni]) continue;
+                int np = px[ni];
+                int na = (np >>> 24) & 0xFF;
+                if (na <= 32 || (colorDist(cp, np) <= 11 && colorDist(sp, np) <= 40)) {
+                    isBg[ni] = true;
+                    seedRgb[ni] = sp;
+                    bgCount++;
+                    queue.addLast(ni);
+                }
+            }
+        }
+
+        float fgRatio = (visibleCount - bgCount) / (float) total;
+        if (fgRatio < 0.14f || fgRatio > 0.88f || bgCount < total * 0.10f) {
+            return false;
+        }
+
+        for (int i = 0; i < total; i++) {
+            if (isBg[i]) px[i] = 0;
+        }
+
+        // Two-pass anti-aliased contour ramp along the matted foreground boundary.
+        int[] ring = new int[total];
+        int ringCount = 0;
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) {
+                int i = row + x;
+                if (((px[i] >>> 24) & 0xFF) == 0) continue;
+                boolean touchesBg = (x > 0 && px[i - 1] == 0)
+                        || (x + 1 < w && px[i + 1] == 0)
+                        || (y > 0 && px[i - w] == 0)
+                        || (y + 1 < h && px[i + w] == 0);
+                if (touchesBg) ring[ringCount++] = i;
+            }
+        }
+        for (int k = 0; k < ringCount; k++) {
+            int i = ring[k];
+            int a = Math.round(((px[i] >>> 24) & 0xFF) * 0.55f);
+            px[i] = a <= 0 ? 0 : (a << 24) | (px[i] & 0x00FFFFFF);
+        }
+
+        ringCount = 0;
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) {
+                int i = row + x;
+                int a = (px[i] >>> 24) & 0xFF;
+                if (a < 200) continue;
+                boolean touchesSoft = (x > 0 && isSoftRingPixel(px[i - 1]))
+                        || (x + 1 < w && isSoftRingPixel(px[i + 1]))
+                        || (y > 0 && isSoftRingPixel(px[i - w]))
+                        || (y + 1 < h && isSoftRingPixel(px[i + w]));
+                if (touchesSoft) ring[ringCount++] = i;
+            }
+        }
+        for (int k = 0; k < ringCount; k++) {
+            int i = ring[k];
+            int a = Math.round(((px[i] >>> 24) & 0xFF) * 0.84f);
+            px[i] = (a << 24) | (px[i] & 0x00FFFFFF);
+        }
+        return true;
+    }
+
+    private static boolean isSoftRingPixel(int pixel) {
+        int a = (pixel >>> 24) & 0xFF;
+        return a > 0 && a < 200;
+    }
+
+    private static boolean horizontalSpanOpaque(int[] px, int w, int xStart, int xEnd, int y) {
+        int len = xEnd - xStart;
+        if (len <= 0) return false;
+        int hit = 0;
+        int row = y * w;
+        for (int x = xStart; x < xEnd; x++) {
+            if (((px[row + x] >>> 24) & 0xFF) >= 220) hit++;
+        }
+        return hit >= len * 0.65f;
+    }
+
+    private static boolean verticalSpanOpaque(int[] px, int w, int x, int yStart, int yEnd) {
+        int len = yEnd - yStart;
+        if (len <= 0) return false;
+        int hit = 0;
+        for (int y = yStart; y < yEnd; y++) {
+            if (((px[y * w + x] >>> 24) & 0xFF) >= 220) hit++;
+        }
+        return hit >= len * 0.65f;
+    }
+
+    private static float verticalBandCoverage(int[] px, int w, int xMin, int xMax, int yMin, int yMax, int minAlpha) {
+        int span = yMax - yMin + 1;
+        if (span <= 0) return 0f;
+        int hit = 0;
+        for (int y = yMin; y <= yMax; y++) {
+            int row = y * w;
+            for (int x = xMin; x <= xMax; x++) {
+                if (((px[row + x] >>> 24) & 0xFF) > minAlpha) {
+                    hit++;
+                    break;
+                }
+            }
+        }
+        return hit / (float) span;
+    }
+
+    private static float horizontalBandCoverage(int[] px, int w, int xMin, int xMax, int yMin, int yMax, int minAlpha) {
+        int span = xMax - xMin + 1;
+        if (span <= 0) return 0f;
+        int hit = 0;
+        for (int x = xMin; x <= xMax; x++) {
+            for (int y = yMin; y <= yMax; y++) {
+                if (((px[y * w + x] >>> 24) & 0xFF) > minAlpha) {
+                    hit++;
+                    break;
+                }
+            }
+        }
+        return hit / (float) span;
+    }
+
+    static int colorDist(int c1, int c2) {
+        int r1 = (c1 >>> 16) & 0xFF;
+        int g1 = (c1 >>> 8) & 0xFF;
+        int b1 = c1 & 0xFF;
+        int r2 = (c2 >>> 16) & 0xFF;
+        int g2 = (c2 >>> 8) & 0xFF;
+        int b2 = c2 & 0xFF;
+        int maxRgb = Math.max(Math.abs(r1 - r2), Math.max(Math.abs(g1 - g2), Math.abs(b1 - b2)));
+        int dc = Math.max(Math.abs((r1 - g1) - (r2 - g2)),
+                Math.max(Math.abs((g1 - b1) - (g2 - b2)), Math.abs((r1 - b1) - (r2 - b2))));
+        return maxRgb + (dc >> 1);
+    }
+
+    private static int premultipliedColorDist(int c1, int c2) {
+        int a1 = (c1 >>> 24) & 0xFF;
+        int r1 = (((c1 >>> 16) & 0xFF) * a1) / 255;
+        int g1 = (((c1 >>> 8) & 0xFF) * a1) / 255;
+        int b1 = ((c1 & 0xFF) * a1) / 255;
+        int a2 = (c2 >>> 24) & 0xFF;
+        int r2 = (((c2 >>> 16) & 0xFF) * a2) / 255;
+        int g2 = (((c2 >>> 8) & 0xFF) * a2) / 255;
+        int b2 = ((c2 & 0xFF) * a2) / 255;
+        int maxRgb = Math.max(Math.abs(r1 - r2), Math.max(Math.abs(g1 - g2), Math.abs(b1 - b2)));
+        int dc = Math.max(Math.abs((r1 - g1) - (r2 - g2)),
+                Math.max(Math.abs((g1 - b1) - (g2 - b2)), Math.abs((r1 - b1) - (r2 - b2))));
+        return Math.max(Math.abs(a1 - a2) >> 1, maxRgb + (dc >> 1));
+    }
+
+    static float smoothstep(float t) {
+        if (t <= 0f) return 0f;
+        if (t >= 1f) return 1f;
+        return t * t * (3f - 2f * t);
     }
 
     static Bitmap trimTransparent(Bitmap source, int minWidth, int minHeight) {
@@ -172,26 +671,6 @@ final class CarImage {
         int dstW = Math.max(1, Math.round(srcW * scale));
         int dstH = Math.max(1, Math.round(srcH * scale));
         return Bitmap.createScaledBitmap(source, dstW, dstH, true);
-    }
-
-    private static boolean hasVisibleDetail(Bitmap bitmap) {
-        int stepX = Math.max(1, bitmap.getWidth() / 16);
-        int stepY = Math.max(1, bitmap.getHeight() / 12);
-        int firstColor = 0;
-        boolean seenOpaque = false;
-        for (int y = 0; y < bitmap.getHeight(); y += stepY) {
-            for (int x = 0; x < bitmap.getWidth(); x += stepX) {
-                int pixel = bitmap.getPixel(x, y);
-                if (Color.alpha(pixel) <= 16) continue;
-                if (!seenOpaque) {
-                    firstColor = pixel;
-                    seenOpaque = true;
-                } else if (pixel != firstColor) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     static byte[] toPng(Bitmap bitmap) {

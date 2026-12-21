@@ -16,7 +16,7 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 record BrandPack(String id, String name, int version, String packageName, String provider,
-                 long officialVersion, String certificate, String layout, String vehicleName,
+                 long officialVersion, String certificate, String layout, String vehicleName, List<String> vehicleImages,
                  String login, String noCar, List<String> noCars, String total, String totalUnit, String totalLabel,
                  String electric, List<String> electrics, String battery, List<String> batteries, List<String> electricBars,
                  String fuel, List<String> fuels, String fuelPercentField, List<String> fuelPercentFields,
@@ -24,6 +24,7 @@ record BrandPack(String id, String name, int version, String packageName, String
                  String motion, String time, List<String> times, OwnerLayout owner, LiAuto.Profile controls, OwnerButtons ownerButtons,
                  int minPhoneVersionCode, String officialVersionName, BrandIcon icon, BrandIcon darkIcon,
                  String changeNotes, String payloadSha256) {
+    static final String VEHICLE_IMAGE_NONE = "none";
     private static final String RESOURCE_NAME = "[a-zA-Z_][a-zA-Z_0-9]{0,79}";
     private static final Pattern CLOCK = Pattern.compile("([0-9]{1,2}):([0-5][0-9])(?::([0-5][0-9]))?");
     private static final Pattern YESTERDAY_CLOCK = Pattern.compile(
@@ -77,6 +78,10 @@ record BrandPack(String id, String name, int version, String packageName, String
 
     boolean hasVerifiedPayload() {
         return payloadSha256 != null && payloadSha256.matches("[0-9a-f]{64}");
+    }
+
+    boolean disablesVehicleImage() {
+        return vehicleImages != null && vehicleImages.size() == 1 && VEHICLE_IMAGE_NONE.equals(vehicleImages.get(0));
     }
 
     static boolean reservedId(String id) {
@@ -147,6 +152,16 @@ record BrandPack(String id, String name, int version, String packageName, String
         String vehicleName = owner != null ? ""
                 : (controls != null && controls.isIconButtons() && !fields.has("vehicleName")
                         ? "" : resource(fields, "vehicleName"));
+        List<String> vehicleImages;
+        if (fields.has("vehicleImage") && VEHICLE_IMAGE_NONE.equals(fields.opt("vehicleImage"))) {
+            vehicleImages = List.of(VEHICLE_IMAGE_NONE);
+        } else {
+            List<String> parsedVehicleImages = resourceOrList(fields, "vehicleImage", true);
+            if (parsedVehicleImages.contains(VEHICLE_IMAGE_NONE)) {
+                throw new JSONException("无效字段 vehicleImage");
+            }
+            vehicleImages = parsedVehicleImages;
+        }
         List<String> noCars = resourceOrList(fields, "noCar", true);
         String noCar = noCars.isEmpty() ? "" : noCars.get(0);
         String total = optionalField(fields, "total");
@@ -172,7 +187,7 @@ record BrandPack(String id, String name, int version, String packageName, String
         return new BrandPack(id, field(value, "name", "[^\\p{C}]{1,24}"), version, packageName,
                 field(value, "provider", "[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)+"),
                 value.getLong("officialVersion"), field(value, "certificate", "[a-f0-9]{64}"), resource(value, "layout"),
-                vehicleName, resource(fields, "login"), noCar, noCars, total, totalUnit, totalLabel,
+                vehicleName, vehicleImages, resource(fields, "login"), noCar, noCars, total, totalUnit, totalLabel,
                 electric, electrics, battery, batteries, electricBars,
                 fuel, fuels, fuelPercentField, fuelPercentFields,
                 deputyFuel, fuelBars, charges.isEmpty() ? "" : charges.get(0), charges,

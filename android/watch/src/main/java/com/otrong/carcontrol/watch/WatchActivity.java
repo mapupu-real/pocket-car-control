@@ -929,7 +929,10 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
             themeController.resetChunksSinceStatus();
             String imgHash = reply.optString("carImageHash");
             int imgChunks = reply.optInt("carImageChunks", 0);
-            if (supportsRequest("car_image")) {
+            if (reply.optBoolean("noCarImage") && imgHash.isEmpty()) {
+                assetCache.clearCachedCarImageForBrand(brand);
+                views.showCarBitmap(null);
+            } else if (supportsRequest("car_image")) {
                 if (assetCache.offerCarImageSync(imgHash, imgChunks)) {
                     recordEvent("car_img_start", request, imgHash + "x" + imgChunks);
                 }

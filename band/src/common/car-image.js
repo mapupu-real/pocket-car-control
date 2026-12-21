@@ -98,3 +98,24 @@ export function saveCarImage(hash, base64Text, previousUri, onSaved, brand = "GA
   }
   onSaved(fallbackDataUri, hash)
 }
+
+export function clearCachedCarImage(previousUri) {
+  try {
+    const storage = require('@system.storage')
+    if (storage && typeof storage.delete === 'function') {
+      storage.delete({ key: CACHE_KEY })
+    }
+  } catch (_) {
+    // Ignore storage cleanup failures.
+  }
+  if (previousUri && previousUri.indexOf('internal://') === 0) {
+    try {
+      const file = require('@system.file')
+      if (file && typeof file.delete === 'function') {
+        file.delete({ uri: previousUri })
+      }
+    } catch (_) {
+      // Ignore file cleanup failures.
+    }
+  }
+}

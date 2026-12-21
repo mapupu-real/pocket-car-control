@@ -2,7 +2,7 @@ import { rangeText, readSnapshot, writeSnapshot } from './snapshot.js'
 import { actionIcon } from './action-icons.js'
 import { THEME_ASSET, THEME_SYNC_FEATURE, THEME_CHUNK_RETRIES, acceptThemeChunk, createThemeTransfer, readOnlineTheme,
   sameOnlineTheme, saveThemeImage, themeRequest, validThemeToken } from './online-theme.js'
-import { readCachedCarImage, saveCarImage } from './car-image.js'
+import { clearCachedCarImage, readCachedCarImage, saveCarImage } from './car-image.js'
 import { persistControlIconCache, readCachedControlIcons, saveControlIcon } from './control-icons.js'
 import { CLASSIC_THEME, THEME_IDS, THEME_NAMES, parseThemeStorage, readTheme, themeVariant,
   themeDelay, themeImage, themeTimeLabel } from './theme.js'
@@ -2675,7 +2675,18 @@ export function createGaragePage(options = {}) {
       this.themeChunksSinceStatus = 0
       const imageHash = typeof reply.carImageHash === 'string' ? reply.carImageHash : ''
       const imageChunks = typeof reply.carImageChunks === 'number' ? reply.carImageChunks : 0
-      if (this.supportsRequest('car_image') && imageHash && imageChunks > 0
+      if (reply.noCarImage === true && !imageHash) {
+        this.imageSync = null
+        if (this.carImageSrc || this.carImageHash || (this.cachedCarImage && this.cachedCarImage.brand === this.brand)) {
+          const staleUri = this.carImageUri || (this.cachedCarImage && this.cachedCarImage.uri) || ''
+          this.cachedCarImage = null
+          this.carImageHash = ''
+          this.carImageUri = ''
+          this.carImageSrc = ''
+          this.carImageFromCache = false
+          clearCachedCarImage(staleUri)
+        }
+      } else if (this.supportsRequest('car_image') && imageHash && imageChunks > 0
           && imageHash !== this.carImageHash && imageHash !== this.failedCarImageHash) {
         if (!this.imageSync || this.imageSync.hash !== imageHash || this.imageSync.total !== imageChunks) {
           this.imageSync = { hash: imageHash, total: imageChunks, chunks: [] }

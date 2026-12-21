@@ -84,6 +84,7 @@ class GalaxyWidgets implements BrandAdapter {
         private Target lastLockTarget;
         private String lockReadingSignature = "";
         private long carImageRevision = -1;
+        private boolean carImageRejected;
         private CarImage.Packaged carImage;
         private final CarImage.Cache carImageCache = new CarImage.Cache(4);
         private long controlIconsRevision = -1;
@@ -104,6 +105,7 @@ class GalaxyWidgets implements BrandAdapter {
 
         void clearImages() {
             carImage = null;
+            carImageRejected = false;
             carImageRevision = -1;
             carImageCache.clear();
             controlIcons = Map.of();
@@ -613,20 +615,32 @@ class GalaxyWidgets implements BrandAdapter {
     }
 
     CarImage.Packaged carImage() {
+        if (tree.disablesVehicleImage()) return null;
         Card card = primary();
         if (card == null || !hasNormalLayout(card) || tree.loading(card.view)
                 || config == BrandConfig.ZEEKR && !card.validReading) return null;
         if (card.carImageRevision != card.view.revision) {
             layoutForScan(card);
             var view = tree.vehicleImage(card.view);
-            CarImage.Packaged extracted = CarImage.extract(view);
-            if (extracted != null) {
-                card.carImage = extracted;
+            CarImage.ExtractionResult result = CarImage.extractResult(view);
+            if (result.packaged() != null) {
+                card.carImage = result.packaged();
+                card.carImageRejected = false;
                 card.carImageRevision = card.view.revision;
-                card.carImageCache.remember(extracted);
+                card.carImageCache.remember(result.packaged());
+            } else if (result.rejectedBackdrop()) {
+                card.carImage = null;
+                card.carImageRejected = true;
+                card.carImageRevision = card.view.revision;
             }
         }
         return card.carImage;
+    }
+
+    boolean currentCardDisablesCarImage() {
+        if (tree.disablesVehicleImage()) return true;
+        Card card = primary();
+        return card != null && hasNormalLayout(card) && card.carImageRevision == card.view.revision && card.carImageRejected;
     }
 
     CarImage.Packaged carImage(String hash) {

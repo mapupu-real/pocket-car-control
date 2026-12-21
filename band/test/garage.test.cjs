@@ -3031,3 +3031,41 @@ test('Full RPK omits fake car images across capsule scroll and two-page shells a
   assert.ok(swiperNodes.some(node => node.classes.includes('watch-hero-header-no-car')))
   assert.ok(swiperNodes.some(node => node.classes.includes('watch-hero-no-car')))
 })
+
+test('noCarImage status reply evicts stale cached decorative car image and switches to pure numeric dashboard', () => {
+  const files = new Map([['internal://files/car_stale_lumo.png', Buffer.from([1, 2, 3])]])
+  const storage = new Map([[
+    'car-image-cache',
+    JSON.stringify({ uri: 'internal://files/car_stale_lumo.png', hash: 'stale_lumo', brand: 'ONVO' })
+  ]])
+  const link = start({
+    native: {
+      '@app-module/system.device': {
+        getInfo({ success }) { success({ screenWidth: 390, screenHeight: 450, screenShape: 'rect' }) }
+      },
+      '@app-module/system.storage': {
+        get({ key, success }) { success(storage.get(key) || '') },
+        set({ key, value, complete }) { storage.set(key, value); if (complete) complete() },
+        delete({ key, complete }) { storage.delete(key); if (complete) complete() }
+      },
+      '@app-module/system.file': {
+        delete({ uri }) { files.delete(uri) }
+      }
+    }
+  })
+  link.hello({ brand: 'ONVO', brandName: '乐道', features: ['confirm', 'car_image'] })
+  assert.equal(link.page.hasRealCarImage, true)
+  link.reply({
+    brand: 'ONVO',
+    brandName: '乐道',
+    brandControls: true,
+    noCarImage: true,
+    mapped: ['lock', 'climate'],
+    available: ['lock', 'climate'],
+    vehicle: { totalKm: 505, electricPercent: 88, updatedAt: 1766026995000 }
+  })
+  assert.equal(link.page.hasRealCarImage, false)
+  assert.equal(link.page.carImageSrc, '')
+  assert.equal(storage.has('car-image-cache'), false)
+  assert.equal(files.has('internal://files/car_stale_lumo.png'), false)
+})

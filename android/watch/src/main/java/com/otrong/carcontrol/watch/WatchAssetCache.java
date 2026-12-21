@@ -136,6 +136,27 @@ final class WatchAssetCache {
         failedControlIconHashes.clear();
     }
 
+    boolean clearCachedCarImageForBrand(String brand) {
+        resetImageSync();
+        boolean cleared = !carImageHash.isEmpty();
+        carImageHash = "";
+        failedCarImageHash = "";
+        if (matchesCachedBrand(brand, prefs.getString(CAR_IMAGE_BRAND_KEY, ""))) {
+            String path = prefs.getString(CAR_IMAGE_FILE_KEY, "");
+            if (!path.isEmpty()) {
+                //noinspection ResultOfMethodCallIgnored
+                new File(path).delete();
+                cleared = true;
+            }
+            prefs.edit()
+                    .remove(CAR_IMAGE_BRAND_KEY)
+                    .remove(CAR_IMAGE_HASH_KEY)
+                    .remove(CAR_IMAGE_FILE_KEY)
+                    .apply();
+        }
+        return cleared;
+    }
+
     boolean offerCarImageSync(String imgHash, int imgChunks) {
         if (imgHash == null || imgHash.isEmpty() || imgChunks <= 0
                 || imgHash.equals(carImageHash) || imgHash.equals(failedCarImageHash)) {
