@@ -85,9 +85,21 @@ final class QuickSettingsTilePolicy {
         }
         if (action.isSwitch()) {
             if (direction == ControlDirection.CLOSE) {
+                if ("一键熄火".equals(target.title()) || "熄火".equals(target.title())) {
+                    return new Presentation(TileState.INACTIVE, label, "点击一键熄火", true);
+                }
                 return new Presentation(TileState.ACTIVE, label, "已开启", true);
             }
             return new Presentation(TileState.INACTIVE, label, "已关闭", true);
+        }
+        if (action == CarAction.TRUNK) {
+            ControlDirection trunkDirection = direction != null ? direction : control.wearDirection();
+            if (trunkDirection == ControlDirection.CLOSE) {
+                return new Presentation(TileState.ACTIVE, label, "已开启 · 点击关闭", true);
+            }
+            if (trunkDirection == ControlDirection.OPEN) {
+                return new Presentation(TileState.INACTIVE, label, "已关闭 · 点击开启", true);
+            }
         }
         return new Presentation(TileState.INACTIVE, label, "点击" + label, true);
     }

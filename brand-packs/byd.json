@@ -2,8 +2,8 @@
   "schema": 2,
   "id": "BYD",
   "name": "比亚迪",
-  "version": 1,
-  "minPhoneVersionCode": 180,
+  "version": 2,
+  "minPhoneVersionCode": 199,
   "officialVersionName": "9.18.1",
   "packageName": "com.byd.aeri.caranywhere",
   "provider": "com.byd.aeri.module_widget.WidgetProvider",
@@ -11,10 +11,10 @@
   "certificate": "635f87782e9eee0cae4e7c8806237ce7a0829c5a5a13e47f01f0af8263293b48",
   "layout": "layout_widget",
   "icon": {
-    "path": "byd/v1/icon.webp",
+    "path": "byd/v2/icon.webp",
     "sha256": "b10af035687a2d8588ee53cd27f9877a5a4d358479ae4a3a37077fd676b19680"
   },
-  "changeNotes": "新增比亚迪 4x2 车控小组件试装适配：支持纯电与 DM 混动综合续航、电量与油量同步，解锁、闭锁、空调、后备箱、关窗、寻车车控，以及米家/小布语音与快捷磁贴。",
+  "changeNotes": "比亚迪 v2：新增官方 4x2 小组件「一键熄火」远控支持（远程启动车辆由官方「开启空调」联动），并补齐一键熄火、空调开关、后备箱开关分方向米家/小爱语音指令。",
   "fields": {
     "vehicleName": "tv_car_name",
     "login": "tv_no_login",
@@ -103,6 +103,14 @@
         "close": [
           "sutdown_air",
           "sutdown_air_white"
+        ]
+      },
+      {
+        "id": "engine",
+        "label": "熄火",
+        "close": [
+          "shutdown_car",
+          "shutdown_car_white"
         ]
       },
       {

@@ -12,6 +12,8 @@ final class MiHomeVoice implements VoiceAdapter {
         LOCK(CarAction.LOCK, "上锁", ControlDirection.LOCK),
         UNLOCK(CarAction.LOCK, "解锁", ControlDirection.UNLOCK),
         CLIMATE(CarAction.CLIMATE),
+        CLIMATE_OPEN(CarAction.CLIMATE, "开启空调", ControlDirection.OPEN),
+        CLIMATE_CLOSE(CarAction.CLIMATE, "关闭空调", ControlDirection.CLOSE),
         CLIMATE_TOGGLE(CarAction.CLIMATE_TOGGLE, "切换空调", null),
         WINDOW_VENT(CarAction.WINDOW_VENT, CarAction.WINDOW_VENT.label, ControlDirection.OPEN),
         TRUNK(CarAction.TRUNK),
@@ -28,6 +30,8 @@ final class MiHomeVoice implements VoiceAdapter {
         SENTRY(CarAction.SENTRY),
         WINDOW_CLOSE(CarAction.WINDOW_OPEN, "关闭车窗", ControlDirection.CLOSE),
         ENGINE(CarAction.ENGINE),
+        ENGINE_OPEN(CarAction.ENGINE, "启动发动机", ControlDirection.OPEN),
+        ENGINE_CLOSE(CarAction.ENGINE, "关闭发动机", ControlDirection.CLOSE),
         SUNROOF(CarAction.SUNROOF),
         LI_REMOTE(CarAction.LI_REMOTE, "授权驾驶", ControlDirection.OPEN),
         LI_FRUNK(CarAction.LI_FRUNK),
@@ -64,8 +68,7 @@ final class MiHomeVoice implements VoiceAdapter {
             default -> false;
         };
         if (command.action == CarAction.CHARGE_PORT
-                && !"ZEEKR_V1".equals(namespace) && !BrandConfig.HONGQI_NAMESPACE.equals(namespace)
-                || command == Command.TRUNK_OPEN || command == Command.TRUNK_CLOSE) return false;
+                && !"ZEEKR_V1".equals(namespace) && !BrandConfig.HONGQI_NAMESPACE.equals(namespace)) return false;
         if (BrandConfig.LI_AUTO_NAMESPACE.equals(namespace)) return switch (command) {
             case TEST, LOCK, UNLOCK, CLIMATE, TRUNK, FIND, WINDOW_OPEN, WINDOW_CLOSE, HEAT, COOL, DEFROST,
                     LI_REMOTE, LI_FRUNK, LI_LEFT, LI_RIGHT, LI_WHEEL -> true;
@@ -102,11 +105,16 @@ final class MiHomeVoice implements VoiceAdapter {
             default -> false;
         };
         if (BrandConfig.BYD_NAMESPACE.equals(namespace)) return switch (command) {
-            case TEST, LOCK, UNLOCK, CLIMATE, TRUNK, WINDOW_TOGGLE, WINDOW_CLOSE, FIND -> true;
+            case TEST, LOCK, UNLOCK, CLIMATE, CLIMATE_OPEN, CLIMATE_CLOSE,
+                    ENGINE, ENGINE_CLOSE, TRUNK, TRUNK_OPEN, TRUNK_CLOSE,
+                    WINDOW_TOGGLE, WINDOW_CLOSE, FIND -> true;
             default -> false;
         };
         if (BrandConfig.CHERY_NAMESPACE.equals(namespace)) return switch (command) {
-            case TEST, LOCK_TOGGLE, LOCK, UNLOCK, CLIMATE, ENGINE, TRUNK,
+            case TEST, LOCK_TOGGLE, LOCK, UNLOCK,
+                    CLIMATE, CLIMATE_OPEN, CLIMATE_CLOSE,
+                    ENGINE, ENGINE_OPEN, ENGINE_CLOSE,
+                    TRUNK, TRUNK_OPEN, TRUNK_CLOSE,
                     WINDOW_TOGGLE, WINDOW_OPEN, WINDOW_CLOSE, SUNROOF, FIND -> true;
             default -> false;
         };
@@ -190,8 +198,11 @@ final class MiHomeVoice implements VoiceAdapter {
         }
         return BrandConfig.GALAXY_NAMESPACE.equals(BrandConfig.canonicalVoiceNamespace(namespace))
                 && command != Command.CLIMATE_TOGGLE
+                && command != Command.CLIMATE_OPEN && command != Command.CLIMATE_CLOSE
                 && command != Command.TRUNK_TOGGLE
-                && command != Command.ENGINE && command != Command.SUNROOF;
+                && command != Command.TRUNK_OPEN && command != Command.TRUNK_CLOSE
+                && command != Command.ENGINE && command != Command.ENGINE_OPEN && command != Command.ENGINE_CLOSE
+                && command != Command.SUNROOF;
     }
 
     static boolean supported(String namespace) {
@@ -221,9 +232,19 @@ final class MiHomeVoice implements VoiceAdapter {
         return command.requiredDirection;
     }
 
+    static String commandLabel(String namespace, Command command) {
+        if (BrandConfig.BYD_NAMESPACE.equals(namespace)) return switch (command) {
+            case ENGINE -> "熄火";
+            case ENGINE_CLOSE -> "一键熄火";
+            default -> command.label;
+        };
+        return command.label;
+    }
+
     static String directionBlock(String namespace, Command command, ControlDirection direction) {
         ControlDirection required = requiredDirection(namespace, command);
-        return required == null || required == direction ? "" : "当前卡片没有「" + command.label + "」方向的按钮";
+        return required == null || required == direction
+                ? "" : "当前卡片没有「" + commandLabel(namespace, command) + "」方向的按钮";
     }
 
     record Match(Command command, String field) {}
@@ -291,6 +312,6 @@ final class MiHomeVoice implements VoiceAdapter {
         Command command = match.command();
         return new Proposal(ModuleRegistry.Voice.MI_HOME, brand.namespace, command == Command.TEST ? Kind.TEST : Kind.CONTROL,
                 action(brand.namespace, command), requiredDirection(brand.namespace, command),
-                toggle(brand.namespace, command), command.label, match.field(), notice.postedAt());
+                toggle(brand.namespace, command), commandLabel(brand.namespace, command), match.field(), notice.postedAt());
     }
 }

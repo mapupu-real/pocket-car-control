@@ -1052,7 +1052,7 @@ class GalaxyWidgets implements BrandAdapter {
                     if (!statelessTap) blockedReason = "请在手机核对" + title + "开关状态";
                     else if (title.isEmpty()) title = action.label;
                 } else {
-                    title = (direction == ControlDirection.OPEN ? "开启" : "关闭") + title;
+                    title = formatSwitchActionTitle(title, direction);
                 }
             }
             // Without a vehicle name, any new card revision requires a new confirmation.
@@ -1063,9 +1063,8 @@ class GalaxyWidgets implements BrandAdapter {
                     && (action == CarAction.LOCK || action.isWindow() || action.isSwitch()
                     || config.externalControl() && action == CarAction.TRUNK)
                     && direction == null;
-            // Preserve the icon direction for display without changing the v1 trunk confirmation target.
-            ControlDirection display = "JIYUE".equals(config.id) && action == CarAction.TRUNK && button.match() != null
-                    ? button.match().direction() : direction;
+            // Preserve the icon direction for display and directional voice/tiles without changing the v1 trunk confirmation target.
+            ControlDirection display = resolveDisplayDirection(config, action, button.match(), direction);
             live.put(action, new Control(target, blockedReason, unknown ? "unknown" : "", "", display, statelessTap));
             liveSlots.put(button.slot(), action);
         }
@@ -1095,6 +1094,22 @@ class GalaxyWidgets implements BrandAdapter {
         card.lastMapped = mapped;
         blockLoadingFunctions(result);
         return result;
+    }
+
+    static String formatSwitchActionTitle(String rawTitle, ControlDirection direction) {
+        if (direction == ControlDirection.CLOSE && ("熄火".equals(rawTitle) || "一键熄火".equals(rawTitle))) {
+            return "一键熄火";
+        }
+        return (direction == ControlDirection.OPEN ? "开启" : "关闭") + rawTitle;
+    }
+
+    static ControlDirection resolveDisplayDirection(BrandConfig config, CarAction action,
+                                                    WidgetIcons.Match match, ControlDirection targetDirection) {
+        if ((config.externalControl() || config == BrandConfig.ZEEKR)
+                && action == CarAction.TRUNK && match != null && match.direction() != null) {
+            return match.direction();
+        }
+        return targetDirection;
     }
 
     private static void blockLoadingFunctions(Map<CarAction, Control> controls) {

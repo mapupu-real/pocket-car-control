@@ -84,6 +84,9 @@ final class MiHomeCommandList {
     }
 
     private static String label(BrandConfig brand, MiHomeVoice.Command command) {
+        if (BrandConfig.BYD_NAMESPACE.equals(brand.namespace)) {
+            return MiHomeVoice.commandLabel(brand.namespace, command);
+        }
         if (BrandConfig.YIPAI_NAMESPACE.equals(brand.namespace)) return switch (command) {
             case SUNROOF -> "遮阳帘";
             case ENGINE -> "远程启动";
