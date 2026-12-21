@@ -8,6 +8,7 @@ import android.app.KeyguardManager;
 import android.appwidget.AppWidgetManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.PowerManager;
 import android.os.SystemClock;
@@ -26,6 +27,8 @@ final class ActionRouter {
     private static final String TAG = "GarageApp";
     private static final int CONFIRM_NOTICE = 2;
     private static final String CONFIRM_CHANNEL = "galaxy_confirmation";
+    private static final int FOREGROUND_LAUNCH_NOTICE = 9;
+    private static final String FOREGROUND_LAUNCH_CHANNEL = "foreground_launch_handoff";
     private static final String UNMAPPED = "请在手机核对银河小组件配置";
     private static final String DISPATCHED = "已发送命令";
     private static final long CONTROL_WAIT_MS = 5_000;
@@ -1341,7 +1344,7 @@ if (app.brand.externalControl())
         PowerManager.WakeLock wakeLock = foregroundWakeAttempt ? acquireForegroundWakeLock() : null;
         boolean clicked = false;
         try {
-            clicked = app.widgets.clickAuthorizedControl(action, target, authorized.allowStaleLock());
+            clicked = app.widgets.clickAuthorizedControl(action, target, authorized.allowStaleLock(), foregroundLaunch);
             if (!clicked) {
                 return new DispatchResult("blocked", "官方按钮当前不可点击");
             }
@@ -1371,6 +1374,10 @@ if (app.brand.externalControl())
                 lastNonProximityLockDirection = resolved;
             }
         }
+        if (ForegroundLaunchPolicy.shouldActivelyLaunchOfficialApp(
+                foregroundLaunch, clicked, authorized.entry() == LegacyEntry.QUICK_TILE)) {
+            scheduleOfficialAppForegroundLaunch(app.brand.packageName, externalCarApp(), action);
+        }
         if (!app.brand.requiresSecondTap(action)) {
             observeControl(dispatch, function, exclusive, true);
         }
@@ -1383,6 +1390,57 @@ if (app.brand.externalControl())
                     default -> DISPATCHED;
                 };
         return new DispatchResult("dispatched", note);
+    }
+
+    private void scheduleOfficialAppForegroundLaunch(String packageName, String appName, CarAction action) {
+        if (packageName == null || packageName.isEmpty()) return;
+        main.postDelayed(() -> launchOfficialAppForeground(packageName, appName, action),
+                ForegroundLaunchPolicy.POST_CLICK_LAUNCH_DELAY_MS);
+    }
+
+    private void launchOfficialAppForeground(String packageName, String appName, CarAction action) {
+        Intent launchIntent = ForegroundLaunchPolicy.prepareOfficialLaunchIntent(
+                app.getPackageManager().getLaunchIntentForPackage(packageName));
+        if (launchIntent == null) return;
+        boolean canLaunchFromBackground = app.phoneVisible() || ForegroundLaunchPolicy.canDrawOverlays(app);
+        Bundle balOptions = ForegroundLaunchPolicy.backgroundActivityLaunchOptions();
+        boolean launched = false;
+        try {
+            app.startActivity(launchIntent, balOptions);
+            launched = canLaunchFromBackground;
+        } catch (RuntimeException blockedBySystem) {
+            Log.w(TAG, "foreground official app launch rejected: " + blockedBySystem.getMessage());
+        }
+        if (!launched) {
+            String safeName = (appName == null || appName.isEmpty()) ? "官方 App" : appName;
+            app.appendEvent("需开启悬浮窗以自动拉起" + safeName,
+                    "请在「授权确认」开启悬浮窗及后台弹出界面权限；本次可点通知横幅打开" + safeName, true);
+            postForegroundLaunchFallbackNotice(launchIntent, safeName, action, balOptions);
+        }
+    }
+
+    private void postForegroundLaunchFallbackNotice(Intent launchIntent, String appName,
+                                                    CarAction action, Bundle balOptions) {
+        NotificationManager manager = app.getSystemService(NotificationManager.class);
+        if (manager == null || !manager.areNotificationsEnabled()) return;
+        manager.createNotificationChannel(new NotificationChannel(
+                FOREGROUND_LAUNCH_CHANNEL, "车控前台跳转", NotificationManager.IMPORTANCE_HIGH));
+        PendingIntent openOfficial = PendingIntent.getActivity(
+                app,
+                FOREGROUND_LAUNCH_NOTICE,
+                launchIntent,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT,
+                balOptions);
+        String actionLabel = action == null ? "车控" : action.label;
+        manager.notify(FOREGROUND_LAUNCH_NOTICE, new Notification.Builder(app, FOREGROUND_LAUNCH_CHANNEL)
+                .setSmallIcon(R.drawable.ic_garage)
+                .setContentTitle("点此打开" + appName + "完成「" + actionLabel + "」")
+                .setContentText("指令已送达小组件；授予悬浮窗与后台弹出界面权限后可全自动拉起")
+                .setContentIntent(openOfficial)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setAutoCancel(true)
+                .setTimeoutAfter(25_000L)
+                .build());
     }
 
     @SuppressWarnings("deprecation")

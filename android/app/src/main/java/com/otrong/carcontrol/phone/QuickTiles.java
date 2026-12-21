@@ -1,10 +1,14 @@
 package com.otrong.carcontrol.phone;
 
+import android.annotation.SuppressLint;
+import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.Icon;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.service.quicksettings.Tile;
@@ -301,10 +305,45 @@ final class QuickTiles {
             refreshTile();
             refreshPending = false;
             main.removeCallbacksAndMessages(null);
+            if (app.brand.controls != null
+                    && ForegroundLaunchPolicy.shouldCollapseAndLaunchFromQuickTile(
+                            app.actions.confirmations.foregroundLaunchEnabled(), result.state())) {
+                String targetPackage = app.brand.packageName;
+                main.postDelayed(() -> collapseAndLaunchOfficialApp(app, targetPackage),
+                        ForegroundLaunchPolicy.POST_CLICK_LAUNCH_DELAY_MS);
+            }
             main.postDelayed(() -> {
                 feedbackSubtitle = "";
                 refreshTile();
             }, 3_000L);
+        }
+
+        @SuppressLint("StartActivityAndCollapseDeprecated")
+        @SuppressWarnings("deprecation")
+        private void collapseAndLaunchOfficialApp(GarageApp app, String packageName) {
+            if (packageName == null || packageName.isEmpty()) return;
+            Intent launchIntent = ForegroundLaunchPolicy.prepareOfficialLaunchIntent(
+                    app.getPackageManager().getLaunchIntentForPackage(packageName));
+            if (launchIntent == null) return;
+            Bundle balOptions = ForegroundLaunchPolicy.backgroundActivityLaunchOptions();
+            try {
+                if (Build.VERSION.SDK_INT >= 34) {
+                    PendingIntent pendingLaunch = PendingIntent.getActivity(
+                            this,
+                            900 + action.ordinal(),
+                            launchIntent,
+                            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT,
+                            balOptions);
+                    startActivityAndCollapse(pendingLaunch);
+                } else {
+                    startActivityAndCollapse(launchIntent);
+                }
+            } catch (RuntimeException fallback) {
+                try {
+                    app.startActivity(launchIntent, balOptions);
+                } catch (RuntimeException ignored) {
+                }
+            }
         }
 
         private void refreshTile() {

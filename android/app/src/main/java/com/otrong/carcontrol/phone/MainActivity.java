@@ -1012,6 +1012,25 @@ public final class MainActivity extends Activity {
             add(fields, text(ForegroundLaunchPolicy.settingsHint(
                     app.brand.controls.foregroundLaunch(), app.brand.appName),
                     13, MUTED, false), 2);
+            boolean overlayGranted = ForegroundLaunchPolicy.canDrawOverlays(this);
+            TextView overlayStatus = text(
+                    ForegroundLaunchPolicy.overlayPermissionStatusCopy(overlayGranted, app.brand.appName),
+                    13, MUTED, false);
+            add(fields, overlayStatus, 4);
+            Button overlayButton = button("去开启悬浮窗 / 后台弹出界面权限",
+                    () -> ForegroundLaunchPolicy.openOverlayPermissionSettings(this, this::toast));
+            add(fields, overlayButton, 6);
+            Switch launchToggleRef = foregroundLaunch;
+            boolean brandRequiresJump = app.brand.controls.foregroundLaunch();
+            Runnable syncOverlayRow = () -> {
+                boolean relevant = brandRequiresJump || launchToggleRef.isChecked();
+                boolean grantedNow = ForegroundLaunchPolicy.canDrawOverlays(this);
+                overlayStatus.setText(ForegroundLaunchPolicy.overlayPermissionStatusCopy(grantedNow, app.brand.appName));
+                overlayStatus.setVisibility(relevant ? View.VISIBLE : View.GONE);
+                overlayButton.setVisibility(relevant && !grantedNow ? View.VISIBLE : View.GONE);
+            };
+            syncOverlayRow.run();
+            foregroundLaunch.setOnCheckedChangeListener((buttonView, isChecked) -> syncOverlayRow.run());
         }
         Switch finalStrictRefresh = strictRefresh;
         Switch finalSwitchStateCheck = switchStateCheck;
@@ -1094,6 +1113,18 @@ public final class MainActivity extends Activity {
             if (directionChanged) notes.add("开关状态确认已" + (switchStateCheck.isChecked() ? "开启" : "关闭"));
             if (launchChanged) notes.add("允许跳转官方 App 执行已" + (foregroundLaunch.isChecked() ? "开启" : "关闭"));
             app.note("授权确认设置已保存", String.join("，", notes), false);
+        }
+        if (saved && ForegroundLaunchPolicy.shouldPromptOverlayPermissionOnSave(
+                launchChanged,
+                foregroundLaunch != null && foregroundLaunch.isChecked(),
+                ForegroundLaunchPolicy.canDrawOverlays(this))) {
+            dialogs.builder()
+                    .setTitle("开启后台自动跳转权限")
+                    .setMessage(ForegroundLaunchPolicy.overlayPermissionPromptMessage(app.brand.appName))
+                    .setPositiveButton("去开启",
+                            (d, w) -> ForegroundLaunchPolicy.openOverlayPermissionSettings(this, this::toast))
+                    .setNegativeButton("稍后", null)
+                    .show();
         }
         if (saved && enabledVoice && Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
