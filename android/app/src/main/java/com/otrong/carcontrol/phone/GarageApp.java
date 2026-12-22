@@ -833,7 +833,8 @@ public final class GarageApp extends Application {
     }
 
     boolean usesGalaxyKeyNotifications() {
-        return carKey != null && carKey.running() && carKey.canUseOfficialNotifications();
+        return carKey != null && carKey.running()
+                && (carKey.hasEnabledAction() || carKey.canUseOfficialNotifications());
     }
 
     void syncNotificationListener() {

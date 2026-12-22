@@ -929,7 +929,7 @@ final class BluetoothKeyPanelController {
         GalaxyProximity proximity = review.proximity();
         CarKeyConnections.Candidate candidate = proximity.findKeyCandidate();
         if (candidate.peer() != null) {
-            if (proximity.isSameNamedNewAddress(review.previousBinding(), candidate.peer())) {
+            if (proximity.canAutoConfirmConnectedPeer(review.previousBinding(), candidate.peer())) {
                 GalaxyProximity.AddressCheck check = proximity.checkConnectedAddress(review.previousBinding(),
                         SystemClock.elapsedRealtime(), proximity.canUseOfficialNotifications());
                 if (proximity.binding() != review.previousBinding()) {

@@ -126,6 +126,7 @@ public final class GalaxyProximityService extends Service {
     private long nextWaitingLinkCheckAt;
     private long nextNoticeRefreshAt;
     private String waitingLink = "等待绑定车机连接";
+    private boolean waitingForOfficialLink;
     private boolean screenOn = true;
     private long screenOffSinceMs;
     private long scanStartedAtMs;
@@ -296,6 +297,7 @@ public final class GalaxyProximityService extends Service {
             if (allowsConnectedRssi()) recordSample(SampleSource.CONNECTION, rssi, at);
         }, this::requestEvaluation);
         waitingLink = "等待绑定车机连接";
+        waitingForOfficialLink = false;
     }
 
     private void registerKeyLinkReceiver() {
@@ -483,7 +485,15 @@ public final class GalaxyProximityService extends Service {
         if (!connected && !BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(intent.getAction())) return;
         try {
             long now = SystemClock.elapsedRealtime();
-            if (!keyAcl.observe(device.getAddress(), connected, now)) return;
+            if (!keyAcl.observe(device.getAddress(), connected, now)) {
+                if (connected && !sampleFresh(now)
+                        && CarKeyConnections.isGattCompatibleType(device.getType())
+                        && GalaxyKeyPeer.isRecognizedGalaxyVehicleName(device.getName())) {
+                    nextWaitingLinkCheckAt = 0;
+                    if (callback != null) requestEvaluation();
+                }
+                return;
+            }
             if (connected) {
                 consecutiveStaleRestarts = 0;
                 clearDisconnectLockGrace();
@@ -1371,9 +1381,9 @@ public final class GalaxyProximityService extends Service {
                 : (lock && !unlock ? "仅监测离开上锁" : SCANNING_NOTICE);
         updateScanNotice(app.washMode.blocked() ? "洗车已结束 · 确认远离后恢复靠近解锁"
                 : runtime.arbiter.status().isEmpty() ? scanNotice : runtime.arbiter.status());
-        if ((unlock || hasNotificationRoute(now.toLocalDateTime())) && app.voiceListenerConnected()
+        if ((unlock || lock || hasNotificationRoute(now.toLocalDateTime())) && app.voiceListenerConnected()
                 && lastEvaluatedAt >= nextNoticeRefreshAt && !app.galaxyKeyNotifications.ready()
-                && (sampleFresh(lastEvaluatedAt) || keyAcl.recentlyConnected(lastEvaluatedAt))) {
+                && (sampleFresh(lastEvaluatedAt) || keyAcl.recentlyConnected(lastEvaluatedAt) || waitingForOfficialLink)) {
             nextNoticeRefreshAt = lastEvaluatedAt + NOTICE_FALLBACK_MS;
             MiHomeNotificationListener.refreshGalaxyKeyNotifications();
         }
@@ -1511,6 +1521,7 @@ public final class GalaxyProximityService extends Service {
             syncSettings();
         }
         waitingLink = check.detail();
+        waitingForOfficialLink = check.waitingForOfficial();
         nextWaitingLinkCheckAt = lastEvaluatedAt
                 + (check.checkingName() || !discoveredNamed.isEmpty() ? KeyAddressObservation.RECHECK_MS : 5_000L);
         if (!connectedRssi.checkingOriginalBond()) {
