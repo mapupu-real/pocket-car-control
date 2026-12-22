@@ -5,8 +5,8 @@
 | 项目 | 当前依据 | 验证范围 |
 | --- | --- | --- |
 | 车辆 | 吉利银河星耀 8，2025 款尊贵版 | 项目车主反馈，具体功能以官方卡片为准 |
-| 手环 / Vela 穿戴 | 小米手环 10 Pro / 9 Pro / 8 Pro（336×480）、小米手环 10（212×520 跑道屏）、480×480 圆形 Vela 手表 | 10 Pro / 8 Pro 已有安装与真机反馈；已适配 8 Pro 状态栏防重叠与 `144×144` 留白应用图标（兼顾 8 Pro 与 10 Pro 桌面尺寸），手环 10 与圆形表盘已加入自适应布局与单测 |
-| 小米 Watch 5 / 6 | 圆形表盘（支持 ADB / 无线调试侧载 `wrist-car-control-watch.apk` 或兼容型号 Vela RPK） | 已提供 Vela 圆屏适配与独立 Android/Wear 蓝牙 SPP 伴侣客户端，真机渠道与固件反馈待补录 |
+| 手环 / Vela 穿戴（B/C 类） | **B 类默认普通 RPK**：手环 10 Pro（无上限）、Watch S3 / S4 / S4 Sport / S4 41mm / S5 41mm & 46mm（无上限）、REDMI Watch 4（旧 SPP V1）/ 5 / 5 eSIM / 6；**C 类默认 Lite RPK**：手环 8 Pro（旧 SPP V1）/ 9 Pro / 9·10·11 标准版及 NFC | 10 Pro / 8 Pro 已有安装与真机反馈；Watch S4 已调整为默认普通 RPK（支持不重选设备切 Lite）；Watch S5（41/46mm）与 S4 41mm 真机及内部型号代码待补录。D 类（Watch Color 2、S1/S1 Pro/S2、手环 8 标准版、7/7 Pro 及更早、REDMI Watch 2/3、REDMI 手环、Active/Lite 入门款）明确不支持 |
+| 小米安卓手表（A 类） | 小米 Watch 5 / 6（现行支持）、Watch 2 / 2 Pro（Wear OS，待验证，不默认推荐）；2019 老款小米手表不支持 | 通过无线 ADB 侧载 `wrist-car-control-watch.apk`；Watch 2 / 2 Pro 真机渠道与固件反馈待补录 |
 | 手机 | Android，最低 API 28 | 已有用户反馈和 Android 模拟器验证，具体机型待补录 |
 | 银河 App | 1.59.0 | 资源名称和布局解析的适配依据 |
 | 吉利汽车 App | 3.58.0（`com.geely.consumer`） | 官方中号小组件的 APK 资源核对，车型与动作需实车验证 |

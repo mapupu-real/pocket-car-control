@@ -37,6 +37,7 @@ final class ReleaseUpdateController {
         InstallPackages installPackages();
         SharedPreferences deviceSettings();
         WearableProfile selectedWearable();
+        InstallTarget effectiveTarget(WearableProfile profile);
         boolean isWearableTabChecked();
         String currentBandAddressText();
         InstallPackages.LocalPackage bandLocalPackage();
@@ -308,7 +309,7 @@ final class ReleaseUpdateController {
 
         WearableProfile selectedWearable = host.selectedWearable();
         InstallTarget rpk = selectedWearable != null && selectedWearable.target.isRpk()
-                ? selectedWearable.target : InstallTarget.BAND;
+                ? host.effectiveTarget(selectedWearable) : InstallTarget.BAND;
         BundledPackages.Package bundledRpk = rpk.bundled(packages);
         String mac = WearableLog.address(host.currentBandAddressText());
         int code = host.deviceSettings().getInt("bandVersion:" + mac, 0);
@@ -395,7 +396,7 @@ final class ReleaseUpdateController {
     private InstallTarget visibleUpdateTarget() {
         if (!host.isWearableTabChecked()) return InstallTarget.PHONE;
         WearableProfile selected = host.selectedWearable();
-        return selected == null ? InstallTarget.BAND : selected.target;
+        return selected == null ? InstallTarget.BAND : host.effectiveTarget(selected);
     }
 
     static boolean hasOnlineUpdate(AppUpdate update) {

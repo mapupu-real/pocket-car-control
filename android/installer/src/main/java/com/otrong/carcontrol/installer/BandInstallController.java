@@ -55,6 +55,7 @@ final class BandInstallController {
         InstallPackages.LocalPackage bandLocalPackage();
         SharedPreferences deviceSettings();
         WearableProfile selectedWearable();
+        InstallTarget effectiveTarget(WearableProfile profile);
         String profileAddress(WearableProfile profile);
         void changeWearable(WearableProfile profile, String mac);
         void showWatchSettingsAndNotice();
@@ -164,7 +165,7 @@ final class BandInstallController {
             case BAND_8_PRO, REDMI_WATCH_4 -> R.string.band_pair_onboarding_v1_spp;
             case BAND_9_PRO -> R.string.band_pair_onboarding_pro_band;
             case STRAIGHT_BAND -> R.string.band_pair_onboarding_straight_band;
-            case WATCH_S4, VELA_WATCH -> R.string.band_pair_onboarding_vela_watch;
+            case WATCH_S4, WATCH_S5, VELA_WATCH -> R.string.band_pair_onboarding_vela_watch;
             default -> R.string.band_pair_onboarding;
         };
     }
@@ -265,15 +266,18 @@ final class BandInstallController {
 
     void claimLogDevice(WearableLog.DeviceRecord record, boolean updateAddress, boolean installAfter) {
         if (record == null) return;
-        if (WearableProfile.isUnsupportedXiaomiRtos(record.displayName(), record.model())) {
+        WearableProfile.UnsupportedInfo unsupported =
+                WearableProfile.classifyUnsupported(record.displayName(), record.model());
+        if (unsupported != null) {
             String title = record.titleOrFallback("该设备");
-            host.setStatus(activity.getString(R.string.band_rtos_unsupported, title));
+            host.setStatus(activity.getString(R.string.band_rtos_unsupported,
+                    title, unsupported.reason(), unsupported.alternatives()));
             return;
         }
         String mac = record.address();
         WearableProfile profile = record.profile();
-        if (profile == WearableProfile.WATCH_5) {
-            host.changeWearable(WearableProfile.WATCH_5, null);
+        if (profile != null && profile.isAndroidWatchApk()) {
+            host.changeWearable(profile, null);
             host.showWatchSettingsAndNotice();
             host.setStatus(activity.getString(R.string.band_log_watch_claimed));
             return;
@@ -306,13 +310,15 @@ final class BandInstallController {
     }
 
     void selectWearable(String name, String mac, boolean installAfter) {
-        if (WearableProfile.isUnsupportedXiaomiRtos(name, "")) {
+        WearableProfile.UnsupportedInfo unsupported = WearableProfile.classifyUnsupported(name, "");
+        if (unsupported != null) {
             host.setStatus(activity.getString(R.string.band_rtos_unsupported,
-                    name == null || name.isEmpty() ? mac : name));
+                    name == null || name.isEmpty() ? mac : name,
+                    unsupported.reason(), unsupported.alternatives()));
             return;
         }
         WearableProfile model = WearableProfile.fromBluetoothName(name);
-        if (model == WearableProfile.WATCH_5) {
+        if (model != null && model.isAndroidWatchApk()) {
             host.changeWearable(model, null);
             host.showWatchSettingsAndNotice();
             return;
@@ -420,7 +426,7 @@ final class BandInstallController {
         refreshButtons();
         if (bandSession != null && bandSession.isOpen()) {
             BandSession session = bandSession;
-            InstallTarget target = host.selectedWearable().target;
+            InstallTarget target = host.effectiveTarget(host.selectedWearable());
             GitHubRelease.Release release = host.updates().forTarget(target);
             InstallPackages.LocalPackage local = host.bandLocalPackage();
             bandIdleDeadline = SystemClock.elapsedRealtime() + BAND_IDLE_MS;
@@ -502,7 +508,7 @@ final class BandInstallController {
         session.keepAliveEnabled = false;
         bandSession = null;
         main.removeCallbacks(checkBandConnection);
-        InstallTarget target = host.selectedWearable().target;
+        InstallTarget target = host.effectiveTarget(host.selectedWearable());
         String sessionAddress = session.address;
         runner.runOperation("正在初始化穿戴安装", 180, false, operation -> {
             operation.setBandTrace(session.trace);
@@ -551,7 +557,12 @@ final class BandInstallController {
             }
         }, ignored -> {}, failure -> {
             if (failure instanceof BandProtocol.InstallRejected) {
-                showInstallRejected(InstallerOperationRunner.failureMessage(failure, "手环拒绝安装。"));
+                String msg = InstallerOperationRunner.failureMessage(failure, "手环拒绝安装。");
+                WearableProfile current = host.selectedWearable();
+                if (current != null && current.hasQuickAppLimit()) {
+                    msg = msg + "\n" + activity.getString(R.string.quickapp_limit_fail_hint);
+                }
+                showInstallRejected(msg);
             } else {
                 showRecoveryActions(InstallerOperationRunner.failureMessage(failure,
                         "认证后安装中断，请重新连接后再试。"), true, false);
@@ -589,14 +600,16 @@ final class BandInstallController {
             host.setStatus(activity.getString(R.string.band_vehicle_excluded));
             return;
         }
-        if (WearableProfile.isUnsupportedXiaomiRtos(device.getName(), "")) {
+        WearableProfile.UnsupportedInfo unsupported = WearableProfile.classifyUnsupported(device.getName(), "");
+        if (unsupported != null) {
             trace.event("connect.rtos_unsupported");
             host.setStatus(activity.getString(R.string.band_rtos_unsupported,
-                    device.getName() == null ? mac : device.getName()));
+                    device.getName() == null ? mac : device.getName(),
+                    unsupported.reason(), unsupported.alternatives()));
             return;
         }
         WearableProfile detected = WearableProfile.fromBluetoothName(device.getName());
-        if (detected == WearableProfile.WATCH_5) {
+        if (detected != null && detected.isAndroidWatchApk()) {
             selectWearable(device.getName(), mac, installAfter);
             return;
         }
@@ -629,7 +642,7 @@ final class BandInstallController {
             return;
         }
         WearableProfile profile = host.selectedWearable();
-        InstallTarget target = profile.target;
+        InstallTarget target = host.effectiveTarget(profile);
         GitHubRelease.Release release = host.updates().forTarget(target);
         InstallPackages.LocalPackage local = host.bandLocalPackage();
         int bondState = device.getBondState();
@@ -702,7 +715,7 @@ final class BandInstallController {
     private void copyTroubleshootingSummary() {
         WearableProfile profile = host.selectedWearable();
         String profileLabel = profile == null ? "" : activity.getString(profile.label);
-        String variant = profile == null ? "RPK" : activity.getString(host.packageLabelRes(profile.target));
+        String variant = profile == null ? "RPK" : activity.getString(host.packageLabelRes(host.effectiveTarget(profile)));
         String summary = BandWizard.formatTroubleshootingSummary(
                 host.appVersion(),
                 profileLabel,
@@ -887,7 +900,7 @@ final class BandInstallController {
         boolean known = !mac.isEmpty() && mac.equals(host.profileAddress(profile));
         bandTitleView.setText(profile.label);
         bandProductView.setText(activity.getString(R.string.band_product,
-                activity.getString(host.packageLabelRes(profile.target))));
+                activity.getString(host.packageLabelRes(host.effectiveTarget(profile)))));
         bandDeviceView.setText(bandSession != null ? activity.getString(R.string.band_connected, mac)
                 : known ? activity.getString(R.string.band_remembered, mac)
                 : !mac.isEmpty() ? activity.getString(R.string.band_selected, mac)

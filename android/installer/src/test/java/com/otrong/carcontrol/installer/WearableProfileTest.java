@@ -100,4 +100,68 @@ public class WearableProfileTest {
         assertFalse(WearableProfile.isUnsupportedXiaomiRtos("红米手表 4", "lchz.watch.n65"));
         assertFalse(WearableProfile.isUnsupportedXiaomiRtos("LynkCoVehicle_1234", ""));
     }
+
+    @Test
+    public void classifiesWatchS4AsFullDefaultWithLiteOverrideAndS5AsUnverified() {
+        assertEquals(WearableProfile.Category.VELA_FULL_DEFAULT, WearableProfile.WATCH_S4.category);
+        assertEquals(InstallTarget.BAND, WearableProfile.WATCH_S4.target);
+        assertEquals(InstallTarget.BAND, WearableProfile.WATCH_S4.resolveTarget(null));
+        assertEquals(InstallTarget.BAND_LITE, WearableProfile.WATCH_S4.resolveTarget(InstallTarget.BAND_LITE));
+        assertEquals(InstallTarget.BAND, WearableProfile.WATCH_S4.resolveTarget(InstallTarget.BAND));
+        assertTrue(WearableProfile.WATCH_S4.hasQuickAppLimit());
+
+        assertEquals(WearableProfile.WATCH_S5, WearableProfile.fromBluetoothName("小米 Watch S5 46mm"));
+        assertEquals(WearableProfile.WATCH_S5, WearableProfile.fromBluetoothName("Xiaomi Watch S5 41mm eSIM"));
+        assertEquals(WearableProfile.Category.VELA_FULL_DEFAULT, WearableProfile.WATCH_S5.category);
+        assertEquals(InstallTarget.BAND, WearableProfile.WATCH_S5.target);
+        assertTrue(WearableProfile.WATCH_S5.unverified);
+        assertFalse(WearableProfile.WATCH_S5.hasQuickAppLimit());
+
+        assertFalse(WearableProfile.BAND_10_PRO.hasQuickAppLimit());
+        assertEquals(WearableProfile.WATCH_2, WearableProfile.fromBluetoothName("Xiaomi Watch 2 Pro"));
+        assertEquals(WearableProfile.Category.ANDROID_WATCH_APK, WearableProfile.WATCH_2.category);
+        assertTrue(WearableProfile.WATCH_2.unverified);
+        assertTrue(WearableProfile.WATCH_2.isAndroidWatchApk());
+    }
+
+    @Test
+    public void classifiesStoreOnlyOldWatchAndRtosModelsAsUnsupportedWithReasons() {
+        for (String unsupported : new String[]{
+                "Watch Color 2", "Xiaomi Watch S1", "Xiaomi Watch S1 Pro", "小米手表 S2",
+                "小米手表 2019", "小米手表", "REDMI Watch 2", "REDMI Watch 3",
+                "REDMI 手环", "小米手环 9 Active", "REDMI Watch 5 Active", "REDMI Watch 5 Lite"
+        }) {
+            WearableProfile.UnsupportedInfo info = WearableProfile.classifyUnsupported(unsupported, "");
+            assertTrue("Expected unsupported: " + unsupported, info != null);
+            assertFalse("Expected reason for " + unsupported, info.reason().isEmpty());
+            assertFalse("Expected alternatives for " + unsupported, info.alternatives().isEmpty());
+            assertTrue("Expected isUnsupportedXiaomiRtos=true for " + unsupported,
+                    WearableProfile.isUnsupportedXiaomiRtos(unsupported, ""));
+        }
+        assertEquals(InstallTarget.BAND, WearableProfile.REDMI_WATCH_4.target);
+        assertTrue(WearableProfile.REDMI_WATCH_4.prefersV1Spp());
+    }
+
+    @Test
+    public void disambiguatesConfusingModelQueries() {
+        WearableProfile.DisambiguationHint redmiS4 = WearableProfile.disambiguateModelQuery("红米 S4");
+        assertTrue(redmiS4 != null);
+        assertEquals(2, redmiS4.options().size());
+        assertTrue(redmiS4.options().contains(WearableProfile.REDMI_WATCH_4));
+        assertTrue(redmiS4.options().contains(WearableProfile.WATCH_S4));
+
+        WearableProfile.DisambiguationHint s5 = WearableProfile.disambiguateModelQuery("S5");
+        assertTrue(s5 != null);
+        assertEquals(2, s5.options().size());
+        assertTrue(s5.options().contains(WearableProfile.WATCH_S5));
+        assertTrue(s5.options().contains(WearableProfile.WATCH_5));
+
+        WearableProfile.DisambiguationHint band8 = WearableProfile.disambiguateModelQuery("小米手环 8");
+        assertTrue(band8 != null);
+        assertTrue(band8.options().contains(WearableProfile.BAND_8_PRO));
+
+        WearableProfile.DisambiguationHint active = WearableProfile.disambiguateModelQuery("REDMI Watch 5 Active");
+        assertTrue(active != null);
+        assertTrue(active.message().contains("D 类"));
+    }
 }

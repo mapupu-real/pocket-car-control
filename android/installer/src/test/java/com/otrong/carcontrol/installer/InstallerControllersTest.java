@@ -167,6 +167,8 @@ public final class InstallerControllersTest {
                 BandInstallController.onboardingTextRes(WearableProfile.STRAIGHT_BAND));
         assertEquals(R.string.band_pair_onboarding_vela_watch,
                 BandInstallController.onboardingTextRes(WearableProfile.WATCH_S4));
+        assertEquals(R.string.band_pair_onboarding_vela_watch,
+                BandInstallController.onboardingTextRes(WearableProfile.WATCH_S5));
         assertEquals(R.string.band_pair_onboarding,
                 BandInstallController.onboardingTextRes(WearableProfile.MANUAL_FULL));
     }
@@ -186,7 +188,17 @@ public final class InstallerControllersTest {
         assertTrue(watchProfiles.contains(WearableProfile.WATCH_S4));
         assertTrue(watchProfiles.contains(WearableProfile.VELA_WATCH));
         assertTrue(watchProfiles.contains(WearableProfile.WATCH_5));
-        assertEquals(8, WearableCatalog.unrecognizedDeviceModelChoices().size());
+        assertEquals(10, WearableCatalog.unrecognizedDeviceModelChoices().size());
+        assertTrue(WearableCatalog.categoryAModels().stream()
+                .map(WearableCatalog.ModelChoice::profile).collect(Collectors.toSet())
+                .containsAll(Set.of(WearableProfile.WATCH_5, WearableProfile.WATCH_2)));
+        assertTrue(WearableCatalog.categoryBModels().stream()
+                .map(WearableCatalog.ModelChoice::profile).collect(Collectors.toSet())
+                .containsAll(Set.of(WearableProfile.BAND_10_PRO, WearableProfile.WATCH_S4,
+                        WearableProfile.WATCH_S5, WearableProfile.VELA_WATCH, WearableProfile.REDMI_WATCH_4)));
+        assertTrue(WearableCatalog.categoryCModels().stream()
+                .map(WearableCatalog.ModelChoice::profile).collect(Collectors.toSet())
+                .containsAll(Set.of(WearableProfile.BAND_8_PRO, WearableProfile.BAND_9_PRO, WearableProfile.STRAIGHT_BAND)));
     }
 
     @Test

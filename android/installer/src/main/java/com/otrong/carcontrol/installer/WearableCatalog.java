@@ -6,18 +6,25 @@ import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.List;
 
 /**
- * Model-first wearable device catalog replacing abstract RPK/APK package choices with real device
- * cards (including SPP V1 Xiaomi Smart Band 8 Pro & REDMI Watch 4), a quick-resume card for
- * remembered wearables, and friendly guidance for non-Vela / RTOS ecosystems.
+ * Wearable device catalog grouped by package type and install method (A/B/C/D):
+ * A. Android smart watches (Watch APK via wireless ADB)
+ * B. Vela full RPK default (with one-tap switch to Lite without re-selecting device)
+ * C. Vela Lite RPK default (with optional manual switch to full RPK)
+ * D. Unsupported Xiaomi wearables (collapsed at bottom, no package offered)
+ * plus a separate collapsed section for vivo/iQOO BlueOS and Huami Zepp OS.
  */
 final class WearableCatalog {
     record ModelChoice(WearableProfile profile, int titleRes, int subtitleRes) {}
@@ -26,6 +33,7 @@ final class WearableCatalog {
 
     interface Host {
         WearableProfile currentSelectedWearable();
+        InstallTarget effectiveTarget(WearableProfile profile);
         String currentBandAddressText();
         SharedPreferences deviceSettings();
         void onResumeCurrentOrSaved(WearableProfile profile, String endpointDetail, boolean activeInSession);
@@ -72,7 +80,8 @@ final class WearableCatalog {
             resumeTitle.setText(activity.getString(latestResume.activeInSession()
                     ? R.string.catalog_return_current : R.string.catalog_resume_saved, deviceName));
             String detail = latestResume.endpointDetail();
-            String pkgBadge = activity.getString(switch (latestResume.profile().target) {
+            InstallTarget effective = host.effectiveTarget(latestResume.profile());
+            String pkgBadge = activity.getString(switch (effective) {
                 case BAND_LITE -> R.string.lite_rpk;
                 case BAND -> R.string.full_rpk;
                 default -> R.string.watch_apk;
@@ -84,9 +93,37 @@ final class WearableCatalog {
 
     private WearableCatalog() {}
 
+    /** Category A: Android smart watches installed with Watch APK via wireless ADB. */
+    static List<ModelChoice> categoryAModels() {
+        return List.of(
+                new ModelChoice(WearableProfile.WATCH_5, R.string.watch_5, R.string.catalog_badge_watch_adb),
+                new ModelChoice(WearableProfile.WATCH_2, R.string.watch_2, R.string.catalog_badge_watch_adb_unverified)
+        );
+    }
+
+    /** Category B: Vela full (standard) RPK by default. */
+    static List<ModelChoice> categoryBModels() {
+        return List.of(
+                new ModelChoice(WearableProfile.BAND_10_PRO, R.string.band_10_pro, R.string.catalog_badge_full_bt_unlimited),
+                new ModelChoice(WearableProfile.WATCH_S4, R.string.catalog_watch_s4_full, R.string.catalog_badge_full_bt),
+                new ModelChoice(WearableProfile.WATCH_S5, R.string.catalog_watch_s5_full, R.string.catalog_badge_full_bt_unverified),
+                new ModelChoice(WearableProfile.VELA_WATCH, R.string.catalog_redmi_watch_5_6, R.string.catalog_badge_full_bt_esim_note),
+                new ModelChoice(WearableProfile.REDMI_WATCH_4, R.string.redmi_watch_4, R.string.catalog_badge_full_v1_note)
+        );
+    }
+
+    /** Category C: Vela Lite RPK by default. */
+    static List<ModelChoice> categoryCModels() {
+        return List.of(
+                new ModelChoice(WearableProfile.BAND_8_PRO, R.string.band_8_pro, R.string.catalog_badge_lite_v1),
+                new ModelChoice(WearableProfile.BAND_9_PRO, R.string.band_9_pro, R.string.catalog_badge_lite_bt),
+                new ModelChoice(WearableProfile.STRAIGHT_BAND, R.string.catalog_straight_band_short, R.string.catalog_badge_lite_bt)
+        );
+    }
+
     static List<ModelChoice> bandModels() {
         return List.of(
-                new ModelChoice(WearableProfile.BAND_10_PRO, R.string.band_10_pro, R.string.catalog_badge_full_bt),
+                new ModelChoice(WearableProfile.BAND_10_PRO, R.string.band_10_pro, R.string.catalog_badge_full_bt_unlimited),
                 new ModelChoice(WearableProfile.BAND_9_PRO, R.string.band_9_pro, R.string.catalog_badge_lite_bt),
                 new ModelChoice(WearableProfile.BAND_8_PRO, R.string.band_8_pro, R.string.catalog_badge_lite_v1),
                 new ModelChoice(WearableProfile.STRAIGHT_BAND, R.string.catalog_straight_band_short, R.string.catalog_badge_lite_bt)
@@ -96,9 +133,11 @@ final class WearableCatalog {
     static List<ModelChoice> watchModels() {
         return List.of(
                 new ModelChoice(WearableProfile.WATCH_5, R.string.watch_5, R.string.catalog_badge_watch_adb),
-                new ModelChoice(WearableProfile.WATCH_S4, R.string.catalog_watch_s4_full, R.string.catalog_badge_lite_bt),
-                new ModelChoice(WearableProfile.REDMI_WATCH_4, R.string.redmi_watch_4, R.string.catalog_badge_full_v1),
-                new ModelChoice(WearableProfile.VELA_WATCH, R.string.vela_watch, R.string.catalog_badge_full_bt)
+                new ModelChoice(WearableProfile.WATCH_2, R.string.watch_2, R.string.catalog_badge_watch_adb_unverified),
+                new ModelChoice(WearableProfile.WATCH_S4, R.string.catalog_watch_s4_full, R.string.catalog_badge_full_bt),
+                new ModelChoice(WearableProfile.WATCH_S5, R.string.catalog_watch_s5_full, R.string.catalog_badge_full_bt_unverified),
+                new ModelChoice(WearableProfile.REDMI_WATCH_4, R.string.redmi_watch_4, R.string.catalog_badge_full_v1_note),
+                new ModelChoice(WearableProfile.VELA_WATCH, R.string.vela_watch, R.string.catalog_badge_full_bt_esim_note)
         );
     }
 
@@ -109,10 +148,12 @@ final class WearableCatalog {
                 new ModelChoice(WearableProfile.BAND_9_PRO, R.string.band_9_pro, R.string.choose_lite_help),
                 new ModelChoice(WearableProfile.STRAIGHT_BAND, R.string.straight_band, R.string.choose_lite_help),
                 new ModelChoice(WearableProfile.BAND_10_PRO, R.string.band_10_pro, R.string.choose_full_help),
+                new ModelChoice(WearableProfile.WATCH_S4, R.string.watch_s4, R.string.choose_full_help),
+                new ModelChoice(WearableProfile.WATCH_S5, R.string.watch_s5, R.string.choose_full_help),
                 new ModelChoice(WearableProfile.REDMI_WATCH_4, R.string.redmi_watch_4, R.string.choose_full_help),
-                new ModelChoice(WearableProfile.WATCH_S4, R.string.watch_s4, R.string.choose_lite_help),
                 new ModelChoice(WearableProfile.VELA_WATCH, R.string.vela_watch, R.string.choose_full_help),
-                new ModelChoice(WearableProfile.WATCH_5, R.string.manual_watch, R.string.choose_watch_help)
+                new ModelChoice(WearableProfile.WATCH_5, R.string.manual_watch, R.string.choose_watch_help),
+                new ModelChoice(WearableProfile.WATCH_2, R.string.watch_2, R.string.choose_watch_help)
         );
     }
 
@@ -125,7 +166,7 @@ final class WearableCatalog {
         }
         if (settings == null) return null;
         WearableProfile saved = WearableProfile.known(settings.getString("wearTarget", ""));
-        if (saved == WearableProfile.WATCH_5) {
+        if (saved != null && saved.isAndroidWatchApk()) {
             String ip = settings.getString("watchIp", "").trim();
             boolean paired = settings.getBoolean("watchPaired", false);
             if (paired || !ip.isEmpty()) {
@@ -144,7 +185,7 @@ final class WearableCatalog {
 
     private static String endpointForProfile(WearableProfile profile, String currentBandAddress,
                                              SharedPreferences settings) {
-        if (profile == WearableProfile.WATCH_5) {
+        if (profile.isAndroidWatchApk()) {
             if (settings == null) return "";
             String ip = settings.getString("watchIp", "").trim();
             String port = settings.getString("watchPort", "").trim();
@@ -188,33 +229,80 @@ final class WearableCatalog {
             add(container, feedbackSlot, 0, host);
         }
 
-        // 3. Band model grid (2x2)
-        add(container, sectionHeader(activity, R.string.catalog_section_bands, host), 16, host);
-        List<ModelChoice> bands = bandModels();
-        for (int i = 0; i < bands.size(); i += 2) {
-            LinearLayout row = new LinearLayout(activity);
-            ModelChoice left = bands.get(i);
-            View leftCard = modelCard(activity, left, host, () -> host.onSelectCatalogProfile(left.profile()));
-            row.addView(leftCard, new LinearLayout.LayoutParams(0, -2, 1));
-            if (i + 1 < bands.size()) {
-                ModelChoice right = bands.get(i + 1);
-                View rightCard = modelCard(activity, right, host, () -> host.onSelectCatalogProfile(right.profile()));
-                LinearLayout.LayoutParams rightParams = new LinearLayout.LayoutParams(0, -2, 1);
-                rightParams.setMarginStart(host.dp(8));
-                row.addView(rightCard, rightParams);
+        // 3. Name disambiguation / quick lookup box
+        EditText searchInput = new EditText(activity);
+        searchInput.setHint(R.string.catalog_search_hint);
+        searchInput.setTextColor(host.textColor());
+        searchInput.setHintTextColor(host.secondaryColor());
+        searchInput.setTextSize(14);
+        searchInput.setSingleLine(true);
+        searchInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        searchInput.setPadding(host.dp(12), host.dp(10), host.dp(12), host.dp(10));
+        GradientDrawable searchBg = rounded(host.insetColor(), 12, host);
+        searchBg.setStroke(host.dp(1), host.borderColor());
+        searchInput.setBackground(searchBg);
+        add(container, searchInput, 12, host);
+
+        LinearLayout hintBox = vertical(activity);
+        hintBox.setPadding(host.dp(12), host.dp(10), host.dp(12), host.dp(10));
+        GradientDrawable hintBg = rounded(host.insetColor(), 12, host);
+        hintBg.setStroke(host.dp(1), host.accentColor());
+        hintBox.setBackground(hintBg);
+        hintBox.setVisibility(View.GONE);
+        add(container, hintBox, 6, host);
+
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                renderLookupHint(activity, hintBox, s == null ? "" : s.toString(), host);
             }
-            add(container, row, 8, host);
+            @Override public void afterTextChanged(Editable s) {}
+        });
+
+        // 4. Category A: Android Watch APK (wireless ADB)
+        add(container, sectionHeader(activity, R.string.catalog_section_cat_a, host), 16, host);
+        for (ModelChoice item : categoryAModels()) {
+            add(container, modelCard(activity, item, host, () -> host.onSelectCatalogProfile(item.profile())), 8, host);
         }
 
-        // 4. Watch model cards
-        add(container, sectionHeader(activity, R.string.catalog_section_watches, host), 16, host);
-        List<ModelChoice> watches = watchModels();
-        for (ModelChoice item : watches) {
-            View card = modelCard(activity, item, host, () -> host.onSelectCatalogProfile(item.profile()));
-            add(container, card, 8, host);
+        // 5. Category B: Vela Full RPK default
+        add(container, sectionHeader(activity, R.string.catalog_section_cat_b, host), 16, host);
+        for (ModelChoice item : categoryBModels()) {
+            add(container, modelCard(activity, item, host, () -> host.onSelectCatalogProfile(item.profile())), 8, host);
+        }
+        TextView redmiNote = label(activity, activity.getString(R.string.catalog_redmi5_esim_note),
+                12, host.secondaryColor(), false);
+        redmiNote.setPadding(host.dp(4), host.dp(2), host.dp(4), 0);
+        add(container, redmiNote, 4, host);
+
+        // 6. Category C: Vela Lite RPK default
+        add(container, sectionHeader(activity, R.string.catalog_section_cat_c, host), 16, host);
+        for (ModelChoice item : categoryCModels()) {
+            add(container, modelCard(activity, item, host, () -> host.onSelectCatalogProfile(item.profile())), 8, host);
         }
 
-        // 5. Non-Vela / RTOS Band 8 standard friendly triage & generic Vela manual fallback
+        // 7. Category D: Unsupported Xiaomi models (collapsed at bottom, explicitly no package offered)
+        LinearLayout unsupportedSection = vertical(activity);
+        unsupportedSection.setVisibility(View.GONE);
+        Button unsupportedToggle = outlineButton(activity,
+                activity.getString(R.string.disclosure, activity.getString(R.string.catalog_unsupported_toggle)),
+                host, () -> unsupportedSection.setVisibility(
+                        unsupportedSection.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+        unsupportedToggle.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        unsupportedToggle.setPadding(host.dp(12), 0, host.dp(12), 0);
+        add(container, unsupportedToggle, 14, host);
+
+        LinearLayout unsupportedBox = vertical(activity);
+        unsupportedBox.setPadding(host.dp(12), host.dp(10), host.dp(12), host.dp(10));
+        GradientDrawable unsupportedBg = rounded(host.insetColor(), 12, host);
+        unsupportedBg.setStroke(host.dp(1), host.borderColor());
+        unsupportedBox.setBackground(unsupportedBg);
+        add(unsupportedBox, label(activity, activity.getString(R.string.catalog_unsupported_body),
+                13, host.secondaryColor(), false), 0, host);
+        add(unsupportedSection, unsupportedBox, 6, host);
+        add(container, unsupportedSection, 0, host);
+
+        // 8. Other ecosystems (vivo/iQOO BlueOS, Huami Zepp OS) kept separate & collapsed
         LinearLayout otherSection = vertical(activity);
         otherSection.setVisibility(View.GONE);
         Button otherToggle = outlineButton(activity,
@@ -223,7 +311,7 @@ final class WearableCatalog {
                         otherSection.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
         otherToggle.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         otherToggle.setPadding(host.dp(12), 0, host.dp(12), 0);
-        add(container, otherToggle, 14, host);
+        add(container, otherToggle, 8, host);
 
         LinearLayout triageBox = vertical(activity);
         triageBox.setPadding(host.dp(12), host.dp(10), host.dp(12), host.dp(10));
@@ -254,6 +342,52 @@ final class WearableCatalog {
         return views;
     }
 
+    private static void renderLookupHint(Activity activity, LinearLayout hintBox, String query, Host host) {
+        hintBox.removeAllViews();
+        String trimmed = query == null ? "" : query.trim();
+        if (trimmed.isEmpty()) {
+            hintBox.setVisibility(View.GONE);
+            return;
+        }
+        WearableProfile.DisambiguationHint disamb = WearableProfile.disambiguateModelQuery(trimmed);
+        if (disamb != null) {
+            add(hintBox, label(activity, disamb.message(), 13, host.textColor(), false), 0, host);
+            if (!disamb.options().isEmpty()) {
+                LinearLayout row = new LinearLayout(activity);
+                for (WearableProfile option : disamb.options()) {
+                    addRowButton(activity, row, option.label, host, () -> host.onSelectCatalogProfile(option));
+                }
+                add(hintBox, row, 8, host);
+            }
+            hintBox.setVisibility(View.VISIBLE);
+            return;
+        }
+        WearableProfile.UnsupportedInfo unsupported = WearableProfile.classifyUnsupported(trimmed, "");
+        if (unsupported != null) {
+            add(hintBox, label(activity,
+                    "D 类 · 不支持安装：" + unsupported.reason() + " " + unsupported.alternatives(),
+                    13, host.secondaryColor(), false), 0, host);
+            hintBox.setVisibility(View.VISIBLE);
+            return;
+        }
+        WearableProfile matched = WearableProfile.fromLogMetadata(trimmed, "");
+        if (matched != null) {
+            String cat = switch (matched.category) {
+                case ANDROID_WATCH_APK -> "A 类 · Watch APK";
+                case VELA_FULL_DEFAULT -> "B 类 · 默认普通 RPK";
+                case VELA_LITE_DEFAULT -> "C 类 · 默认 Lite RPK";
+                default -> "D 类 · 不支持";
+            };
+            Button pick = outlineButton(activity,
+                    "匹配：" + activity.getString(matched.label) + "（" + cat + "）›",
+                    host, () -> host.onSelectCatalogProfile(matched));
+            add(hintBox, pick, 0, host);
+            hintBox.setVisibility(View.VISIBLE);
+            return;
+        }
+        hintBox.setVisibility(View.GONE);
+    }
+
     private static View modelCard(Activity activity, ModelChoice item, Host host, Runnable onClick) {
         LinearLayout card = vertical(activity);
         card.setPadding(host.dp(13), host.dp(11), host.dp(13), host.dp(11));
@@ -264,7 +398,8 @@ final class WearableCatalog {
         card.setFocusable(true);
         card.setOnClickListener(v -> onClick.run());
         TextView title = label(activity, activity.getString(item.titleRes()), 15, host.textColor(), true);
-        TextView badge = label(activity, activity.getString(item.subtitleRes()), 12, host.accentColor(), false);
+        TextView badge = label(activity, activity.getString(item.subtitleRes()), 12,
+                item.profile().unverified ? host.secondaryColor() : host.accentColor(), false);
         add(card, title, 0, host);
         add(card, badge, 4, host);
         return card;

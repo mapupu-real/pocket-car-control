@@ -62,6 +62,7 @@ final class DiagnosticsExportController {
         InstallPackages installPackages();
         GitHubRelease.Updates updates();
         WearableProfile selectedWearable();
+        InstallTarget effectiveTarget(WearableProfile profile);
         InstallPackages.LocalPackage bandLocalPackage();
         String currentBandAddressText();
         void clearManualAuthKeyInput();
@@ -137,7 +138,7 @@ final class DiagnosticsExportController {
                                         WearableProfile currentProfile, boolean autoRescan) {
         if (keys == null) return new ClaimDecision(ClaimAction.NONE, null, List.of());
         List<WearableLog.DeviceRecord> records = keys.devices();
-        if (autoRescan && currentProfile == WearableProfile.WATCH_5) {
+        if (autoRescan && currentProfile != null && currentProfile.isAndroidWatchApk()) {
             return new ClaimDecision(ClaimAction.KEEP_CURRENT, null, records);
         }
         String selected = WearableLog.address(currentAddress == null ? "" : currentAddress);
@@ -514,7 +515,7 @@ final class DiagnosticsExportController {
         WearableProfile selected = host.selectedWearable();
         if (host.packages() == null || runner.isBusy() || selected == null || !selected.target.isRpk()) return;
         if (Build.VERSION.SDK_INT >= 29) {
-            saveRpkDirectToDownloads(selected.target, host.bandLocalPackage());
+            saveRpkDirectToDownloads(host.effectiveTarget(selected), host.bandLocalPackage());
             return;
         }
         chooseRpkDestination(requestCode);
@@ -568,7 +569,7 @@ final class DiagnosticsExportController {
     void chooseRpkDestination(int requestCode) {
         WearableProfile selected = host.selectedWearable();
         if (host.packages() == null || runner.isBusy() || selected == null || !selected.target.isRpk()) return;
-        pendingExport = selected.target;
+        pendingExport = host.effectiveTarget(selected);
         pendingLocalExport = host.bandLocalPackage() != null;
         Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, pendingExport.asset);

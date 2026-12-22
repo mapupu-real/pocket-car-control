@@ -16,15 +16,23 @@
 
 ## 小米 / REDMI 快应用手环与手表（Vela V2 + SPP V1 双模直装）
 
-| 设备 | 安装包 | 蓝牙传输协议 |
-| --- | --- | --- |
-| 小米手环 8 Pro（`lchz.watch.m67`） | Lite RPK | 小米经典蓝牙 SPP V1（`AES-128-CCM-32`，优先复用现有配对直连） |
-| REDMI Watch 4（`lchz.watch.n65`） | 普通 RPK | 小米经典蓝牙 SPP V1（`AES-128-CCM-32`，优先复用现有配对直连） |
-| 小米手环 9 Pro、小米手环 9 / 10 / 11、小米 Watch S4 | Lite RPK | Vela SPP V2（`AES-128-CTR` + 窗口确认） |
-| 小米手环 10 Pro、小米 Watch S3、REDMI Watch 5 / 6 等 Vela 手表 | 普通 RPK | Vela SPP V2（`AES-128-CTR` + 窗口确认） |
-| 小米 Watch 5 / 6 | 手表 APK | 局域网 / 手机热点 ADB 无线调试 |
+设备目录按**安装包类型 + 安装方式**分为 A / B / C / D 四类（不按外形分），vivo / iQOO 蓝河与华米 Zepp 保留在底部独立折叠区，不与小米混排：
 
-> **不支持快应用的 RTOS 型号提示**：小米手环 8 标准版（非 Pro，`miwear.watch.m66`）、小米手环 7 Pro 及更早型号、以及后缀带 `Active` / `Lite` 的入门表环（如手环 9 Active、REDMI Watch 5 Active / Lite）固件不含快应用引擎，无法安装任何 `.rpk` 应用。助手检测到此类设备时会直接给出清晰提示；vivo / iQOO 蓝河手表与华米 Zepp OS 手表可在目录底部折叠区查看专属安装入口说明。
+| 分类 | 设备 | 默认安装包 | 传输协议与说明 |
+| --- | --- | --- | --- |
+| **A. 安卓全智能表** | 小米 Watch 5 / 6（现行支持）；Watch 2 / 2 Pro（Wear OS，**待验证**，不默认推荐） | Watch APK | 局域网 / 手机热点无线 ADB（2019 老款小米手表不支持） |
+| **B. Vela 普通（完整版）默认** | 小米手环 10 Pro（快应用无上限） | 普通 RPK | Vela SPP V2（支持一键切换 Lite，不用重选设备） |
+| **B. Vela 普通（完整版）默认** | 小米 Watch S3 / S4 / S4 Sport / S4 41mm（**待验证**）/ S5 41mm & 46mm（**待验证**，无上限）（蓝牙 / eSIM 同包） | 普通 RPK | Vela SPP V2（Watch S4 已由 Lite 默认改为普通默认；卡顿可切换 Lite） |
+| **B. Vela 普通（完整版）默认** | REDMI Watch 5 / 5 eSIM / 6 | 普通 RPK | Vela SPP V2（**REDMI Watch 5 eSIM 提示**：与蓝牙版同包，部分 eSIM 固件有 20 个快应用上限且后台蓝牙易占用，装前请先清理快应用并划掉运动健康后台） |
+| **B. Vela 普通（完整版）默认** | REDMI Watch 4（`lchz.watch.n65`） | 普通 RPK | **旧 SPP V1**（`AES-128-CCM-32`，优先复用现有配对直连，单独标注） |
+| **C. Vela Lite 默认** | 小米手环 8 Pro（`lchz.watch.m67`） | Lite RPK | **旧 SPP V1**（`AES-128-CCM-32`，可手动切普通版，卡顿切回） |
+| **C. Vela Lite 默认** | 小米手环 9 Pro、小米手环 9 / 10 / 11 标准版及 NFC | Lite RPK | Vela SPP V2（保留高级入口手动切普通版，卡顿切回） |
+| **D. 不支持（不给选包）** | Watch Color 2、S1 / S1 Pro / S2（仅官方商店）；2019 老款小米手表；手环 8 标准版（`miwear.watch.m66`）、7 / 7 Pro（`hqbd3.watch.l67`）及更早、REDMI Watch 2 / 3、REDMI 手环（无快应用引擎）；Active / Lite 后缀入门款（手环 9 Active、REDMI Watch 5 Active / Lite 等） | 不提供选包 | 检测到直接提示不支持 + 原因 + 可替代的 A / B / C 类方向 |
+
+> **名称纠错与快应用上限提示**：
+> - 目录顶部提供检索纠错：无「红米 S4」型号（提示在 REDMI Watch 4 与小米 Watch S4 间二选一）；「S5」提示在小米 Watch S5（B 类普通 RPK，待验证）与小米 Watch 5（A 类 Watch APK）间二选一；Pro / 标准版及 Active / Lite 与标准版也会明确区分提示。
+> - **快应用 20 个上限**：除小米手环 10 Pro、Watch S5 外，大多数 Vela 设备有快应用 20 个上限。若安装被设备拒绝，助手会提示先卸载不常用快应用后重试。
+> - **内部型号代码缺口**：Watch S5 与 Watch 2 / 2 Pro 尚未采集真机内部型号代码，代码中未做猜测映射，暂仅支持蓝牙/日志设备名识别并标注「待验证」。
 
 穿戴 RPK 页面顶部配有「1. 选设备 → 2. 导密钥 → 3. 蓝牙直装 → 4. 核对完成」四步进度条与「建立连接 › 认证握手 › 发送安装包 › 等待回执」四节点实时传输指示：
 
