@@ -194,5 +194,41 @@ public final class PhoneControllersTest {
         assertFalse(state.has("carImageChunks"));
         assertFalse(state.has("noCarImage"));
         assertEquals("ridge", state.getJSONObject("theme").getString("themeId"));
+
+        // Online theme whose id matches a built-in scene ('ridge') remaps themeId from 'classic' to 'ridge'
+        JSONObject onlineBuiltInMatch = new JSONObject()
+                .put("themeId", "classic")
+                .put("mode", "fixed")
+                .put("variant", "day")
+                .put("dayStartMinute", 360)
+                .put("nightStartMinute", 1080)
+                .put("online", new JSONObject().put("id", "ridge").put("version", 3).put("title", "山脊"));
+        JSONObject remapped = GarageApp.sanitizeBlueOsTheme(onlineBuiltInMatch);
+        assertEquals("ridge", remapped.getString("themeId"));
+        assertFalse(remapped.has("online"));
+
+        // Pure online-only wallpaper ('bamboo') returns null so BlueOS/Zepp watches omit 'theme' rather than wiping to black 'classic'
+        JSONObject pureOnline = new JSONObject()
+                .put("themeId", "classic")
+                .put("mode", "fixed")
+                .put("variant", "day")
+                .put("dayStartMinute", 360)
+                .put("nightStartMinute", 1080)
+                .put("online", new JSONObject().put("id", "bamboo").put("version", 1).put("title", "翠竹"));
+        assertEquals(null, GarageApp.sanitizeBlueOsTheme(pureOnline));
+
+        JSONObject helloNoTheme = BandMessage.helloReply("hello_2", "0.7.8").put("theme", pureOnline);
+        GarageApp.applyBlueOsHelloFields(helloNoTheme, null, bandDisplayJson);
+        assertFalse(helloNoTheme.has("theme"));
+
+        JSONObject stateNoTheme = new JSONObject().put("type", "reply").put("theme", pureOnline);
+        GarageApp.applyBlueOsStateFields(stateNoTheme, null, bandDisplayJson);
+        assertFalse(stateNoTheme.has("theme"));
+
+        assertTrue(WearDeviceMode.XIAOMI_VELA.supportsOnlineWearableThemes());
+        assertTrue(WearDeviceMode.ANDROID_WATCH.supportsOnlineWearableThemes());
+        assertTrue(WearDeviceMode.AUTO.supportsOnlineWearableThemes());
+        assertFalse(WearDeviceMode.BLUEOS.supportsOnlineWearableThemes());
+        assertFalse(WearDeviceMode.ZEPP_OS.supportsOnlineWearableThemes());
     }
 }

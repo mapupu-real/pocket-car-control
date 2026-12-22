@@ -76,6 +76,10 @@ enum WearDeviceMode {
         return true;
     }
 
+    boolean supportsOnlineWearableThemes() {
+        return this != BLUEOS && this != ZEPP_OS;
+    }
+
     boolean usesWatchLayoutTerminology() {
         return this == BLUEOS || this == ZEPP_OS;
     }

@@ -235,26 +235,26 @@
       <swiper id="watchSwiper" class="watch-swiper" vertical="true" indicator="false" loop="false" focusable="true" enableswipe="{{ !confirmTitle }}" index="{{ watchPage }}" @change="onWatchPageChange">
         <div class="{{ watchHomeUi.mileagePage + (themeArt ? '' : ' watch-mileage-page-classic') }}">
           <div class="{{ 'watch-connection-row' + (layoutProfile === 'circle' ? ' watch-connection-row-circle' : (layoutProfile === 'rect' || layoutProfile === 'square' ? ' watch-connection-row-rect' : '')) }}">
-            <text class="{{ 'watch-model-top-left' + dialWatchTopLeftScale }}" if="{{ layoutProfile === 'rect' || layoutProfile === 'square' }}">{{ vehicleName }}</text>
+            <text class="{{ 'watch-model-top-left' + dialWatchTopLeftScale + themeInk }}" if="{{ layoutProfile === 'rect' || layoutProfile === 'square' }}">{{ vehicleName }}</text>
             <div class="watch-connection" @click="refresh">
               <div class="{{ (modeLabel === '已连接' || modeLabel === '演示') ? 'dot online' : 'dot' }}"></div>
-              <text class="watch-connection-text">{{ modeLabel }}</text>
+              <text class="{{ 'watch-connection-text' + themeInk }}">{{ modeLabel }}</text>
             </div>
           </div>
           <div class="{{ watchHomeUi.heroHeader + (hasRealCarImage ? '' : ' watch-hero-header-no-car') }}">
-            <text class="{{ watchHomeUi.model + dialWatchModelScale }}" if="{{ layoutProfile !== 'rect' && layoutProfile !== 'square' }}">{{ vehicleName }}</text>
+            <text class="{{ watchHomeUi.model + dialWatchModelScale + themeInk }}" if="{{ layoutProfile !== 'rect' && layoutProfile !== 'square' }}">{{ vehicleName }}</text>
             <div class="watch-hero-num-row">
               <text class="{{ watchHomeUi.heroUnitGhost }}">{{ totalUnit || '\u00a0km' }}</text>
-              <text class="{{ watchHomeUi.hero + (hasRealCarImage ? '' : ' watch-hero-no-car' + (layoutProfile === 'rect' || layoutProfile === 'capsule' ? ' watch-hero-tall-no-car' : '')) + dialWatchHeroScale }}">{{ total }}</text>
-              <text class="{{ watchHomeUi.heroUnit }}">{{ totalUnit }}</text>
+              <text class="{{ watchHomeUi.hero + (hasRealCarImage ? '' : ' watch-hero-no-car' + (layoutProfile === 'rect' || layoutProfile === 'capsule' ? ' watch-hero-tall-no-car' : '')) + dialWatchHeroScale + themeInk }}">{{ total }}</text>
+              <text class="{{ watchHomeUi.heroUnit + themeMuted }}">{{ totalUnit }}</text>
             </div>
             <div class="{{ 'watch-energy-summary' + (hasRealCarImage ? '' : ' watch-energy-summary-no-car') }}" if="{{ rangeBreakdown.length }}">
               <div class="watch-energy-item" for="{{ rangeBreakdown }}" tid="id">
                 <div class="watch-energy-reading">
-                  <image class="watch-energy-icon" src="{{ '/common/images/energy-' + $item.id + '.png' }}"></image>
-                  <text class="{{ 'watch-energy-value' + dialWatchEnergyScale }}">{{ $item.value }}</text>
+                  <image class="watch-energy-icon" src="{{ themeIconPath + 'energy-' + $item.id + '.png' }}"></image>
+                  <text class="{{ 'watch-energy-value' + dialWatchEnergyScale + themeInk }}">{{ $item.value }}</text>
                 </div>
-                <div class="watch-energy-track">
+                <div class="{{ 'watch-energy-track' + (themeDay ? ' round-energy-track-day' : '') }}">
                   <div class="{{ 'watch-energy-fill ' + $item.id + '-fill' }}" if="{{ $item.percent > 0 }}" style="width: {{ $item.percent }}%"></div>
                 </div>
               </div>
@@ -264,18 +264,18 @@
           <div class="watch-home-footer">
             <div class="watch-motion-group" if="{{ motion }}">
               <div class="vehicle-motion-dot" style="background-color: {{ motionDotColor }}"></div>
-              <text class="watch-motion">{{ motion }}</text>
+              <text class="{{ 'watch-motion' + themeInk }}">{{ motion }}</text>
             </div>
             <div class="watch-next-page" @click="setWatchPage(1)">
-              <image class="watch-next-icon" src="/common/images/chevron-down.png"></image>
+              <image class="watch-next-icon" src="{{ themeIconPath + 'chevron-down.png' }}"></image>
             </div>
           </div>
         </div>
         <div class="{{ watchControlsUi.controlsPage + (themeArt ? '' : ' watch-controls-page-classic') }}"
              @touchstart="startControlsPull" @touchmove="moveControlsPull" @touchend="endControlsPull">
-          <div class="{{ watchControlsUi.topPill }}" @click="refresh">
-            <image class="{{ watchControlsUi.refreshIcon }}" src="/common/images/refresh.png"></image>
-            <text class="{{ watchControlsUi.topText }}">{{ controlsPullText || refreshText }}</text>
+          <div class="{{ watchControlsUi.topPill + (themeDay ? ' round-surface-day' : '') }}" @click="refresh">
+            <image class="{{ watchControlsUi.refreshIcon }}" src="{{ themeIconPath + 'refresh.png' }}"></image>
+            <text class="{{ watchControlsUi.topText + themeInk }}">{{ controlsPullText || refreshText }}</text>
             <div class="watch-pull-progress" if="{{ controlsPullProgress > 0 || refreshing }}">
               <div class="watch-pull-fill" style="width: {{ refreshing ? 100 : controlsPullProgress }}%"></div>
             </div>
@@ -1101,6 +1101,7 @@ export default createGaragePage({ lite: false })
   .watch-top-pill {
   height: 26px;
   padding: 0 12px;
+  border-radius: 16px;
   align-items: center;
   justify-content: center;
 }
