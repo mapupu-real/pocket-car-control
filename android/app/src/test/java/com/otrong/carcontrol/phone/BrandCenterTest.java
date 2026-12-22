@@ -34,8 +34,9 @@ public final class BrandCenterTest {
     @Test public void schema2PacksExposeResourcesAndKeepLegacyPacksReadable() throws Exception {
         List<String> slugs = List.of("lixiang", "deepal", "changan", "gwm", "nio", "onvo", "leapmotor", "voyah", "byd",
                 "chery", "avatr", "xpeng", "mg", "xiaomi", "qiyuan", "volvo", "roewe", "firefly", "zhiji", "hongqi",
-                "icar", "yipai", "arcfox", "aion", "trumpchi", "svw", "jiyue", "wuling", "jetour");
-        int[] versions = {3, 4, 2, 1, 1, 1, 2, 1, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 3, 1, 1};
+                "icar", "yipai", "arcfox", "aion", "trumpchi", "svw", "jiyue", "wuling", "jetour",
+                "mercedes", "buick", "exeed", "nissan");
+        int[] versions = {3, 4, 2, 1, 1, 1, 2, 1, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 3, 1, 2, 1, 1, 1, 1};
         for (int i = 0; i < slugs.size(); i++) {
             String slug = slugs.get(i);
             Path signed = brandPacks().resolve(slug + "-v" + versions[i] + ".brandpack");
@@ -98,7 +99,7 @@ public final class BrandCenterTest {
     @Test public void catalogParsingAndSignedMetadataChecksAreStrict() throws Exception {
         JSONObject root = syntheticCatalog();
         List<BrandCatalog.Entry> entries = BrandCatalog.parse(root.toString().getBytes(StandardCharsets.UTF_8));
-        assertEquals(29, entries.size());
+        assertEquals(33, entries.size());
         for (int i = 0; i < entries.size(); i++) {
             BrandCatalog.Entry entry = entries.get(i);
             BrandPack pack = BrandPack.parse(rules(entry.id()));
@@ -137,7 +138,8 @@ public final class BrandCenterTest {
         JSONArray brands = new JSONArray();
         for (String slug : List.of("lixiang", "deepal", "changan", "gwm", "nio", "onvo", "leapmotor", "voyah", "byd",
                 "chery", "avatr", "xpeng", "mg", "xiaomi", "qiyuan", "volvo", "roewe", "firefly", "zhiji", "hongqi",
-                "icar", "yipai", "arcfox", "aion", "trumpchi", "svw", "jiyue", "wuling", "jetour")) {
+                "icar", "yipai", "arcfox", "aion", "trumpchi", "svw", "jiyue", "wuling", "jetour",
+                "mercedes", "buick", "exeed", "nissan")) {
             JSONObject rules = rules(slug);
             JSONObject entry = new JSONObject();
             int version = rules.getInt("version");

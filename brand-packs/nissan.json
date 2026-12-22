@@ -1,0 +1,186 @@
+{
+  "schema": 2,
+  "id": "NISSAN",
+  "name": "东风日产",
+  "version": 1,
+  "minPhoneVersionCode": 203,
+  "officialVersionName": "3.6.1",
+  "packageName": "com.szlanyou.nissaniov",
+  "provider": "com.szlanyou.quickcontrol.widget.QuickControlWidget1",
+  "officialVersion": 124,
+  "certificate": "c11638482c33bcdad68d4a93af2f2ec4f3cda05080c72669485288aed6ca995f",
+  "layout": "quickcontrol_app_widget_1",
+  "icon": {
+    "path": "nissan/v1/icon.webp",
+    "sha256": "12b36d4949f173d03dff14be48dcf27e22f99135dff364ad481947edeeef21a9"
+  },
+  "changeNotes": "新增东风日产 3.6.1 5x2 桌面车控小组件（QuickControlWidget1）试装适配（需跳转官方 App 执行）：支持纯电、插混与燃油续航、电量百分比、告警、实车图与更新时间同步，支持车锁、空调、发动机、车窗、哨兵模式、寻车六项车控、语音与快捷磁贴。",
+  "fields": {
+    "vehicleImage": "imageviewCar",
+    "login": "quickcontrol_app_widget_blank",
+    "total": "textviewRange",
+    "electric": "textviewRangeEv",
+    "battery": "textviewSoc",
+    "fuel": "textviewRangeOil",
+    "motion": "textviewIssue",
+    "time": "refreshTime"
+  },
+  "controls": {
+    "profile": "icon_buttons",
+    "vehicleContainer": "layoutRoot",
+    "settings": "buttonSetting",
+    "refresh": [
+      "refreshTime"
+    ],
+    "iconPrefix": "quickcontrol_",
+    "timePrecision": "minute",
+    "slots": [
+      {
+        "container": "layout1",
+        "icon": "imageview1",
+        "progress": "loading1",
+        "label": "textview1"
+      },
+      {
+        "container": "layout2",
+        "icon": "imageview2",
+        "progress": "loading2",
+        "label": "textview2"
+      },
+      {
+        "container": "layout3",
+        "icon": "imageview3",
+        "progress": "loading3",
+        "label": "textview3"
+      },
+      {
+        "container": "layout4",
+        "icon": "imageview4",
+        "progress": "loading4",
+        "label": "textview4"
+      }
+    ],
+    "actions": [
+      {
+        "id": "lock",
+        "label": "车锁",
+        "unlock": [
+          "ic_lock_off"
+        ],
+        "lock": [
+          "ic_lock_on"
+        ],
+        "unlockLabels": [
+          "解锁",
+          "车门解锁",
+          "已上锁",
+          "已锁车"
+        ],
+        "lockLabels": [
+          "上锁",
+          "锁车",
+          "车门上锁",
+          "已解锁"
+        ]
+      },
+      {
+        "id": "climate",
+        "label": "空调",
+        "openLabels": [
+          "开启空调",
+          "打开空调",
+          "开空调"
+        ],
+        "closeLabels": [
+          "关闭空调",
+          "关空调"
+        ],
+        "tap": [
+          "icon_widget_car_aircondition"
+        ],
+        "tapLabels": [
+          "空调",
+          "远程空调"
+        ]
+      },
+      {
+        "id": "engine",
+        "label": "发动机",
+        "openLabels": [
+          "启动发动机",
+          "开启发动机"
+        ],
+        "closeLabels": [
+          "关闭发动机",
+          "熄火"
+        ],
+        "tap": [
+          "icon_widget_engine"
+        ],
+        "tapLabels": [
+          "发动机",
+          "远程启动"
+        ]
+      },
+      {
+        "id": "window_open",
+        "label": "车窗",
+        "openLabels": [
+          "开窗",
+          "打开车窗",
+          "车窗透气"
+        ],
+        "closeLabels": [
+          "关窗",
+          "关闭车窗"
+        ],
+        "tap": [
+          "icon_widget_window"
+        ],
+        "tapLabels": [
+          "车窗",
+          "开关车窗"
+        ]
+      },
+      {
+        "id": "sentry",
+        "label": "哨兵模式",
+        "openLabels": [
+          "开启哨兵",
+          "打开哨兵模式"
+        ],
+        "closeLabels": [
+          "关闭哨兵",
+          "关闭哨兵模式"
+        ],
+        "tap": [
+          "icon_widget_sentinel_mode"
+        ],
+        "tapLabels": [
+          "哨兵模式",
+          "哨兵"
+        ]
+      },
+      {
+        "id": "find",
+        "label": "寻车",
+        "tap": [
+          "ic_hornlight_off",
+          "ic_hornlight_on",
+          "ic_light_off",
+          "ic_light_on",
+          "icon_widget_car_location"
+        ],
+        "tapLabels": [
+          "闪灯鸣笛",
+          "鸣笛闪灯",
+          "闪灯",
+          "鸣笛",
+          "寻车",
+          "车辆位置"
+        ]
+      }
+    ],
+    "foregroundLaunch": true
+  }
+}

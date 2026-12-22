@@ -243,6 +243,34 @@ final class MiHomeVoice implements VoiceAdapter {
                     SUNROOF, FIND -> true;
             default -> false;
         };
+        if (BrandConfig.MERCEDES_NAMESPACE.equals(namespace)) return switch (command) {
+            case TEST, LOCK_TOGGLE, LOCK, UNLOCK,
+                    CLIMATE, HEAT,
+                    ENGINE, ENGINE_OPEN, ENGINE_CLOSE,
+                    WINDOW_TOGGLE, WINDOW_OPEN, WINDOW_CLOSE,
+                    SUNROOF, FIND -> true;
+            default -> false;
+        };
+        if (BrandConfig.BUICK_NAMESPACE.equals(namespace)) return switch (command) {
+            case TEST, LOCK, UNLOCK, ENGINE, CLIMATE, FIND -> true;
+            default -> false;
+        };
+        if (BrandConfig.EXEED_NAMESPACE.equals(namespace)) return switch (command) {
+            case TEST, LOCK_TOGGLE, LOCK, UNLOCK,
+                    CLIMATE, CLIMATE_OPEN, CLIMATE_CLOSE,
+                    ENGINE, ENGINE_OPEN, ENGINE_CLOSE,
+                    TRUNK, TRUNK_OPEN, TRUNK_CLOSE,
+                    WINDOW_TOGGLE, WINDOW_OPEN, WINDOW_CLOSE,
+                    SUNROOF, DEFROST, PURIFY, SENTRY, FIND -> true;
+            default -> false;
+        };
+        if (BrandConfig.NISSAN_NAMESPACE.equals(namespace)) return switch (command) {
+            case TEST, LOCK_TOGGLE, LOCK, UNLOCK,
+                    CLIMATE, ENGINE,
+                    WINDOW_TOGGLE, WINDOW_OPEN, WINDOW_CLOSE,
+                    SENTRY, FIND -> true;
+            default -> false;
+        };
         if (command.name().startsWith("LI_")) return false;
         if ("ZEEKR_V1".equals(namespace) || "GEELY_V1".equals(namespace)) return switch (command) {
             case TEST, LOCK_TOGGLE, LOCK, UNLOCK, CLIMATE, FIND -> true;
@@ -282,7 +310,8 @@ final class MiHomeVoice implements VoiceAdapter {
                 || BrandConfig.LEAPMOTOR_NAMESPACE.equals(namespace)
                 || BrandConfig.BYD_NAMESPACE.equals(namespace)
                 || BrandConfig.VOLVO_NAMESPACE.equals(namespace)
-                || BrandConfig.TRUMPCHI_NAMESPACE.equals(namespace);
+                || BrandConfig.TRUMPCHI_NAMESPACE.equals(namespace)
+                || BrandConfig.BUICK_NAMESPACE.equals(namespace);
     }
 
     static boolean usesDedicatedUnlockButton(BrandConfig brand) {
@@ -338,6 +367,12 @@ final class MiHomeVoice implements VoiceAdapter {
             case PURIFY -> "杀毒净化";
             default -> command.label;
         };
+        if (BrandConfig.MERCEDES_NAMESPACE.equals(namespace) && command == Command.HEAT) {
+            return "辅助加热";
+        }
+        if (BrandConfig.BUICK_NAMESPACE.equals(namespace) && command == Command.ENGINE) {
+            return "远程启动";
+        }
         return command.label;
     }
 

@@ -31,7 +31,7 @@ public final class JetourBrandPackTest {
         BrandPack pack = BrandPack.parse(new JSONObject(new String(json, StandardCharsets.UTF_8)));
         assertEquals("JETOUR", pack.id());
         assertEquals("捷途汽车", pack.name());
-        assertEquals(1, pack.version());
+        assertEquals(2, pack.version());
         assertEquals(203, pack.minPhoneVersionCode());
         assertEquals("3.2.97", pack.officialVersionName());
         assertEquals("com.jetour.traveller", pack.packageName());
@@ -39,7 +39,7 @@ public final class JetourBrandPackTest {
         assertEquals(26121701L, pack.officialVersion());
         assertEquals("70b10e925619c61534ca4ca8e71e6008b7e8208885b72a1cb920c8c9635fdac6", pack.certificate());
         assertEquals(List.of("iv_car"), pack.vehicleImages());
-        assertFalse(pack.controls().foregroundLaunch());
+        assertTrue(pack.controls().foregroundLaunch());
         assertEquals(pack.icon().sha256(),
                 BrandIcons.sha256(Files.readAllBytes(dir.resolve("assets").resolve(pack.icon().path()))));
         return pack;
@@ -47,19 +47,20 @@ public final class JetourBrandPackTest {
 
     @Test public void validatesBrandCenterAssetsSignedPackAndGenericBluetoothKeyEligibility() throws Exception {
         Path dir = brandPacks();
-        byte[] icon = Files.readAllBytes(dir.resolve("assets/jetour/v1/icon.webp"));
+        byte[] icon = Files.readAllBytes(dir.resolve("assets/jetour/v2/icon.webp"));
         BrandIcons.ImageInfo iconInfo = BrandIcons.header(icon);
         assertEquals("image/webp", iconInfo.mimeType());
         assertEquals(256, iconInfo.width());
         assertEquals(256, iconInfo.height());
 
-        byte[] preview = Files.readAllBytes(dir.resolve("assets/jetour/v1/preview.webp"));
+        byte[] preview = Files.readAllBytes(dir.resolve("assets/jetour/v2/preview.webp"));
         assertEquals("image/webp", BrandIcons.header(preview).mimeType());
 
-        Path signed = dir.resolve("jetour-v1.brandpack");
+        Path signed = dir.resolve("jetour-v2.brandpack");
         assertTrue(Files.isRegularFile(signed));
         byte[] signedBytes = Files.readAllBytes(signed);
-        assertEquals("50d365f3cdc03364", new JSONObject(new String(signedBytes, StandardCharsets.UTF_8)).getString("kid"));
+        assertTrue(BrandPackStore.trustedKeyIds().contains(
+                new JSONObject(new String(signedBytes, StandardCharsets.UTF_8)).getString("kid")));
         BrandPack verified = BrandPackStore.verified(signedBytes);
         byte[] rawJson = Files.readAllBytes(dir.resolve("jetour.json"));
         assertEquals(BrandPack.parse(new JSONObject(new String(rawJson, StandardCharsets.UTF_8)), verified.payloadSha256()),
@@ -69,9 +70,9 @@ public final class JetourBrandPackTest {
         assertTrue(verified.matchesLayout("my_widget_layout_m"));
         assertTrue(verified.matchesLayout("my_widget_layout_l"));
         assertFalse(verified.matchesLayout("my_widget_layout_s"));
-        assertEquals(GenericKeyEligibility.LockMode.STATEFUL_SINGLE, GenericKeyEligibility.lockMode(config));
-        assertTrue(GenericKeyEligibility.supportsBrand(config));
-        assertFalse(GenericKeyEligibility.blockedByForegroundLaunch(config, null));
+        assertEquals(GenericKeyEligibility.LockMode.NONE, GenericKeyEligibility.lockMode(config));
+        assertFalse(GenericKeyEligibility.supportsBrand(config));
+        assertTrue(GenericKeyEligibility.blockedByForegroundLaunch(config, null));
     }
 
     @Test public void readsHybridFuelAndCompactEvTelemetryAndBlocksUnloginAndNoCarOverlays() throws Exception {

@@ -1,0 +1,145 @@
+{
+  "schema": 2,
+  "id": "MERCEDES",
+  "name": "梅赛德斯-奔驰",
+  "version": 1,
+  "minPhoneVersionCode": 203,
+  "officialVersionName": "1.72.3",
+  "packageName": "com.daimler.ris.mercedesme.cn.android",
+  "provider": "com.daimler.mycar.screen.appwidget.MBLargeAppWidget",
+  "officialVersion": 3357,
+  "certificate": "668272b9d2ce2626f69551d6c386ef3c3ee7990d18b81314a0202cdeec580509",
+  "layout": "layout_app_widget_large_size",
+  "icon": {
+    "path": "mercedes/v1/icon.webp",
+    "sha256": "f5b81e9daa45e09705495b0ed1b680670a86d9167ecdb78d1a2fc5135898b556"
+  },
+  "changeNotes": "新增梅赛德斯-奔驰 1.72.3 5x3 桌面车控小组件（MBLargeAppWidget）试装适配（需跳转官方 App 执行）：支持续航、电量/油量百分比、充电剩余时间与实车图同步，支持车锁、空调预调温、辅助加热、发动机、车窗、天窗、寻车七项车控、语音与快捷磁贴。",
+  "fields": {
+    "vehicleImage": "app_widget_large_iv_valid_vehicle",
+    "login": "app_widget_large_tv_default_title",
+    "noCar": [
+      "app_widget_large_btn_bottom"
+    ],
+    "total": "app_widget_large_widget_tv_range",
+    "battery": "app_widget_large_widget_tv_tank",
+    "motion": "app_widget_large_tv_end_of_charge",
+    "timePolicy": "host_observed"
+  },
+  "controls": {
+    "profile": "icon_buttons",
+    "vehicleContainer": "app_widget_large_rl_vehicle_status_group",
+    "refresh": [
+      "app_widget_large_iv_refresh",
+      "app_widget_large_tv_last_update"
+    ],
+    "iconPrefix": "ic_",
+    "timePrecision": "minute",
+    "loading": [
+      "app_widget_large_ll_progress"
+    ],
+    "slots": [
+      {
+        "container": "app_widget_large_iv_deeplink_p1",
+        "icon": "app_widget_large_iv_deeplink_p1"
+      },
+      {
+        "container": "app_widget_large_iv_deeplink_p2",
+        "icon": "app_widget_large_iv_deeplink_p2"
+      },
+      {
+        "container": "app_widget_large_iv_deeplink_p3",
+        "icon": "app_widget_large_iv_deeplink_p3"
+      },
+      {
+        "container": "app_widget_large_iv_deeplink_p4",
+        "icon": "app_widget_large_iv_deeplink_p4"
+      },
+      {
+        "container": "app_widget_large_iv_deeplink_p5",
+        "icon": "app_widget_large_iv_deeplink_p5"
+      }
+    ],
+    "actions": [
+      {
+        "id": "lock",
+        "label": "车锁",
+        "unlock": [
+          "remote_control_cn_lock_closed",
+          "remote_control_lock"
+        ],
+        "lock": [
+          "remote_control_cn_lock_open",
+          "remote_control_unlock"
+        ]
+      },
+      {
+        "id": "climate",
+        "label": "空调",
+        "tap": [
+          "remote_control_cn_precond",
+          "remote_control_precondition"
+        ]
+      },
+      {
+        "id": "heat",
+        "label": "辅助加热",
+        "tap": [
+          "remote_control_cn_auxheat",
+          "shortcut_aux_heating"
+        ]
+      },
+      {
+        "id": "engine",
+        "label": "发动机",
+        "open": [
+          "remote_control_engine_off"
+        ],
+        "close": [
+          "remote_control_engine_on"
+        ],
+        "tap": [
+          "remote_control_cn_engine",
+          "shortcut_engine",
+          "shortcut_ignition"
+        ]
+      },
+      {
+        "id": "window_open",
+        "label": "车窗",
+        "open": [
+          "remote_control_cn_window_closed",
+          "remote_control_windows_closed"
+        ],
+        "close": [
+          "remote_control_cn_window_open",
+          "remote_control_cn_window_ventilating",
+          "remote_control_windows_open",
+          "remote_control_windows_ventilate"
+        ]
+      },
+      {
+        "id": "sunroof",
+        "label": "天窗",
+        "open": [
+          "remote_control_cn_sunroof"
+        ],
+        "close": [
+          "remote_control_cn_sunroof_open"
+        ]
+      },
+      {
+        "id": "find",
+        "label": "寻车",
+        "tap": [
+          "remote_control_cn_flash",
+          "remote_control_cn_horn",
+          "remote_control_flash",
+          "remote_control_horn",
+          "shortcut_vehicle_finder"
+        ]
+      }
+    ],
+    "foregroundLaunch": true
+  }
+}

@@ -30,7 +30,8 @@ import java.util.regex.Pattern;
 
 /** Remote catalog is discovery data only; signed rule payload remains the source of truth. */
 final class BrandCatalog {
-    static final int MAX_BYTES = 128 * 1024;
+    static final int MAX_BYTES = 256 * 1024;
+    static final int MAX_BRANDS = 128;
     private static final Set<String> ROOT_KEYS = Set.of("schema", "generatedAt", "brands");
     private static final Set<String> ENTRY_KEYS = Set.of("id", "name", "version", "minPhoneVersionCode",
             "officialVersionName", "officialVersion", "package", "icon", "features", "status", "androidPackage");
@@ -84,7 +85,7 @@ final class BrandCatalog {
             }
         }
         JSONArray brands = root.getJSONArray("brands");
-        if (brands.length() > 32) throw new IOException("目录品牌数量超限");
+        if (brands.length() > MAX_BRANDS) throw new IOException("目录品牌数量超限");
         List<Entry> entries = new ArrayList<>();
         Set<String> ids = new HashSet<>();
         for (int i = 0; i < brands.length(); i++) {

@@ -35,15 +35,19 @@ record BrandPack(String id, String name, int version, String packageName, String
     private static final Pattern YESTERDAY_CLOCK = Pattern.compile(
             "(?:昨天|yesterday)\\s*(?:(凌晨|上午|早上|中午|下午|傍晚|晚上)\\s*)?([0-9]{1,2}):([0-5][0-9])(?::([0-5][0-9]))?(?:\\s*(AM|PM))?",
             Pattern.CASE_INSENSITIVE);
-    private static final Pattern JUST_NOW = Pattern.compile("刚刚|(?:updated\\s+)?just\\s+now", Pattern.CASE_INSENSITIVE);
+    private static final Pattern JUST_NOW = Pattern.compile(
+            "刚刚|最近|近期|(?:updated\\s+)?just\\s+now|recently(?:\\s+updated(?:\\s+from\\s+vehicle)?)?",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern MINUTES_AGO = Pattern.compile(
-            "([0-9]{1,4})\\s*(?:分钟前|分钟之前|mins?(?:\\s+ago)?|minutes?(?:\\s+ago)?)", Pattern.CASE_INSENSITIVE);
+            "([0-9]{1,4})\\s*(?:分钟前|分钟之前|分钟以前|mins?(?:\\s+ago)?|minutes?(?:\\s+ago)?)", Pattern.CASE_INSENSITIVE);
     private static final Pattern HOURS_AGO = Pattern.compile(
-            "([0-9]{1,4})\\s*(?:小时前|小时之前|hrs?(?:\\s+ago)?|hours?(?:\\s+ago)?)", Pattern.CASE_INSENSITIVE);
+            "([0-9]{1,4})\\s*(?:小时前|小时之前|小时以前|hrs?(?:\\s+ago)?|hours?(?:\\s+ago)?)", Pattern.CASE_INSENSITIVE);
     private static final Pattern DAYS_AGO = Pattern.compile(
-            "([0-9]{1,3})\\s*(?:天前|天之前|days?(?:\\s+ago)?)", Pattern.CASE_INSENSITIVE);
+            "([0-9]{1,3})\\s*(?:天前|天之前|天以前|days?(?:\\s+ago)?)", Pattern.CASE_INSENSITIVE);
     private static final Pattern TIME_PREFIX = Pattern.compile(
-            "^(?:(?:车况|最后|上次)?更新(?:于|时间)?[:：]?|今天|updated\\s+(?:on|at)\\s*) *", Pattern.CASE_INSENSITIVE);
+            "^(?:(?:车况|最后|上次)?更新(?:于|时间)?[:：]?|今天|updated\\s+(?:on|at|from\\s+vehicle)\\s*|vehicle\\s+updated\\s*) *",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern TIME_SUFFIX = Pattern.compile(" *(?:已?从车辆上?同步|更新)$");
     private static final Pattern DATED_SECONDS = Pattern.compile("(.* [0-9]{1,2}:[0-5][0-9]):([0-5][0-9])");
     private static final Pattern UNAVAILABLE = Pattern.compile(
             "未登录|登录已?失效|未选择车辆|无可用车辆|暂无车辆|无车辆|未绑定|离线|升级中|OTA|不可用|当前车辆不支持|车端已关闭数据分享|开启你的蔚来之旅|开启乐道之旅|开启您的爱车之旅|开启您的随车管家|绑定爱车并激活车控|暂时不支持此功能|维修中|开启您的爱车生活|车型适配中|开始探索红旗之旅");
@@ -306,7 +310,7 @@ record BrandPack(String id, String name, int version, String packageName, String
     }
 
     private NormalizedStamp normalizeTimestamp(String label, long now, ZoneId zone, boolean clock24) {
-        String stamp = TIME_PREFIX.matcher(label.trim()).replaceFirst("").replaceFirst(" *更新$", "").trim();
+        String stamp = TIME_SUFFIX.matcher(TIME_PREFIX.matcher(label.trim()).replaceFirst("")).replaceFirst("").trim();
         int seconds = 0;
         var justNow = JUST_NOW.matcher(stamp);
         var minutesAgo = MINUTES_AGO.matcher(stamp);
