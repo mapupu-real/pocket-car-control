@@ -103,7 +103,9 @@ public final class MainActivity extends Activity {
     private VoiceSectionController voiceSection;
     private WearableSectionController wearableSection;
     private BluetoothKeyPanelController bluetoothKeySection;
+    private OnboardingChecklistController onboardingSection;
     private SettingsPageController settingsController;
+    private ScrollView homeScroll;
     private SharedPreferences homeDisplay;
     private SharedPreferences noticePrefs;
     private LinearLayout homeFeatures;
@@ -252,6 +254,14 @@ public final class MainActivity extends Activity {
             @Override public void showBatteryGuide() { runtimeLogs.showBatteryGuide(); }
             @Override public void showLockGuide() { runtimeLogs.showLockGuide(); }
             @Override public void showNotificationKeepAliveGuide() { runtimeLogs.showNotificationKeepAliveGuide(); }
+            @Override public void reopenOnboardingChecklist() {
+                setSettingsOpen(false);
+                if (onboardingSection != null) {
+                    onboardingSection.reopenFromSettings();
+                    updateScreen();
+                    if (homeScroll != null) homeScroll.post(() -> homeScroll.smoothScrollTo(0, 0));
+                }
+            }
             @Override public void checkForUpdates() {
                 if (appUpdater != null) appUpdater.checkManually();
             }
@@ -284,6 +294,36 @@ public final class MainActivity extends Activity {
         wearableSection.bindInstallerActions(
                 appUpdater::openOrDownloadInstaller,
                 appUpdater::cachedLatestWearVersion);
+        onboardingSection = new OnboardingChecklistController(ui, homeDisplay,
+                new OnboardingChecklistController.Actions() {
+                    @Override public void chooseBrand() { MainActivity.this.chooseBrand(); }
+                    @Override public void completeWidgetOrControlStep() {
+                        if (app.needsBrandSelection()) {
+                            MainActivity.this.chooseBrand();
+                            return;
+                        }
+                        GalaxyWidgets.Card card = app.widgets == null ? null : app.widgets.primary();
+                        if (card == null) {
+                            MainActivity.this.bindWidget();
+                        } else if (app.widgets.needsConfiguration(card) && app.widgets.canConfigure(card)) {
+                            MainActivity.this.openWidgetConfiguration();
+                        } else if (!app.brand.readOnly() && !app.isArmed()) {
+                            MainActivity.this.toggleControl();
+                        }
+                    }
+                    @Override public void openKeepAliveGuide() { runtimeLogs.showBatteryGuide(); }
+                    @Override public void scrollToWearableOrVoice() {
+                        if (!settingsController.showsHomeFeature(HomeFeature.WEARABLE)) {
+                            homeDisplay.edit().putBoolean(HomeFeature.WEARABLE.key, true).apply();
+                            updateHomeFeature(HomeFeature.WEARABLE);
+                        }
+                        LinearLayout wearPanel = wearableSection.panelView();
+                        if (wearPanel != null && wearPanel.getVisibility() == View.VISIBLE) {
+                            wearPanel.post(() -> wearPanel.requestRectangleOnScreen(
+                                    new Rect(0, 0, wearPanel.getWidth(), dp(160)), true));
+                        }
+                    }
+                });
     }
 
     private void chooseBrand() {
@@ -529,6 +569,7 @@ public final class MainActivity extends Activity {
         homeRoot.addView(navigationShade, new FrameLayout.LayoutParams(-1, 0, Gravity.BOTTOM));
 
         ScrollView scroll = new ScrollView(this);
+        homeScroll = scroll;
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         layout.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -599,6 +640,10 @@ public final class MainActivity extends Activity {
 
         addHeaderIcon(vehicleHeader, R.drawable.ic_settings, "设置", () -> setSettingsOpen(true), true);
         add(screen, vehicleHeader, 0);
+
+        if (onboardingSection != null) {
+            add(screen, onboardingSection.buildCard(), 10);
+        }
 
         cockpitSwitcherBar = buildCockpitSwitcherBar();
         cockpitSwitcherBar.setVisibility(View.GONE);
@@ -787,6 +832,33 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void refreshOnboardingChecklist(GalaxyWidgets.Card card, boolean needsConfig) {
+        if (onboardingSection == null) return;
+        VendorKeepAlive.RomFamily rom = VendorKeepAlive.currentRomFamily();
+        boolean wearReady = app.hasService() || app.wearServiceEnabled()
+                || AppUpdater.isVersion(app.installedWearVersion());
+        boolean voiceReady = app.voiceEnabled() && MiHomeNotificationListener.hasAccess(this);
+        boolean keyActive = app.wantsAnyKeyMonitoring();
+        boolean dismissed = homeDisplay != null
+                && homeDisplay.getBoolean(OnboardingChecklistController.KEY_ONBOARDING_DISMISSED, false);
+        OnboardingChecklistController.ChecklistState state = OnboardingChecklistController.evaluate(
+                app.needsBrandSelection(),
+                app.brand.name,
+                app.brand.readOnly(),
+                card != null,
+                needsConfig,
+                app.isArmed(),
+                VendorKeepAlive.isIgnoringBatteryOptimizations(this),
+                rom,
+                app.vendorKeepAliveConfirmed(rom),
+                wearReady,
+                voiceReady,
+                keyActive,
+                dismissed,
+                onboardingSection.isForceShown());
+        onboardingSection.refresh(state);
+    }
+
     private void updateScreen() {
         wearableSection.refreshStatus();
         vehicleNameText.setText(app.vehicleName());
@@ -794,6 +866,7 @@ public final class MainActivity extends Activity {
         GalaxyWidgets.Card card = app.widgets == null ? null : app.widgets.primary();
         boolean prefersCockpit = PhoneCockpitCard.isNativeCockpitPreferred(homeDisplay);
         boolean needsConfig = card != null && app.widgets.needsConfiguration(card);
+        refreshOnboardingChecklist(card, needsConfig);
         boolean showsSetup = card != null && app.widgets.showsSetup(card);
         boolean showsUnavailable = card != null && app.widgets.showsUnavailable(card);
         boolean hasOfficialConfirm = app.actions.phoneConfirmationCard() != null;

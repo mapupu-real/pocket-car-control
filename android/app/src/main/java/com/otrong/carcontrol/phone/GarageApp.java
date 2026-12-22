@@ -174,6 +174,8 @@ public final class GarageApp extends Application {
                 XiaomiLink.isObsoletePersistedWarning(event, link.deviceMode(), hasMiWearService));
         uiEvents.restore(savedEvents);
         if (prunedObsoleteEvents) saveUiEvents(savedEvents);
+        ProcessExitDiagnostics.inspectOnStartup(this, prefs,
+                (title, detail) -> appendEvent(title, detail, true));
         actions = new ActionRouter(this, prefs, main);
         main.post(this::tryResumeWearCommunication);
         if (modules.hasBrand()) {
@@ -595,13 +597,34 @@ public final class GarageApp extends Application {
     }
 
     boolean colorOsKeepAliveConfirmed() {
-        return prefs.getBoolean(COLOROS_KEEPALIVE_CONFIRMED_KEY, false);
+        return vendorKeepAliveConfirmed(VendorKeepAlive.RomFamily.COLOROS);
     }
 
     void setColorOsKeepAliveConfirmed(boolean confirmed) {
-        if (colorOsKeepAliveConfirmed() == confirmed) return;
-        prefs.edit().putBoolean(COLOROS_KEEPALIVE_CONFIRMED_KEY, confirmed).apply();
+        setVendorKeepAliveConfirmed(VendorKeepAlive.RomFamily.COLOROS, confirmed);
+    }
+
+    boolean vendorKeepAliveConfirmed(VendorKeepAlive.RomFamily rom) {
+        if (rom == null || !rom.requiresVendorChecklist()) return true;
+        String key = rom == VendorKeepAlive.RomFamily.COLOROS
+                ? COLOROS_KEEPALIVE_CONFIRMED_KEY
+                : "vendorKeepAliveConfirmed." + rom.name();
+        return prefs.getBoolean(key, false);
+    }
+
+    void setVendorKeepAliveConfirmed(VendorKeepAlive.RomFamily rom, boolean confirmed) {
+        if (rom == null || !rom.requiresVendorChecklist()) return;
+        if (vendorKeepAliveConfirmed(rom) == confirmed) return;
+        String key = rom == VendorKeepAlive.RomFamily.COLOROS
+                ? COLOROS_KEEPALIVE_CONFIRMED_KEY
+                : "vendorKeepAliveConfirmed." + rom.name();
+        prefs.edit().putBoolean(key, confirmed).apply();
+        if (confirmed) ProcessExitDiagnostics.clearRecentReclaimHint(prefs);
         changed();
+    }
+
+    String activeReclaimBanner() {
+        return ProcessExitDiagnostics.activeReclaimBanner(prefs, System.currentTimeMillis());
     }
 
     ThemeConfig wearableTheme() { return wearableTheme; }
@@ -1194,7 +1217,7 @@ public final class GarageApp extends Application {
         serviceRunning = running;
     }
 
-    private boolean wantsAnyKeyMonitoring() {
+    boolean wantsAnyKeyMonitoring() {
         return (carKey != null && (carKey.running() || carKey.wantsMonitoring()))
                 || lynkKey.run() != null || lynkKey.wantsMonitoring()
                 || genericKey.run() != null || genericKey.wantsMonitoring();

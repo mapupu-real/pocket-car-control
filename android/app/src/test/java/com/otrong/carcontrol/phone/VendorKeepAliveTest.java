@@ -29,6 +29,25 @@ public final class VendorKeepAliveTest {
         assertFalse(VendorKeepAlive.isColorOsFamily("Google", "google"));
     }
 
+    @Test public void detectsAllFourDomesticRomFamiliesAccurately() {
+        assertEquals(VendorKeepAlive.RomFamily.XIAOMI_HYPEROS,
+                VendorKeepAlive.detectRomFamily("Xiaomi", "Redmi"));
+        assertEquals(VendorKeepAlive.RomFamily.XIAOMI_HYPEROS,
+                VendorKeepAlive.detectRomFamily("Xiaomi", "POCO"));
+        assertEquals(VendorKeepAlive.RomFamily.COLOROS,
+                VendorKeepAlive.detectRomFamily("OPPO", "OnePlus"));
+        assertEquals(VendorKeepAlive.RomFamily.VIVO_ORIGINOS,
+                VendorKeepAlive.detectRomFamily("vivo", "iQOO"));
+        assertEquals(VendorKeepAlive.RomFamily.HONOR_MAGICOS,
+                VendorKeepAlive.detectRomFamily("HONOR", "HONOR"));
+        assertEquals(VendorKeepAlive.RomFamily.HUAWEI_EMUI,
+                VendorKeepAlive.detectRomFamily("HUAWEI", "HUAWEI"));
+        assertEquals(VendorKeepAlive.RomFamily.GENERIC,
+                VendorKeepAlive.detectRomFamily("Google", "Pixel"));
+        assertEquals(VendorKeepAlive.RomFamily.GENERIC,
+                VendorKeepAlive.detectRomFamily(null, ""));
+    }
+
     @Test public void colorOsAutoStartTargetsFollowOplusThenLegacyColorOsFallbackOrder() {
         assertEquals(List.of(
                 new VendorKeepAlive.ComponentTarget("com.oplus.safecenter",
@@ -55,6 +74,30 @@ public final class VendorKeepAliveTest {
                     return false;
                 }));
         assertEquals(3, allFailed.size());
+    }
+
+    @Test public void domesticRomAutoStartTargetsAndWearableHintsCoverXiaomiVivoHonorHuawei() {
+        assertFalse(VendorKeepAlive.autoStartTargetsFor(VendorKeepAlive.RomFamily.XIAOMI_HYPEROS).isEmpty());
+        assertFalse(VendorKeepAlive.autoStartTargetsFor(VendorKeepAlive.RomFamily.VIVO_ORIGINOS).isEmpty());
+        assertFalse(VendorKeepAlive.autoStartTargetsFor(VendorKeepAlive.RomFamily.HONOR_MAGICOS).isEmpty());
+        assertFalse(VendorKeepAlive.autoStartTargetsFor(VendorKeepAlive.RomFamily.HUAWEI_EMUI).isEmpty());
+        assertTrue(VendorKeepAlive.autoStartTargetsFor(VendorKeepAlive.RomFamily.GENERIC).isEmpty());
+
+        assertEquals(VendorKeepAlive.XIAOMI_KEEPALIVE_HINT_LABEL,
+                VendorKeepAlive.wearableKeepAliveHintLabel(
+                        true, true, VendorKeepAlive.RomFamily.XIAOMI_HYPEROS, false));
+        assertEquals("",
+                VendorKeepAlive.wearableKeepAliveHintLabel(
+                        true, true, VendorKeepAlive.RomFamily.XIAOMI_HYPEROS, true));
+        assertEquals(VendorKeepAlive.VIVO_KEEPALIVE_HINT_LABEL,
+                VendorKeepAlive.wearableKeepAliveHintLabel(
+                        true, true, VendorKeepAlive.RomFamily.VIVO_ORIGINOS, false));
+        assertEquals(VendorKeepAlive.HONOR_KEEPALIVE_HINT_LABEL,
+                VendorKeepAlive.wearableKeepAliveHintLabel(
+                        true, true, VendorKeepAlive.RomFamily.HONOR_MAGICOS, false));
+        assertEquals(VendorKeepAlive.HUAWEI_KEEPALIVE_HINT_LABEL,
+                VendorKeepAlive.wearableKeepAliveHintLabel(
+                        true, true, VendorKeepAlive.RomFamily.HUAWEI_EMUI, false));
     }
 
     @Test public void colorOsBatterySubtitleAndWearableHintExposeFalseExemptionBlindSpotUntilConfirmed() {
