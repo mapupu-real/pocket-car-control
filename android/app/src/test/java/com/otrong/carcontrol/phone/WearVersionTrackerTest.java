@@ -126,4 +126,28 @@ public class WearVersionTrackerTest {
         assertEquals("0.6.15", WearVersionTracker.resolve(
                 store, WearDeviceMode.XIAOMI_VELA, Set.of(), false, false).version());
     }
+
+    @Test
+    public void tracksAndClearsVelaLiteStateAcrossModesAndTransports() {
+        Map<String, String> backing = new HashMap<>();
+        WearVersionTracker.Store store = WearVersionTracker.mapStore(backing);
+
+        assertFalse(WearVersionTracker.isVelaLiteActive(store, WearDeviceMode.AUTO, Set.of(), false));
+
+        // Explicit hello.lite = true marks Vela Lite active
+        assertTrue(WearVersionTracker.recordHello(store, ModuleRegistry.Wear.VELA, "0.7.5", true));
+        assertTrue(WearVersionTracker.isVelaLiteActive(store, WearDeviceMode.XIAOMI_VELA, Set.of(), false));
+        assertTrue(WearVersionTracker.isVelaLiteActive(store, WearDeviceMode.AUTO, Set.of(), false));
+        assertFalse(WearVersionTracker.isVelaLiteActive(store, WearDeviceMode.ANDROID_WATCH, Set.of(), false));
+        assertFalse(WearVersionTracker.isVelaLiteActive(store, WearDeviceMode.BLUEOS, Set.of(), false));
+        assertFalse(WearVersionTracker.isVelaLiteActive(store, WearDeviceMode.ZEPP_OS, Set.of(), false));
+
+        // In AUTO mode, a live SPP watch session suppresses Vela Lite hint
+        assertFalse(WearVersionTracker.isVelaLiteActive(
+                store, WearDeviceMode.AUTO, EnumSet.of(ModuleRegistry.Wear.SPP), false));
+
+        // Reinstalling Full RPK on Watch S4 clears Lite flag when status with themeSync arrives
+        assertTrue(WearVersionTracker.markVelaLite(store, false));
+        assertFalse(WearVersionTracker.isVelaLiteActive(store, WearDeviceMode.XIAOMI_VELA, Set.of(), false));
+    }
 }

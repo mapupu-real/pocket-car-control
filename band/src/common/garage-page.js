@@ -2463,6 +2463,7 @@ export function createGaragePage(options = {}) {
     if (type === 'hello') {
       request.bandApp = manifest.versionName
       request.minPhoneApp = MIN_PHONE_APP
+      if (LITE) request.lite = true
     }
     if (type === 'status' && !LITE && this.canSyncBandDisplay() && this.displayPending
         && this.features && this.features.includes(BAND_DISPLAY_FEATURE)) {
@@ -2635,6 +2636,18 @@ export function createGaragePage(options = {}) {
       if (hasBrand) {
         this.applyBrand(reply.brand, reply.brandName)
       }
+      const prevThemeReport = !LITE ? JSON.stringify(this.themeSyncReport()) : ''
+      const prevThemeSync = this.themeSync
+      const prevThemeDay = this.themeDay
+      if (reply.theme && typeof reply.theme === 'object') {
+        this.receiveTheme(reply.theme)
+      }
+      const themeTransferChanged = !LITE && this.themeSync !== prevThemeSync
+      const themeSyncChanged = !LITE && (
+        themeTransferChanged
+        || JSON.stringify(this.themeSyncReport()) !== prevThemeReport
+        || this.themeDay !== prevThemeDay
+      )
       this.receiveTriggerMode(reply.trigger)
       this.receiveHaptics(reply.haptics)
       let dialChanged = false
@@ -2646,9 +2659,13 @@ export function createGaragePage(options = {}) {
       this.updateRows()
       if (brandChanged && this.handshakeComplete) {
         this.syncStatus()
-      } else if (dialChanged && this.linked && !this.confirmTitle
-          && (!this.busy || (this.pending && this.pending.type === 'car_image'))) {
-        if (this.pending && this.pending.type === 'car_image') this.clearRequest()
+      } else if ((dialChanged || themeSyncChanged) && this.linked && !this.confirmTitle && !this.busy) {
+        if (this.pending && assetRequest(this.pending.type)) {
+          if (dialChanged || this.pending.type !== THEME_ASSET || themeTransferChanged) {
+            if (this.pending.type === 'control_icon') this.iconSync = null
+            this.clearRequest()
+          }
+        }
         this.syncStatus()
       }
       return
@@ -3045,9 +3062,9 @@ export function createGaragePage(options = {}) {
   },
 
   themeSyncReport() {
+    if (LITE) return []
     const offer = this.onlineThemeOffer
     if (!offer || !validThemeToken(offer.token)) return []
-    if (LITE) return [offer.token, 'palette']
     if (!this.followPhoneTheme && this.canEditTheme) return [offer.token, 'local']
     if (this.themeSync && this.themeSync.failed && this.themeSync.token === offer.token
         && sameOnlineTheme(this.themeSync.config.online, offer.config.online)) return [offer.token, 'failed']

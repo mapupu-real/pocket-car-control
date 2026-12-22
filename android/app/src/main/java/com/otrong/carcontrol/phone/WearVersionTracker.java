@@ -14,6 +14,7 @@ import java.util.Set;
  */
 final class WearVersionTracker {
     static final String KEY_VERSION_VELA = "wearHelloVersion_VELA";
+    static final String KEY_VELA_LITE = "wearHelloLite_VELA";
     static final String KEY_VERSION_SPP = "wearHelloVersion_SPP";
     static final String KEY_VERSION_BLUEOS = "wearHelloVersion_BLUEOS_BLE";
     static final String KEY_VERSION_ZEPP = "wearHelloVersion_ZEPP_LOOPBACK";
@@ -67,6 +68,10 @@ final class WearVersionTracker {
     }
 
     static boolean recordHello(Store store, ModuleRegistry.Wear transport, String rawBandApp) {
+        return recordHello(store, transport, rawBandApp, false);
+    }
+
+    static boolean recordHello(Store store, ModuleRegistry.Wear transport, String rawBandApp, boolean lite) {
         if (store == null || transport == null) return false;
         String key = versionKey(transport);
         if (key.isEmpty()) return false;
@@ -76,6 +81,13 @@ final class WearVersionTracker {
         if (!transportName.equals(store.get(KEY_LAST_TRANSPORT))) {
             store.put(KEY_LAST_TRANSPORT, transportName);
             changed = true;
+        }
+
+        if (transport == ModuleRegistry.Wear.VELA && lite) {
+            if (!"1".equals(store.get(KEY_VELA_LITE))) {
+                store.put(KEY_VELA_LITE, "1");
+                changed = true;
+            }
         }
 
         String normalized = validOrEmpty(rawBandApp);
@@ -100,6 +112,29 @@ final class WearVersionTracker {
             }
         }
         return changed;
+    }
+
+    static boolean markVelaLite(Store store, boolean lite) {
+        if (store == null) return false;
+        String desired = lite ? "1" : "";
+        if (desired.equals(store.get(KEY_VELA_LITE))) return false;
+        store.put(KEY_VELA_LITE, desired);
+        return true;
+    }
+
+    static boolean isVelaLiteActive(
+            Store store,
+            WearDeviceMode mode,
+            Set<ModuleRegistry.Wear> liveTransports,
+            boolean watchOnlyDetected) {
+        if (store == null || !"1".equals(store.get(KEY_VELA_LITE))) return false;
+        WearDeviceMode effective = mode == null ? WearDeviceMode.AUTO : mode;
+        if (effective == WearDeviceMode.XIAOMI_VELA) return true;
+        if (effective != WearDeviceMode.AUTO) return false;
+        if (liveTransports != null && liveTransports.contains(ModuleRegistry.Wear.SPP)) return false;
+        if (liveTransports != null && liveTransports.contains(ModuleRegistry.Wear.VELA)) return true;
+        if (ModuleRegistry.Wear.SPP.name().equals(store.get(KEY_LAST_TRANSPORT))) return false;
+        return !watchOnlyDetected;
     }
 
     static boolean clearBlueOsIfTargetChanged(Store store, String previousAddress, String nextAddress) {

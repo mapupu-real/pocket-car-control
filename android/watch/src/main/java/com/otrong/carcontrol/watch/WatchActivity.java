@@ -452,6 +452,13 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
                 } else if (!pushedBrand.isEmpty()) {
                     applyBrand(pushedBrand, reply.optString("brandName"));
                 }
+                boolean prevDay = themeController.isDay();
+                WearThemeSync.Report prevThemeReport = themeController.themeSyncReport();
+                if (reply.has("theme")) {
+                    themeController.receiveTheme(reply, () -> themeClock.refresh());
+                }
+                boolean themeSyncChanged = !themeController.themeSyncReport().equals(prevThemeReport)
+                        || themeController.isDay() != prevDay;
                 receiveTriggerMode(reply);
                 JSONObject nextDial = reply.optJSONObject("dial");
                 boolean dialChanged = false;
@@ -463,10 +470,12 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
                 if (brandChanged) {
                     renderAll();
                     if (handshakeComplete) syncStatus();
-                } else if (dialChanged && linked && !isBusy() && confirmTitle.isEmpty()) {
+                } else if ((dialChanged || themeSyncChanged) && linked && !isBusy() && confirmTitle.isEmpty()) {
                     if (pending != null && assetRequest(pending.type())) {
-                        if ("control_icon".equals(pending.type())) assetCache.resetIconSync();
-                        clearPending();
+                        if (dialChanged || !THEME_ASSET.equals(pending.type()) || themeSyncChanged) {
+                            if ("control_icon".equals(pending.type())) assetCache.resetIconSync();
+                            clearPending();
+                        }
                     }
                     syncStatus();
                 }

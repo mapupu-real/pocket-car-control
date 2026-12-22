@@ -31,6 +31,7 @@ final class OnlineThemePicker {
     private final Activity activity;
     private final ThemeDialogs dialogs;
     private final OnlineThemes library;
+    private final boolean allowWearableSync;
     private final ExecutorService previews = Executors.newFixedThreadPool(3);
     private final LruCache<OnlineTheme, Preview> cached = new LruCache<>(12 * 1024 * 1024) {
         @Override protected int sizeOf(OnlineTheme key, Preview value) {
@@ -42,8 +43,13 @@ final class OnlineThemePicker {
     private record Preview(Bitmap day, Bitmap night) {}
 
     OnlineThemePicker(Activity activity, ThemeDialogs dialogs) {
+        this(activity, dialogs, true);
+    }
+
+    OnlineThemePicker(Activity activity, ThemeDialogs dialogs, boolean allowWearableSync) {
         this.activity = activity;
         this.dialogs = dialogs;
+        this.allowWearableSync = allowWearableSync;
         library = new OnlineThemes(activity);
     }
 
@@ -95,6 +101,10 @@ final class OnlineThemePicker {
         OnlineTheme theme = option.entry().theme();
         if (wearable) {
             download(option, true, apply);
+            return;
+        }
+        if (!allowWearableSync) {
+            download(option, false, apply);
             return;
         }
         dialogs.builder().setTitle(theme.title())

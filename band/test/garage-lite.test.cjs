@@ -241,12 +241,15 @@ test('Lite syncs and persists screen-off exit duration and switch', () => {
   assert.equal(exits, 1)
 })
 
-test('Lite ignores phone themes and never requests theme assets', () => {
+test('Lite reports lite=true in hello, ignores phone themes, and never requests theme assets', () => {
   const link = startLite()
+  assert.equal(link.sent[0].data.type, 'hello')
+  assert.equal(link.sent[0].data.lite, true)
   const token = '00000000-0000-0000-0000-000000000001'
   const theme = { themeId: 'classic', mode: 'fixed', variant: 'night', dayStartMinute: 360, nightStartMinute: 1080,
     followToken: token, online: { id: 'preview-asset', version: 1, title: 'Preview asset' } }
   link.hello({ features: ['refresh', 'theme_asset', 'theme_sync_status'], theme })
+  assert.deepEqual(Array.from(link.page.themeSyncReport()), [])
   assert.equal(link.sent.some(request => request.data.type === 'theme_asset'), false)
   assert.equal(link.sent.some(request => Array.isArray(request.data.themeSync)), false)
   assert.equal(link.page.hasThemeSurface, false)

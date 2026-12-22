@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 final class WearLink {
     static final String PREF_DEVICE_MODE = "wearDeviceMode";
@@ -433,6 +434,14 @@ final class WearLink {
                 prefs.getBoolean(PREF_WATCH_ONLY_DETECTED, false));
     }
 
+    boolean isVelaLiteActive() {
+        return WearVersionTracker.isVelaLiteActive(
+                WearVersionTracker.prefsStore(prefs),
+                deviceMode(),
+                confirmedTransports(),
+                prefs.getBoolean(PREF_WATCH_ONLY_DETECTED, false));
+    }
+
     static boolean supportsConfigBroadcast(ModuleRegistry.Wear transport) {
         return transport == ModuleRegistry.Wear.VELA
                 || transport == ModuleRegistry.Wear.SPP
@@ -441,8 +450,17 @@ final class WearLink {
     }
 
     void broadcastConfig(String payload) {
+        broadcastConfig(ignored -> payload);
+    }
+
+    void broadcastConfig(Function<ModuleRegistry.Wear, String> payloadByTransport) {
+        if (payloadByTransport == null) return;
+        Map<ModuleRegistry.Wear, String> cache = new EnumMap<>(ModuleRegistry.Wear.class);
         for (WearTransport.Session session : List.copyOf(confirmedSessions)) {
-            if (supportsConfigBroadcast(session.transport())) {
+            ModuleRegistry.Wear transport = session.transport();
+            if (!supportsConfigBroadcast(transport)) continue;
+            String payload = cache.computeIfAbsent(transport, payloadByTransport);
+            if (payload != null && !payload.isEmpty()) {
                 send(session, payload, ignored -> {});
             }
         }

@@ -1402,9 +1402,11 @@ final class WearableSectionController {
             activity.runOnUiThread(() -> {
                 if (activity.isFinishing() || activity.isDestroyed()) return;
                 var current = wearable ? app.wearableTheme() : app.phoneTheme();
-                ThemeEditor.showOnPhone(activity, ui.themeStyles(), current, downloaded,
+                boolean supportsOnline = !wearable || app.wearDeviceMode().supportsOnlineWearableThemes();
+                ThemeEditor.showOnPhone(activity, ui.themeStyles(), current,
+                        supportsOnline ? downloaded : java.util.List.of(),
                         wearable ? "穿戴主题" : "手机主题", wearable,
-                        () -> openOnlineThemes(wearable), theme -> {
+                        supportsOnline ? () -> openOnlineThemes(wearable) : null, theme -> {
                             if (wearable) app.setWearableTheme(theme);
                             else app.setPhoneTheme(theme);
                             refreshThemeClock.run();
@@ -1414,11 +1416,15 @@ final class WearableSectionController {
     }
 
     private void openOnlineThemes(boolean wearable) {
+        if (wearable && !app.wearDeviceMode().supportsOnlineWearableThemes()) return;
         var current = wearable ? app.wearableTheme() : app.phoneTheme();
         Runnable back = wearable ? this::openWearableTheme : this::openPhoneTheme;
-        new OnlineThemePicker(activity, dialogs).open(wearable, current.online(), back, (selection, syncWearable) -> {
+        boolean allowWearableSync = app.wearDeviceMode().supportsOnlineWearableThemes();
+        new OnlineThemePicker(activity, dialogs, allowWearableSync).open(wearable, current.online(), back, (selection, syncWearable) -> {
             if (!wearable) app.setPhoneTheme(app.phoneTheme().withOnline(selection));
-            if (syncWearable) app.setWearableTheme(app.wearableTheme().withOnline(selection));
+            if (syncWearable && app.wearDeviceMode().supportsOnlineWearableThemes()) {
+                app.setWearableTheme(app.wearableTheme().withOnline(selection));
+            }
             refreshThemeClock.run();
         });
     }

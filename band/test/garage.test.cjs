@@ -3481,3 +3481,137 @@ test('proactive brand-switch config push cancels old confirmation/hold, pre-empt
   assert.equal(prepare.type, 'prepare')
   assert.equal(prepare.brand, 'DEEPAL')
 })
+
+test('proactive theme config push switches round-watch built-in daylight wallpaper and two-page daylight ink/icons immediately without waiting 12s', () => {
+  const link = start({
+    native: {
+      '@app-module/system.device': {
+        getInfo({ success }) {
+          success({ screenWidth: 466, screenHeight: 466, screenShape: 'circle' })
+        }
+      }
+    }
+  })
+  link.hello({
+    features: ['confirm', 'cancel', 'refresh', 'car_image', 'theme_config', 'band_display', 'control_icons', 'theme_asset', 'theme_sync_status'],
+    bandDisplay: { twoPage: true, revision: 2 }
+  })
+  link.reply({
+    bandDisplay: { twoPage: true, revision: 2 },
+    mapped: ['lock', 'climate'],
+    available: ['lock', 'climate'],
+    controlDirections: { lock: 'unlock', climate: 'open' },
+    vehicle: { totalKm: 410, electricKm: 410, electricPercent: 86, motion: '已驻车', updatedAt: 1766030000000 }
+  })
+  assert.equal(link.page.layoutProfile, 'circle')
+  assert.equal(link.page.useTwoPageShell, true)
+  assert.equal(link.page.themeArt, '')
+  const countBeforePush = link.sent.length
+
+  // Phone user switches wearable theme to built-in Sky Fixed Day -> pushes config immediately
+  link.receive({
+    v: 1,
+    id: 'cfg_theme_sky_day',
+    type: 'config',
+    trigger: 'dialog',
+    haptics: true,
+    theme: {
+      themeId: 'sky',
+      mode: 'fixed',
+      variant: 'day',
+      dayStartMinute: 360,
+      nightStartMinute: 1080,
+      followToken: '00000000-0000-0000-0000-000000000011'
+    }
+  })
+
+  assert.equal(link.page.themeArt, '/common/themes/square/sky-day.jpg')
+  assert.equal(link.page.themeDay, true)
+  assert.equal(link.sent.length, countBeforePush + 1)
+  assert.equal(link.sent.at(-1).data.type, 'status', 'Day/night flip must immediately pull day-contrasted status/icons')
+  assert.equal(link.sent.at(-1).data.themeDay, true)
+
+  // Verify Two-Page Swiper Page 0 & Page 1 render dark daylight ink & day-icons on bright daylight wallpaper
+  const nodes = walk([link.page.template(link.page)])
+  const heroNode = nodes.find(n => n.classes && n.classes.includes('watch-hero'))
+  assert.ok(heroNode && heroNode.classes.includes('theme-ink-day'))
+  const connTextNode = nodes.find(n => n.classes && n.classes.includes('watch-connection-text'))
+  assert.ok(connTextNode && connTextNode.classes.includes('theme-ink-day'))
+  const topTextNode = nodes.find(n => n.classes && n.classes.includes('watch-top-text'))
+  assert.ok(topTextNode && topTextNode.classes.includes('theme-ink-day'))
+  const topPillNode = nodes.find(n => n.classes && n.classes.includes('watch-top-pill'))
+  assert.ok(topPillNode && topPillNode.classes.includes('round-surface-day'))
+  const chevronNode = nodes.find(n => n.classes && n.classes.includes('watch-next-icon'))
+  assert.equal(chevronNode.src, '/common/day-icons/chevron-down.png')
+})
+
+test('proactive online-theme config push pre-empts car_image and immediately starts theme_asset sync before 10s screen-off exit', () => {
+  const link = start({
+    native: {
+      '@app-module/system.device': {
+        getInfo({ success }) {
+          success({ screenWidth: 466, screenHeight: 466, screenShape: 'circle' })
+        }
+      }
+    }
+  })
+  const token = '00000000-0000-0000-0000-000000000022'
+  link.hello({
+    features: ['confirm', 'cancel', 'refresh', 'car_image', 'theme_config', 'theme_asset', 'theme_sync_status']
+  })
+  link.reply({
+    carImageHash: 'car_heavy_30',
+    carImageChunks: 30,
+    mapped: ['lock'],
+    available: ['lock'],
+    controlDirections: { lock: 'unlock' },
+    vehicle: { totalKm: 350, electricPercent: 80, updatedAt: 1766030000000 }
+  })
+  assert.equal(link.sent.at(-1).data.type, 'car_image')
+
+  // Phone user selects online wallpaper 'bamboo' -> pushes config immediately without waiting for 12s poll
+  const bambooTheme = {
+    themeId: 'classic',
+    mode: 'fixed',
+    variant: 'night',
+    dayStartMinute: 360,
+    nightStartMinute: 1080,
+    followToken: token,
+    online: { id: 'bamboo', version: 1, title: '翠竹' }
+  }
+  link.receive({
+    v: 1,
+    id: 'cfg_theme_bamboo',
+    type: 'config',
+    trigger: 'dialog',
+    haptics: true,
+    theme: bambooTheme
+  })
+
+  // Watch immediately pre-empts car_image and reports themeSync=[token, 'syncing'] via status
+  const statusReq = link.sent.at(-1).data
+  assert.equal(statusReq.type, 'status')
+  assert.deepEqual(Array.from(statusReq.themeSync), [token, 'syncing'])
+
+  // Phone replies to status -> watch immediately sends theme_asset chunk 0
+  link.reply({ theme: bambooTheme, mapped: ['lock'], available: ['lock'], controlDirections: { lock: 'unlock' },
+    vehicle: { totalKm: 350, electricPercent: 80, updatedAt: 1766030000000 } })
+  const assetReq = link.sent.at(-1).data
+  assert.equal(assetReq.type, 'theme_asset')
+  assert.equal(assetReq.themeId, 'bamboo')
+  assert.equal(assetReq.index, 0)
+
+  // Non-theme config push (e.g. toggling haptics) while theme_asset chunk 0 is in-flight must NOT abort theme_asset
+  const sentBeforeHapticsPush = link.sent.length
+  link.receive({
+    v: 1,
+    id: 'cfg_haptics_only',
+    type: 'config',
+    trigger: 'long_press',
+    haptics: false,
+    theme: bambooTheme
+  })
+  assert.equal(link.page.triggerMode, 'long_press')
+  assert.equal(link.sent.length, sentBeforeHapticsPush)
+  assert.equal(link.page.pending.type, 'theme_asset')
+})

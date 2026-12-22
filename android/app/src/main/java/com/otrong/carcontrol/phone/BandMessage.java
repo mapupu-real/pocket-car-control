@@ -15,20 +15,28 @@ import java.util.regex.Pattern;
 
 record BandMessage(String id, String type, CarAction action, String token, ControlDirection direction,
                    String imageHash, int imageIndex, String brand, BandDisplay bandDisplay, boolean compactAck,
-                   Boolean themeDay, ThemeAssetRequest themeAsset, WearThemeSync.Report themeSync, String bandApp) {
+                   Boolean themeDay, ThemeAssetRequest themeAsset, WearThemeSync.Report themeSync,
+                   String bandApp, boolean lite) {
     record ThemeAssetRequest(String id, int version, Asset role, int index) {}
+
+    BandMessage(String id, String type, CarAction action, String token, ControlDirection direction,
+                String imageHash, int imageIndex, String brand, BandDisplay bandDisplay, boolean compactAck,
+                Boolean themeDay, ThemeAssetRequest themeAsset, WearThemeSync.Report themeSync, String bandApp) {
+        this(id, type, action, token, direction, imageHash, imageIndex, brand, bandDisplay, compactAck,
+                themeDay, themeAsset, themeSync, bandApp, false);
+    }
 
     BandMessage(String id, String type, CarAction action, String token, ControlDirection direction,
                 String imageHash, int imageIndex, String brand, BandDisplay bandDisplay, boolean compactAck,
                 Boolean themeDay, ThemeAssetRequest themeAsset, WearThemeSync.Report themeSync) {
         this(id, type, action, token, direction, imageHash, imageIndex, brand, bandDisplay, compactAck,
-                themeDay, themeAsset, themeSync, "");
+                themeDay, themeAsset, themeSync, "", false);
     }
 
     BandMessage(String id, String type, CarAction action, String token, ControlDirection direction,
                 String imageHash, int imageIndex, String brand, BandDisplay bandDisplay, boolean compactAck,
                 Boolean themeDay) {
-        this(id, type, action, token, direction, imageHash, imageIndex, brand, bandDisplay, compactAck, themeDay, null, null, "");
+        this(id, type, action, token, direction, imageHash, imageIndex, brand, bandDisplay, compactAck, themeDay, null, null, "", false);
     }
 
     BandMessage(String id, String type, CarAction action, String token, ControlDirection direction,
@@ -66,12 +74,23 @@ record BandMessage(String id, String type, CarAction action, String token, Contr
 
     static String configPush(String trigger, boolean haptics, JSONObject dial,
                              String brandId, String brandName) throws JSONException {
+        return configPush(trigger, haptics, dial, brandId, brandName, null);
+    }
+
+    static String configPush(String trigger, boolean haptics, JSONObject dial,
+                             String brandId, String brandName, JSONObject theme) throws JSONException {
         JSONObject payload = envelope("cfg_" + Long.toString(System.currentTimeMillis(), 36), "config")
                 .put("trigger", normalizeTrigger(trigger))
                 .put("haptics", haptics);
         if (brandId != null && !brandId.isEmpty()) payload.put("brand", brandId);
         if (brandName != null && !brandName.isEmpty()) payload.put("brandName", brandName);
         if (dial != null) payload.put("dial", dial);
+        if (theme != null) {
+            payload.put("theme", theme);
+            String withTheme = payload.toString();
+            if (fits(withTheme)) return withTheme;
+            payload.remove("theme");
+        }
         return payload.toString();
     }
     private static final Pattern THEME_ID = Pattern.compile("[a-z0-9][a-z0-9-]{0,31}");
@@ -96,7 +115,9 @@ record BandMessage(String id, String type, CarAction action, String token, Contr
             case "hello":
                 String rawBandApp = input.optString("bandApp", "").trim();
                 String validBandApp = AppUpdater.isVersion(rawBandApp) ? rawBandApp : "";
-                return new BandMessage(id, type, null, "", null, "", -1, "", null, false, null, null, null, validBandApp);
+                boolean isLite = Boolean.TRUE.equals(input.opt("lite"));
+                return new BandMessage(id, type, null, "", null, "", -1, "", null, false, null, null, null,
+                        validBandApp, isLite);
             case "refresh": return new BandMessage(id, type, null, "", null);
             case "status": return new BandMessage(id, type, null, "", null, "", -1, "",
                     BandDisplay.parse(input.optJSONObject("bandDisplay")), false,
