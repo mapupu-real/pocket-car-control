@@ -694,6 +694,13 @@ jobs:
                       note = f"线上版本 `{got_ver}`（目标 `{target_ver}`，可能存在 CDN 缓存）"
                   else:
                       note = f"version={got_ver or 'n/a'}"
+              # Freshness: root/updates latest must carry the target version.
+              if name in ("main latest.json", "updates latest.json") and target_ver:
+                  if target_ver not in raw:
+                      errors.append(f"{name} 版本不新鲜：未包含目标版本 {target_ver}")
+                      note = f"版本不新鲜（目标 {target_ver}）"
+                  else:
+                      note += f"；含目标版本 {target_ver}"
               summary_lines.append(f"| {name} | {status} | OK | {note} |")
 
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as sf:
