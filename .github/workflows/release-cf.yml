@@ -135,12 +135,34 @@ jobs:
             }
           }
 
+          $zeppTag = $null
+          $zeppCandidates = @($allReleases | Where-Object {
+            !$_.draft -and $_.tag_name -match '^zepp-v\d{1,6}\.\d{1,6}\.\d{1,6}$'
+          } | Sort-Object { [version]($_.tag_name.Substring('zepp-v'.Length)) } -Descending)
+          foreach ($zRel in $zeppCandidates) {
+            $candidate = $zRel.tag_name
+            $zVer = $candidate.Substring('zepp-v'.Length)
+            $zAsset = "wrist-car-control-zepp-$zVer.zab"
+            if (($zAsset -in @($zRel.assets.name)) -and ('SHA256SUMS.txt' -in @($zRel.assets.name))) {
+              $zDir = "artifacts/$candidate"
+              New-Item -ItemType Directory -Force -Path $zDir | Out-Null
+              gh release download $candidate --repo $repo --dir $zDir --pattern $zAsset --pattern 'SHA256SUMS.txt'
+              if ($LASTEXITCODE -eq 0) {
+                $zNotes = if ($null -ne $zRel.body) { [string]$zRel.body } else { '' }
+                Set-Content -LiteralPath (Join-Path $zDir 'RELEASE-NOTES.md') -Value $zNotes -Encoding utf8
+                $zeppTag = $candidate
+                break
+              }
+            }
+          }
+
           $publishParams = @{
             CompanionTag = $companionTag
             InstallerTag = $installerTag
             ArchiveTags = $archiveTags
           }
           if ($vivoTag) { $publishParams.VivoTag = $vivoTag }
+          if ($zeppTag) { $publishParams.ZeppTag = $zeppTag }
           ./scripts/publish-cf-pages.ps1 @publishParams
       - name: Upload verified mirror manifests
         uses: actions/upload-artifact@v4
@@ -151,6 +173,7 @@ jobs:
             artifacts/cf-pages/latest.json
             artifacts/cf-pages/updates/latest.json
             artifacts/cf-pages/installer/latest.json
+            artifacts/cf-pages/zepp/latest.json
       - name: Deploy mirror to Cloudflare Pages
         shell: pwsh
         env:
