@@ -4,6 +4,7 @@ export const HEALTH_INTERVAL_MS = 3000
 export const READVERTISE_AFTER_MS = 6000
 export const REOPEN_AFTER_MS = 10000
 export const DISCONNECT_READVERTISE_MS = 400
+export const RESUME_STALE_SESSION_MS = 10000
 export const PEER_SILENCE_DISCONNECT_MS = 35000
 export const BACKGROUND_PEER_SILENCE_DISCONNECT_MS = 180000
 
@@ -365,7 +366,9 @@ export function createBleMailboxServer(options) {
   function start() {
     inBackground = false
     mailbox.markClosing(false)
+    mailbox.setStandby(false)
     if (running) {
+      scheduleWatchdog()
       if (!serviceReady) openNativeServer()
       else if (!connected && (clock() - lastAdvertiseMs) >= READVERTISE_AFTER_MS) requestAdvertising()
       return serviceReady
@@ -387,6 +390,7 @@ export function createBleMailboxServer(options) {
   function prepareExit() {
     inBackground = true
     mailbox.markClosing(false)
+    mailbox.setStandby(true)
     if (!connected && serviceReady) {
       stage = 'standby'
     }
@@ -397,10 +401,21 @@ export function createBleMailboxServer(options) {
     const wasInBackground = inBackground
     inBackground = false
     mailbox.markClosing(false)
+    mailbox.setStandby(false)
     if (!running) return start()
+    // Re-arm watchdog unconditionally on screen wake in case BlueOS suspended JS timers during sleep.
+    scheduleWatchdog()
     if (!serviceReady) return openNativeServer()
     if (connected) {
-      lastClientActivityMs = clock()
+      const silentMs = lastClientActivityMs > 0 ? (clock() - lastClientActivityMs) : 0
+      if (wasInBackground && silentMs >= RESUME_STALE_SESSION_MS) {
+        // When vivo Health holds the physical BLE ACL link open, subscribeConnectStateChange(0)
+        // never fires when Pocket Car Control detaches during screen-off. Do not refresh
+        // lastClientActivityMs on a dead session; clear it immediately and broadcast wakeup adv.
+        markDisconnected(false)
+        requestAdvertising()
+        return true
+      }
       emitState()
       return true
     }
@@ -408,6 +423,18 @@ export function createBleMailboxServer(options) {
     if (wasInBackground || lastAdvertiseMs === 0 || (clock() - lastAdvertiseMs) >= READVERTISE_AFTER_MS) {
       requestAdvertising()
     }
+    return true
+  }
+
+  function notifyRequestTimeout(timeoutWindowMs) {
+    if (!running || !serviceReady || !connected) return false
+    const threshold = typeof timeoutWindowMs === 'number' && timeoutWindowMs > 0
+      ? Math.min(RESUME_STALE_SESSION_MS, Math.max(4000, timeoutWindowMs - 500))
+      : 4500
+    const silentMs = lastClientActivityMs > 0 ? (clock() - lastClientActivityMs) : threshold
+    if (silentMs < threshold) return false
+    markDisconnected(false)
+    if (!inBackground) requestAdvertising()
     return true
   }
 
@@ -427,6 +454,7 @@ export function createBleMailboxServer(options) {
     sendJson,
     prepareExit,
     resumeForeground,
+    notifyRequestTimeout,
     close,
     isConnected: function () { return connected },
     isServiceReady: function () { return serviceReady },

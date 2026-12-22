@@ -456,7 +456,7 @@ export default {
     themeEditorOpen: false,
     hapticsEnabled: true,
     longPressEnabled: false,
-    autoExitEnabled: true,
+    autoExitEnabled: false,
     autoExitSeconds: 30,
     versionText: '腕上车控 · 蓝河 BLE',
     diagnosticLines: []

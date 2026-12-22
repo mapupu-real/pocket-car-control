@@ -214,4 +214,60 @@ public final class BlueOsReconnectPolicyTest {
         assertFalse(BlueOsWatchLink.matchesAclReconnectTrigger(
                 "C4:12:34:56:CD:03", "", "77:88:99:AA:BB:CC", "Xiaomi Buds 5"));
     }
+
+    @Test public void screenOffDisconnectRecoversGattCachePreservesCachedRpaAndUnblocksPocketReconnect() {
+        FakeRefreshableGatt gatt = new FakeRefreshableGatt(true, false);
+
+        // 1. If watch exited on screen-off and a background probe refreshed Android's GATT cache at t=10_000,
+        //    refresh is throttled during the cooldown window (8s recent / 12s interactive / 25s deep idle)
+        //    so vivo Health is undisturbed, then automatically re-enabled when the user re-enters the watch app!
+        long firstRefreshAt = 10_000L;
+        assertTrue(BlueOsWatchLink.isGattRefreshOnCooldown(15_000L, firstRefreshAt, true, false));
+        assertEquals(BlueOsWatchLink.MissingServiceAction.FAIL_SERVICE_MISSING,
+                BlueOsWatchLink.decideMissingServiceAction(
+                        BlueOsWatchLink.isGattRefreshOnCooldown(15_000L, firstRefreshAt, true, false), gatt));
+        assertEquals(0, gatt.calls);
+
+        // Once the 8s recent-session cooldown passes (t=18_500), refresh() runs again to clear the stale empty cache
+        assertFalse(BlueOsWatchLink.isGattRefreshOnCooldown(18_500L, firstRefreshAt, true, false));
+        assertEquals(BlueOsWatchLink.MissingServiceAction.REFRESH_AND_REDISCOVER,
+                BlueOsWatchLink.decideMissingServiceAction(
+                        BlueOsWatchLink.isGattRefreshOnCooldown(18_500L, firstRefreshAt, true, false), gatt));
+        assertEquals(1, gatt.calls);
+
+        // Deep background (no recent session, phone screen off) enforces 25s cooldown
+        assertTrue(BlueOsWatchLink.isGattRefreshOnCooldown(30_000L, firstRefreshAt, false, false));
+        assertFalse(BlueOsWatchLink.isGattRefreshOnCooldown(35_500L, firstRefreshAt, false, false));
+
+        // 2. Within 2 minutes of an active session, reconnect probes stay fast (<= 3.5s) even with phone screen off
+        assertTrue(BlueOsWatchLink.isWithinRecentSessionWindow(120_000L, 10_000L));
+        assertFalse(BlueOsWatchLink.isWithinRecentSessionWindow(140_000L, 10_000L));
+        assertEquals(2_500L, BlueOsWatchLink.computeReconnectDelayMs(1, false, false, false, true));
+        assertEquals(3_500L, BlueOsWatchLink.computeReconnectDelayMs(4, false, false, false, true));
+
+        // 3. Preserves verified BLE RPA on dual-mode watches across missed wakeups while probing bound every 3rd retry
+        String boundClassic = "C4:12:34:56:CD:03";
+        String verifiedBleRpa = "6A:11:22:33:44:55";
+        assertEquals(verifiedBleRpa,
+                BlueOsWatchLink.selectPreferredDirectAddress(boundClassic, verifiedBleRpa, false, false, 1));
+        assertEquals(verifiedBleRpa,
+                BlueOsWatchLink.selectPreferredDirectAddress(boundClassic, verifiedBleRpa, false, false, 2));
+        assertEquals(boundClassic,
+                BlueOsWatchLink.selectPreferredDirectAddress(boundClassic, verifiedBleRpa, false, false, 3));
+        assertEquals(verifiedBleRpa,
+                BlueOsWatchLink.selectPreferredDirectAddress(boundClassic, verifiedBleRpa, false, false, 4));
+
+        // 4. BlueOS 3 watches omitting SERVICE_UUID in ADV_IND (BOUND_ADDRESS_ONLY) are only cooldown-throttled (6s),
+        //    never permanently deafened, and screen-off active RPA scan uses a non-empty wildcard filter on Android 8.1+
+        assertTrue(BlueOsWatchLink.isPassiveBoundWakeSuppressed(true, 12_000L, 16_000L));
+        assertFalse(BlueOsWatchLink.isPassiveBoundWakeSuppressed(true, 16_500L, 16_000L));
+        assertFalse(BlueOsWatchLink.activeScanRequiresNonEmptyFilter(true));
+        assertTrue(BlueOsWatchLink.activeScanRequiresNonEmptyFilter(false));
+
+        // 5. Watch standby marker slows idle polling to 4.8s and widens ATT response timeout to 14s
+        assertEquals(BlueOsWatchLink.WATCH_STANDBY_POLL_MS,
+                BlueOsWatchLink.nextIdlePollDelayMs(2_000L, 4_500L, 1_000L, true));
+        assertEquals(BlueOsWatchLink.FOREGROUND_ATT_TIMEOUT_MS, BlueOsWatchLink.attOperationTimeoutMs(false));
+        assertEquals(BlueOsWatchLink.STANDBY_ATT_TIMEOUT_MS, BlueOsWatchLink.attOperationTimeoutMs(true));
+    }
 }

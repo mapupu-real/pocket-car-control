@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
+import { buildPhoneCursorFrame, buildPhoneResetFrame, createChunkAssembler, CURSOR_DONE, packetizeMessage, TYPE_PHONE_CHUNK, TYPE_WATCH_CHUNK } from '../src/lib/frames.mjs'
+import { createBleMailboxServer, RESUME_STALE_SESSION_MS } from '../src/lib/ble-server-core.mjs'
 import {
   HOLD_STEPS,
   HOLD_STEP_MS,
@@ -416,4 +418,152 @@ test('hello handshake reports bandApp version from manifest and exposes dynamic 
   assert.equal(h.outbound[0].type, 'hello')
   assert.equal(h.outbound[0].bandApp, '0.6.17')
   assert.equal(h.outbound[0].minPhoneApp, '0.1.14')
+})
+
+test('screen-off disconnect over shared vivo Health BLE link self-heals and re-handshakes on screen-on re-entry', () => {
+  let nowMs = 50000
+  let timerSeq = 1
+  const timers = new Map()
+  let advertiseCount = 0
+  let readCb = null
+  let writeCb = null
+  let lastResp = null
+  let lastState = null
+
+  const ble = {
+    BLE: {
+      createGattServer() {
+        return {
+          addService() { return true },
+          removeService() {},
+          startAdvertising() { advertiseCount += 1 },
+          stopAdvertising() {},
+          subscribeCharacteristicRead(o) { readCb = o.callback },
+          unsubscribeCharacteristicRead() { readCb = null },
+          subscribeCharacteristicWrite(o) { writeCb = o.callback },
+          unsubscribeCharacteristicWrite() { writeCb = null },
+          subscribeConnectStateChange() {},
+          unsubscribeConnectStateChange() {},
+          sendResponse(r) { lastResp = r },
+          close() {}
+        }
+      }
+    }
+  }
+
+  function schedule(fn, ms) {
+    const id = timerSeq++
+    timers.set(id, { due: nowMs + ms, fn })
+    return id
+  }
+  function cancelSchedule(id) {
+    timers.delete(id)
+  }
+
+  let controller = null
+  const server = createBleMailboxServer({
+    ble,
+    schedule,
+    cancelSchedule,
+    now: () => nowMs,
+    hooks: {
+      onMessage(t) { controller.onPhoneMessage(t) },
+      onConnectionChange(online) { controller.onConnectionChange(online) },
+      onSessionReset() { controller.onSessionReset() }
+    }
+  })
+  controller = createGarageController({
+    transport: server,
+    schedule,
+    cancelSchedule,
+    now: () => nowMs,
+    onRender(s) { lastState = s }
+  })
+
+  function phoneWriteFrame(u8) {
+    const copy = new Uint8Array(u8)
+    writeCb({
+      deviceId: 'AA:BB:CC:DD:EE:FF',
+      transId: 1,
+      offset: 0,
+      needRsp: true,
+      value: copy.buffer,
+      characteristicUuid: 'c7a45201-6b3e-4d91-a812-5f0e9c3d4b10',
+      serviceUuid: 'c7a45200-6b3e-4d91-a812-5f0e9c3d4b10'
+    })
+  }
+
+  function phoneReadMessage() {
+    const rx = createChunkAssembler(TYPE_WATCH_CHUNK)
+    while (true) {
+      lastResp = null
+      readCb({
+        deviceId: 'AA:BB:CC:DD:EE:FF',
+        transId: 2,
+        offset: 0,
+        characteristicUuid: 'c7a45201-6b3e-4d91-a812-5f0e9c3d4b10',
+        serviceUuid: 'c7a45200-6b3e-4d91-a812-5f0e9c3d4b10'
+      })
+      const step = rx.accept(new Uint8Array(lastResp.value))
+      if (step.status === 'partial') {
+        phoneWriteFrame(buildPhoneCursorFrame(step.msgId, step.nextIndex))
+      } else if (step.status === 'complete') {
+        phoneWriteFrame(buildPhoneCursorFrame(step.msgId, CURSOR_DONE))
+        return JSON.parse(step.text)
+      } else {
+        return null
+      }
+    }
+  }
+
+  server.start()
+  controller.onShow()
+  phoneWriteFrame(buildPhoneResetFrame())
+  const hello1 = phoneReadMessage()
+  assert.equal(hello1.type, 'hello')
+  for (const chunk of packetizeMessage(TYPE_PHONE_CHUNK, 1, JSON.stringify({
+    v: 1,
+    id: hello1.id,
+    type: 'hello-reply',
+    phoneApp: '0.7.6',
+    protocol: 1,
+    brand: 'SVW_EXTERNAL',
+    brandName: '上汽大众',
+    features: ['confirm', 'cancel', 'refresh', 'compact_execute_ack']
+  }))) {
+    phoneWriteFrame(chunk)
+  }
+  const status1 = phoneReadMessage()
+  assert.equal(status1.type, 'status')
+  assert.equal(lastState.connectionOnline, true)
+
+  // Simulate watch screen-off for 20s where BlueOS froze timers and phone detached without state=0
+  controller.onHide()
+  nowMs += RESUME_STALE_SESSION_MS + 10000
+  const advBeforeShow = advertiseCount
+
+  // User wakes screen and re-enters watch app
+  controller.onShow()
+  assert.equal(lastState.connectionOnline, false, 'stale connection must reset cleanly on re-entry')
+  assert.equal(advertiseCount, advBeforeShow + 1, 'watch must re-advertise immediately on re-entry')
+
+  // Phone auto-reconnects over BLE GATT -> watch automatically completes fresh hello + status handshake
+  phoneWriteFrame(buildPhoneResetFrame())
+  const hello2 = phoneReadMessage()
+  assert.equal(hello2.type, 'hello')
+  for (const chunk of packetizeMessage(TYPE_PHONE_CHUNK, 2, JSON.stringify({
+    v: 1,
+    id: hello2.id,
+    type: 'hello-reply',
+    phoneApp: '0.7.6',
+    protocol: 1,
+    brand: 'SVW_EXTERNAL',
+    brandName: '上汽大众',
+    features: ['confirm', 'cancel', 'refresh', 'compact_execute_ack']
+  }))) {
+    phoneWriteFrame(chunk)
+  }
+  assert.equal(lastState.connectionOnline, true)
+  assert.equal(phoneReadMessage().type, 'status')
+  controller.onDestroy()
 })
