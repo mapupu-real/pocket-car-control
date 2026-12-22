@@ -164,7 +164,9 @@ foreach ($entry in $byVersion) {
 foreach ($name in $companionNames) {
     if (!$shownAssets.ContainsKey($name)) { throw "Missing latest release asset: $name" }
 }
-$vivoCard = ''
+$vivoTile = ''
+$vivoPhoneExtra = ''
+$vivoChecksumLink = ''
 if ($VivoTag) {
     if ($VivoTag -notmatch '^vivo-v(\d{1,6}\.\d{1,6}\.\d{1,6})$') { throw 'Invalid vivo release tag.' }
     $vivoVersion = $Matches[1]
@@ -198,20 +200,21 @@ if ($VivoTag) {
         assets = $vivoVerifiedAssets
     }
     [IO.File]::WriteAllText((Join-Path $vivoManifestDir 'latest.json'), ($vivoRelease | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
-    $vivoCard = @"
-
-  <div class="card card-beta">
-    <p class="section-title">蓝河手表体验版 · 独立下载</p>
-    <ul>
-      <li id="vivo-beta" class="pkg">
-        <a class="pkg-link" href="./$VivoTag/$vivoAssetName">腕上车控 vivo 蓝河手表版 RPK v$vivoVersion</a><span class="badge badge-beta">独立体验版</span>
-        <span class="desc">适配 vivo WATCH 3 / 5 / 6 / GT 与 iQOO WATCH 蓝河系统系列（圆屏与方屏自适应，未纳入安装助手自动更新）。手机端直接安装上方正式版「口袋车控」即可（无需独立手机包），表端通过 OrbitV 蓝牙安装后在手机端「穿戴设备」启动通信。</span>
+    $vivoTile = @"
+      <div id="vivo-beta" class="pkg-tile pkg-tile-vivo">
+        <a class="pkg-link" href="./$VivoTag/$vivoAssetName">vivo / iQOO 蓝河手表 RPK v$vivoVersion</a><span class="badge badge-beta">独立体验版</span>
+        <span class="desc">适配 vivo WATCH 3 / 5 / 6 / GT 与 iQOO WATCH 蓝河系统系列（圆屏与方屏自适应，未纳入安装助手自动更新）。手机端直接装正式版「口袋车控」即可，表端用 OrbitV 蓝牙安装后在手机端「穿戴设备」启动通信。</span>
         <span class="desc"><a href="./$VivoTag/SHA256SUMS.txt">SHA-256 校验</a> · 独立标签 $VivoTag</span>
-      </li>
+      </div>
+"@
+    if ($vivoPhoneItem) {
+        $vivoPhoneExtra = @"
+    <ul class="pkg-extra">
 $vivoPhoneItem
     </ul>
-  </div>
 "@
+    }
+    $vivoChecksumLink = " · <a href=`"./$VivoTag/SHA256SUMS.txt`">vivo 蓝河 SHA-256</a>" 
 }
 
 $iconLink = ''
@@ -229,6 +232,10 @@ $catalog = @{ releases = @($byVersion | Where-Object { $_.tag_name -in $activeTa
 function PackageLink([string]$name, [string]$label, [string]$desc) {
     $selected = $shownAssets[$name]
     return "<li class=`"pkg`"><a class=`"pkg-link`" href=`"./$($selected.tag)/$name`">$label $($selected.version)</a><span class=`"desc`">$desc</span></li>"
+}
+function PackageTile([string]$name, [string]$label, [string]$desc) {
+    $selected = $shownAssets[$name]
+    return "<div class=`"pkg-tile`"><a class=`"pkg-link`" href=`"./$($selected.tag)/$name`">$label $($selected.version)</a><span class=`"desc`">$desc</span></div>"
 }
 
 $installerManifestDir = Join-Path $OutputDir 'installer'
@@ -256,7 +263,7 @@ $indexHtml = @"
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>口袋车控与腕上车控 · 下载</title>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; background: #101318; color: #e8edf2; max-width: 640px; margin: 36px auto; padding: 0 18px 28px; line-height: 1.55; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #101318; color: #e8edf2; max-width: 740px; margin: 36px auto; padding: 0 18px 28px; line-height: 1.55; }
     h1 { font-size: 24px; margin: 0 0 6px; }
     .subtitle { color: #9aa7b5; font-size: 14px; margin: 0; }
     a { color: #75dcc2; text-decoration: none; }
@@ -284,6 +291,12 @@ $indexHtml = @"
     .guide-steps li { margin: 6px 0; }
     .guide-steps strong { color: #e8edf2; }
     .meta-links { font-size: 14px; }
+    .pkg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .pkg-tile { background: #141920; border: 1px solid #27303c; border-radius: 10px; padding: 12px 13px; display: flex; flex-direction: column; gap: 4px; }
+    .pkg-tile-vivo { border-color: rgba(245, 185, 81, 0.45); }
+    .pkg-tile .badge { margin-left: 0; align-self: flex-start; margin-top: 2px; }
+    .pkg-extra { margin-top: 10px; border-top: 1px solid #232b36; padding-top: 8px; }
+    @media (max-width: 560px) { .pkg-grid { grid-template-columns: 1fr; } }
     .hint { color: #9aa7b5; font-size: 13px; margin-top: 14px; line-height: 1.6; }
   </style>
 </head>
@@ -303,7 +316,7 @@ $indexHtml = @"
     <ul>
       <li class="pkg">
         <a class="pkg-link" href="https://otrong.com/quark">夸克网盘下载</a><span class="badge">推荐</span>
-        <span class="desc">手机端、穿戴端与车控安装助手全套安装包一次保存到夸克网盘，版本自动同步更新，保存后即可下载安装；下方直链为单个安装包下载。</span>
+        <span class="desc">手机端、穿戴端（含华米 / Amazfit 适用的 wear 通道 RPK 与 vivo 蓝河包）和车控安装助手全套安装包一次保存到夸克网盘，版本自动同步更新；下方直链为单个安装包下载。</span>
         <a class="quark-btn" href="https://otrong.com/quark">前往夸克网盘下载 ↗</a>
       </li>
     </ul>
@@ -333,21 +346,21 @@ $indexHtml = @"
     <ul>
       $(PackageLink $companionNames[0] '口袋车控手机端' '手机端主控 App，用于连接车辆与穿戴设备。品牌适配包请在 App 内「品牌资源中心」下载。')
     </ul>
-    <p class="group-title">穿戴端（按设备选择）</p>
-    <ul>
-      $(PackageLink $companionNames[2] '普通版 RPK' '适配最近发布的新款小米穿戴设备（手环 / 手表），性能充足、推荐优先安装。')
-      $(PackageLink $companionNames[3] 'Lite RPK' '适配发布较早或性能/内存相对受限的旧款穿戴设备，精简界面与资源，运行更流畅。')
-      $(PackageLink $companionNames[1] '穿戴版 APK' '适配支持直接安装 APK 的智能手表（如小米 Watch 5 / 6、OPPO 手表、Wear OS 等安卓手表）。')
-      $iconLink
-    </ul>
+    <p class="group-title">穿戴端（按手表 / 手环平台并排选择）</p>
+    <div class="pkg-grid">
+      $(PackageTile $companionNames[2] '普通版 RPK（含华米完整版）' '适配新款小米手环 / Vela 手表，亦对应华米 / Amazfit（Zepp OS 2.0–5.0）完整版选型（wrist-car-control.rpk），配合 0.7.2+ 手机端经 Zepp 本机回环免 ADB 连接。')
+      $(PackageTile $companionNames[3] 'Lite RPK（含华米轻量化）' '适配小米手环 8–10、Watch S4 等精简机型，亦对应华米 / Amazfit（Zepp OS）轻量化选型（wrist-car-control-lite.rpk）。')
+      $(PackageTile $companionNames[1] '穿戴版 APK' '适配支持直接安装 APK 的智能手表（如小米 Watch 5 / 6、OPPO / 一加、Wear OS 等安卓手表）。')
+      $vivoTile
+    </div>
+    $vivoPhoneExtra
+    $(if ($iconLink) { "<ul>$iconLink</ul>" })
   </div>
-
-  $vivoCard
   <div class="card">
     <p class="section-title">校验与更新清单</p>
     <ul>
       <li class="pkg">
-        <span class="meta-links"><a href="./$($shownAssets[$companionNames[0]].tag)/SHA256SUMS.txt">手机端 SHA-256</a> · <a href="./$velaTag/SHA256SUMS.txt">穿戴端 SHA-256</a> · <a href="./$InstallerTag/SHA256SUMS.txt">安装助手 SHA-256</a></span>
+        <span class="meta-links"><a href="./$($shownAssets[$companionNames[0]].tag)/SHA256SUMS.txt">手机端 SHA-256</a> · <a href="./$velaTag/SHA256SUMS.txt">穿戴端 SHA-256</a> · <a href="./$InstallerTag/SHA256SUMS.txt">安装助手 SHA-256</a>$vivoChecksumLink</span>
         <span class="desc">用于手动校验下载文件的完整性。</span>
       </li>
       <li class="pkg">
