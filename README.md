@@ -15,7 +15,7 @@ Android 手机应用「**口袋车控**」支持托管读取 **4 个内置品牌
 
 ## 下载
 
-当前线上最新发布版本：手机端为 **v0.6.15**（构建号 183），Vela 完整版、Watch APK 与 Vela Lite 均为 **v0.6.7**（构建号 131），独立安装助手为 **v0.6.1**（构建号 86）。国内网络可直接访问 [官网下载页](https://otrong.com/download) 或 [加速分发镜像](https://car.otrong.com/)。
+当前线上最新发布版本：手机端为 **v0.6.15**（构建号 183），Vela 完整版、Watch APK 与 Vela Lite 均为 **v0.6.7**（构建号 131），独立安装助手为 **v0.6.1**（构建号 86）。国内网络推荐优先通过 [夸克网盘全套合集](https://otrong.com/quark?src=github_readme)（手机打开、先保存整包、再下载安装，自动同步更新，保存整包可支持作者持续维护），也可访问 [官网下载页](https://otrong.com/download) 或 [加速分发镜像](https://car.otrong.com/)。
 
 | 设备 | 当前版本 | 安装包（GitHub Release） |
 | --- | --- | --- |

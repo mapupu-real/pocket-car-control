@@ -46,6 +46,7 @@ final class ReleaseUpdateController {
         int dp(int size);
         int accentColor();
         int secondaryColor();
+        default void onQuarkSoftPrompt(QuarkSoftPrompt.Trigger trigger) {}
     }
 
     private record PreparedPhone(int id, String source) {}
@@ -238,6 +239,13 @@ final class ReleaseUpdateController {
         if (state == PackageInstaller.STATUS_SUCCESS) {
             host.deviceSettings().edit().putString("target", InstallTarget.PHONE.name()).apply();
             host.setStatus(phoneSource + "\n口袋车控已安装，可直接打开。");
+            AppUpdate.Installed installed = PhoneInstall.installedVersion(activity);
+            String installedVer = installed == null ? "" : installed.version();
+            QuarkSoftPrompt.Trigger trigger = QuarkSoftPrompt.recordAndEvaluatePhoneInstall(
+                    host.deviceSettings(), installedVer, System.currentTimeMillis());
+            if (trigger != null) {
+                host.onQuarkSoftPrompt(trigger);
+            }
         } else if (state == PackageInstaller.STATUS_FAILURE_ABORTED) {
             host.setStatus("已取消口袋车控安装。");
         } else if (state == PackageInstaller.STATUS_FAILURE_CONFLICT) {

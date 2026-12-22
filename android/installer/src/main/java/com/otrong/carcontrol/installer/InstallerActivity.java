@@ -107,6 +107,9 @@ public final class InstallerActivity extends Activity {
     private ProgressBar progress;
     private Button cancel;
     private Button shareDiagnosticsButton;
+    private LinearLayout quarkSoftCard;
+    private TextView quarkSoftTitle;
+    private String quarkSoftSrc = QuarkSoftPrompt.SRC_SHARE;
     private Runnable afterPermission;
     private boolean visible;
 
@@ -229,6 +232,9 @@ public final class InstallerActivity extends Activity {
             @Override public int dp(int size) { return InstallerActivity.this.dp(size); }
             @Override public int accentColor() { return COLOR_ACCENT; }
             @Override public int secondaryColor() { return COLOR_SECONDARY; }
+            @Override public void onQuarkSoftPrompt(QuarkSoftPrompt.Trigger trigger) {
+                showQuarkSoftPrompt(trigger);
+            }
         });
 
         bandController = new BandInstallController(this, main, bandDiagnostics, diagnosticsController, runner,
@@ -391,6 +397,8 @@ public final class InstallerActivity extends Activity {
         createWearPicker();
         BandViews bandViews = createBandControls(retryBand, rescanBand, bandBluetoothSettings);
         WatchViews watchViews = createWatchControls();
+
+        createQuarkSoftFooter(content);
 
         releaseController.bindViews(updateSource, selfUpdatePanel, selfUpdateText,
                 releaseNotesPanel, releaseNotesTitle, releaseNotesBody,
@@ -889,6 +897,65 @@ public final class InstallerActivity extends Activity {
                         statusMessage + "\n" + getString(R.string.health_unavailable)))
                 .setNegativeButton(R.string.wearable_open_health_later, null)
                 .show();
+    }
+
+    private void createQuarkSoftFooter(LinearLayout parent) {
+        quarkSoftCard = inset();
+        quarkSoftCard.setVisibility(View.GONE);
+        quarkSoftTitle = text("", 14, COLOR_ACCENT);
+        quarkSoftTitle.setTypeface(null, Typeface.BOLD);
+        add(quarkSoftCard, quarkSoftTitle, 0);
+        add(quarkSoftCard, text(QuarkSoftPrompt.BODY_COPY, 12, COLOR_SECONDARY), 4);
+        LinearLayout actions = new LinearLayout(this);
+        Button openQuark = new Button(this);
+        openQuark.setText("保存全套包");
+        openQuark.setAllCaps(false);
+        openQuark.setTextColor(COLOR_ACCENT);
+        openQuark.setOnClickListener(view -> openQuarkUrl(quarkSoftSrc));
+        Button dismiss = new Button(this);
+        dismiss.setText("关闭不再打扰");
+        dismiss.setAllCaps(false);
+        dismiss.setTextColor(COLOR_SECONDARY);
+        dismiss.setOnClickListener(view -> {
+            QuarkSoftPrompt.dismissForever(deviceSettings());
+            quarkSoftCard.setVisibility(View.GONE);
+        });
+        addAction(actions, openQuark);
+        addAction(actions, dismiss);
+        add(quarkSoftCard, actions, 6);
+        add(parent, quarkSoftCard, 12);
+
+        TextView shareLink = text("分享给车友 · 夸克全套包 ↗", 13, COLOR_SECONDARY);
+        shareLink.setPadding(0, dp(8), 0, dp(8));
+        shareLink.setOnClickListener(view -> shareQuarkToFriends());
+        add(parent, shareLink, 6);
+    }
+
+    private void showQuarkSoftPrompt(QuarkSoftPrompt.Trigger trigger) {
+        if (quarkSoftCard == null || trigger == null) return;
+        quarkSoftSrc = trigger.src;
+        quarkSoftTitle.setText(trigger.headline);
+        quarkSoftCard.setVisibility(View.VISIBLE);
+    }
+
+    private void openQuarkUrl(String src) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW,
+                    Uri.parse(QuarkSoftPrompt.urlForSource(src))));
+        } catch (RuntimeException ignored) {
+            setStatus("未找到可打开链接的浏览器，请访问 " + QuarkSoftPrompt.urlForSource(src));
+        }
+    }
+
+    private void shareQuarkToFriends() {
+        Intent share = new Intent(Intent.ACTION_SEND);
+        share.setType("text/plain");
+        share.putExtra(Intent.EXTRA_TEXT, QuarkSoftPrompt.shareText());
+        try {
+            startActivity(Intent.createChooser(share, "分享给车友"));
+        } catch (RuntimeException ignored) {
+            setStatus(QuarkSoftPrompt.shareText());
+        }
     }
 
     private void launch(String[] names, String missing) {
