@@ -137,7 +137,12 @@ $release = [ordered]@{
     body = $notes
     assets = $assets
 }
-$latestJson = $release | ConvertTo-Json -Depth 5
+# Root latest.json must track the newest phone release, not the legacy
+# companion tag (GitHub 'latest' designation can lag behind phone-v* tags).
+$phoneChannel = @($channelReleases | Where-Object { $_.tag_name -match '^phone-v' } |
+    Sort-Object { [version]($_.tag_name -replace '^phone-v', '') } -Descending)
+$rootRelease = if ($phoneChannel.Count -gt 0) { $phoneChannel[0] } else { $release }
+$latestJson = $rootRelease | ConvertTo-Json -Depth 5
 [IO.File]::WriteAllText((Join-Path $OutputDir 'latest.json'), $latestJson, (New-Object System.Text.UTF8Encoding($false)))
 
 $updateDir = Join-Path $OutputDir 'updates'
