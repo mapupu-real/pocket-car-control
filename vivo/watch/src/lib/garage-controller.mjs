@@ -638,6 +638,7 @@ export function createGarageController(options) {
     if (!transport || !bleConnected) return false
     clearPendingRequest()
     pendingReq = payload
+    const effectiveTimeout = timeoutMs || REQUEST_TIMEOUT_MS
     transport.sendJson(payload)
     requestTimer = schedule(function () {
       requestTimer = null
@@ -646,14 +647,18 @@ export function createGarageController(options) {
       autoExecuteAction = ''
       view.refreshing = false
       view.executing = false
+      const droppedStaleLink = !!(transport && typeof transport.notifyRequestTimeout === 'function'
+        && transport.notifyRequestTimeout(effectiveTimeout))
       rebuildSlots()
-      if (timedOut && (timedOut.type === 'prepare' || timedOut.type === 'execute' || timedOut.type === 'refresh')) {
+      if (droppedStaleLink) {
+        showToast('蓝牙连接已断开，正在等待手机自动重连')
+      } else if (timedOut && (timedOut.type === 'prepare' || timedOut.type === 'execute' || timedOut.type === 'refresh')) {
         pulseFailure()
         showToast(timedOut.type === 'execute' ? '未收到手机回执，请核对车辆状态' : '手机响应超时，请重试')
       } else {
         emit()
       }
-    }, timeoutMs || REQUEST_TIMEOUT_MS)
+    }, effectiveTimeout)
     return true
   }
 

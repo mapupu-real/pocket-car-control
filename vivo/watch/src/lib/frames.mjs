@@ -23,6 +23,7 @@ export const CURSOR_DONE = 0xff
 export const RX_IDLE = 0x00
 export const RX_PARTIAL = 0x01
 export const RX_DELIVERED = 0x02
+export const RX_STANDBY_FLAG = 0x10
 export const RX_CRC_ERROR = 0xee
 
 const MAGIC_TAG = [0x50, 0x43, 0x43, 0x31] // "PCC1"
@@ -227,6 +228,7 @@ export function createWatchMailbox(maxQueue) {
   const queue = []
   let nextTxId = 1
   let closing = false
+  let standby = false
   let rxState = RX_IDLE
   let lastRxMsgId = 0
   const inbound = createChunkAssembler(TYPE_PHONE_CHUNK)
@@ -248,7 +250,12 @@ export function createWatchMailbox(maxQueue) {
 
   function readNextPacket() {
     if (closing) return buildByeFrame()
-    if (queue.length === 0) return buildIdleFrame(rxState, lastRxMsgId)
+    if (queue.length === 0) {
+      const effectiveRxState = (standby && rxState !== RX_CRC_ERROR)
+        ? (rxState | RX_STANDBY_FLAG)
+        : rxState
+      return buildIdleFrame(effectiveRxState, lastRxMsgId)
+    }
     const head = queue[0]
     const index = head.cursor >= 0 && head.cursor < head.chunks.length ? head.cursor : 0
     return head.chunks[index]
@@ -304,6 +311,10 @@ export function createWatchMailbox(maxQueue) {
     }
   }
 
+  function setStandby(flag) {
+    standby = !!flag
+  }
+
   function resetSession() {
     closing = false
     rxState = RX_IDLE
@@ -314,6 +325,7 @@ export function createWatchMailbox(maxQueue) {
 
   function clearAll() {
     queue.length = 0
+    standby = false
     resetSession()
   }
 
@@ -322,9 +334,11 @@ export function createWatchMailbox(maxQueue) {
     readNextPacket,
     handleWrite,
     markClosing,
+    setStandby,
     resetSession,
     clearAll,
     isClosing: function () { return closing },
+    isStandby: function () { return standby },
     pendingCount: function () { return queue.length }
   }
 }

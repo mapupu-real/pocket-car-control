@@ -91,8 +91,21 @@ public final class BlueOsBleFramesTest {
 
     @Test public void assemblerDetectsIdleByeDuplicateChunksAndCrcCorruption() throws Exception {
         BlueOsBleFrames.WatchRxAssembler rx = new BlueOsBleFrames.WatchRxAssembler();
-        assertEquals(BlueOsBleFrames.WatchRxAssembler.Status.IDLE,
-                rx.onReadPacket(BlueOsBleFrames.buildIdleFrame(0, 0)).status());
+        BlueOsBleFrames.WatchRxAssembler.Step fgIdle =
+                rx.onReadPacket(BlueOsBleFrames.buildIdleFrame(BlueOsBleFrames.RX_DELIVERED, 7));
+        assertEquals(BlueOsBleFrames.WatchRxAssembler.Status.IDLE, fgIdle.status());
+        assertFalse(fgIdle.watchStandby());
+
+        BlueOsBleFrames.WatchRxAssembler.Step standbyIdle = rx.onReadPacket(
+                BlueOsBleFrames.buildIdleFrame(BlueOsBleFrames.RX_DELIVERED | BlueOsBleFrames.RX_STANDBY_FLAG, 7));
+        assertEquals(BlueOsBleFrames.WatchRxAssembler.Status.IDLE, standbyIdle.status());
+        assertTrue(standbyIdle.watchStandby());
+
+        BlueOsBleFrames.WatchRxAssembler.Step crcErrIdle =
+                rx.onReadPacket(BlueOsBleFrames.buildIdleFrame(BlueOsBleFrames.RX_CRC_ERROR, 7));
+        assertEquals(BlueOsBleFrames.WatchRxAssembler.Status.IDLE, crcErrIdle.status());
+        assertFalse(crcErrIdle.watchStandby());
+
         assertEquals(BlueOsBleFrames.WatchRxAssembler.Status.BYE,
                 rx.onReadPacket(BlueOsBleFrames.buildByeFrame()).status());
 

@@ -42,6 +42,7 @@ final class BlueOsBleFrames {
     static final int RX_IDLE = 0x00;
     static final int RX_PARTIAL = 0x01;
     static final int RX_DELIVERED = 0x02;
+    static final int RX_STANDBY_FLAG = 0x10;
     static final int RX_CRC_ERROR = 0xEE;
 
     private static final byte[] MAGIC_TAG = {'P', 'C', 'C', '1'};
@@ -136,6 +137,12 @@ final class BlueOsBleFrames {
 
     record StatusFrame(int type, int rxState, int lastRxMsgId) implements ParsedFrame {
         boolean isBye() { return type == TYPE_WATCH_BYE; }
+
+        boolean isStandby() {
+            return type == TYPE_WATCH_IDLE
+                    && rxState != RX_CRC_ERROR
+                    && (rxState & RX_STANDBY_FLAG) != 0;
+        }
     }
 
     record ChunkFrame(int type, int msgId, int index, int total, byte[] data) implements ParsedFrame {}
@@ -190,7 +197,11 @@ final class BlueOsBleFrames {
     static final class WatchRxAssembler {
         enum Status { IDLE, BYE, NEED_CHUNK, COMPLETE, CORRUPT, INVALID }
 
-        record Step(Status status, int msgId, int nextCursor, byte[] payload) {}
+        record Step(Status status, int msgId, int nextCursor, byte[] payload, boolean watchStandby) {
+            Step(Status status, int msgId, int nextCursor, byte[] payload) {
+                this(status, msgId, nextCursor, payload, false);
+            }
+        }
 
         private int activeMsgId;
         private int activeTotal;
@@ -207,7 +218,7 @@ final class BlueOsBleFrames {
             if (frame == null) return new Step(Status.INVALID, 0, 0, null);
             if (frame instanceof StatusFrame status) {
                 reset();
-                return new Step(status.isBye() ? Status.BYE : Status.IDLE, 0, 0, null);
+                return new Step(status.isBye() ? Status.BYE : Status.IDLE, 0, 0, null, status.isStandby());
             }
             if (!(frame instanceof ChunkFrame chunk) || chunk.type() != TYPE_WATCH_CHUNK) {
                 return new Step(Status.INVALID, 0, 0, null);

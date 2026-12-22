@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import {
   CURSOR_DONE,
+  RX_STANDBY_FLAG,
   MAILBOX_UUID,
   SERVICE_UUID,
   TYPE_PHONE_CHUNK,
@@ -21,6 +22,7 @@ import {
   DISCONNECT_READVERTISE_MS,
   HEALTH_INTERVAL_MS,
   PEER_SILENCE_DISCONNECT_MS,
+  RESUME_STALE_SESSION_MS,
   READVERTISE_AFTER_MS,
   REOPEN_AFTER_MS,
   createBleMailboxServer,
@@ -409,5 +411,63 @@ test('watchdog recovers failed addService and re-advertises after idle and disco
   env.triggerConnectUsingState('AA:BB:CC:DD:EE:FF', 0)
   env.advance(DISCONNECT_READVERTISE_MS + 50)
   assert.equal(env.getAdvertiseCount(), advWhileConnected + 1)
+  server.close()
+})
+
+test('resumeForeground drops zombie connected state when vivo Health holds ACL open across screen-off and signals standby rxState', () => {
+  const env = createFakeBleEnvironment()
+  const connectionChanges = []
+  const server = createBleMailboxServer({
+    ble: env.ble,
+    schedule: env.schedule,
+    cancelSchedule: env.cancelSchedule,
+    now: env.now,
+    hooks: {
+      onConnectionChange(online) {
+        connectionChanges.push(online)
+      }
+    }
+  })
+
+  assert.equal(server.start(), true)
+  env.phoneWrite(buildPhoneResetFrame(), 1, true)
+  assert.equal(server.isConnected(), true)
+  assert.deepEqual(connectionChanges, [true])
+
+  // Watch screen turns off -> prepareExit marks standby bit in IDLE frames for phone poll throttling
+  server.prepareExit()
+  const standbyIdle = parseFrame(env.phoneRead(2))
+  assert.equal(standbyIdle.type, TYPE_WATCH_IDLE)
+  assert.notEqual(standbyIdle.rxState & RX_STANDBY_FLAG, 0)
+
+  // Phone closes its GATT client during screen-off, while vivo Health holds physical BLE ACL open
+  // (so subscribeConnectStateChange(0) never fires) and BlueOS freezes timers for 15s.
+  env.advance(RESUME_STALE_SESSION_MS + 5000)
+  const advBeforeWake = env.getAdvertiseCount()
+
+  // User wakes watch screen and re-enters app -> must NOT refresh lastClientActivityMs on dead session!
+  server.resumeForeground()
+  assert.equal(server.isConnected(), false, 'zombie connected state must clear immediately on resumeForeground')
+  assert.equal(server.stage(), 'advertising')
+  assert.equal(env.getAdvertiseCount(), advBeforeWake + 1, 'must broadcast wakeup advertisement immediately')
+  assert.deepEqual(connectionChanges, [true, false])
+
+  // Phone reconnects cleanly and standby bit is cleared in foreground IDLE frames
+  env.phoneWrite(buildPhoneResetFrame(), 3, true)
+  assert.equal(server.isConnected(), true)
+  const fgIdle = parseFrame(env.phoneRead(4))
+  assert.equal(fgIdle.type, TYPE_WATCH_IDLE)
+  assert.equal(fgIdle.rxState & RX_STANDBY_FLAG, 0)
+
+  // Brief 2s screen-off followed by 5s request timeout with zero phone reads also drops zombie link
+  server.prepareExit()
+  env.advance(2000)
+  server.resumeForeground()
+  assert.equal(server.isConnected(), true)
+  env.advance(3000)
+  const advBeforeTimeout = env.getAdvertiseCount()
+  assert.equal(server.notifyRequestTimeout(5000), true)
+  assert.equal(server.isConnected(), false)
+  assert.equal(env.getAdvertiseCount(), advBeforeTimeout + 1)
   server.close()
 })
