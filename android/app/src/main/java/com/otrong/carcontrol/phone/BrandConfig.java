@@ -299,6 +299,10 @@ final class BrandConfig {
     static final String SVW_NAMESPACE = "SVW_EXTERNAL";
     static final String WULING_NAMESPACE = "WULING_EXTERNAL";
     static final String JETOUR_NAMESPACE = "JETOUR_EXTERNAL";
+    static final String MERCEDES_NAMESPACE = "MERCEDES_EXTERNAL";
+    static final String BUICK_NAMESPACE = "BUICK_EXTERNAL";
+    static final String EXEED_NAMESPACE = "EXEED_EXTERNAL";
+    static final String NISSAN_NAMESPACE = "NISSAN_EXTERNAL";
 
     static boolean knownVoiceNamespace(String namespace) {
         return namespace != null

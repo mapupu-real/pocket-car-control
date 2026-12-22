@@ -1,0 +1,106 @@
+{
+  "schema": 2,
+  "id": "BUICK",
+  "name": "别克",
+  "version": 1,
+  "minPhoneVersionCode": 203,
+  "officialVersionName": "12.12.1",
+  "packageName": "com.buick",
+  "provider": "com.example.drive_link_widget.widget.MyWidgetProvider",
+  "officialVersion": 340,
+  "certificate": "b02ab85559279170451c1aceee62c53aa215af99086f22219b048fc57dad690d",
+  "layout": "layout_widget",
+  "icon": {
+    "path": "buick/v1/icon.webp",
+    "sha256": "0730d3b3499be8a2bb5e50c02023acb3c2921df68d0a1695f455578d7863596b"
+  },
+  "changeNotes": "新增别克 iBuick 12.12.1 4x2 桌面车控小组件（MyWidgetProvider）试装适配：支持总续航、电量/燃油车况、位置状态、实车图与更新时间同步，支持独立上锁、独立解锁、远程启动、空调、寻车五项后台车控、语音、快捷磁贴与通用蓝牙钥匙。",
+  "fields": {
+    "vehicleName": "text_nickname",
+    "vehicleImage": "car_blank_model",
+    "login": "no_login_s",
+    "noCar": [
+      "no_bind_s",
+      "ly_no_data",
+      "text_no_bind"
+    ],
+    "total": "text_endurance",
+    "totalUnit": "text_endurance_km",
+    "electric": "tv_charging",
+    "battery": "tv_charging",
+    "fuel": "tv_fuel",
+    "fuelPercent": "tv_fuel",
+    "motion": "tv_car_condition",
+    "time": "text_update_time"
+  },
+  "controls": {
+    "profile": "icon_buttons",
+    "vehicleContainer": "main_widget",
+    "refresh": [
+      "text_update_time"
+    ],
+    "iconPrefix": "icon_",
+    "timePrecision": "minute",
+    "slots": [
+      {
+        "container": "btn_lock",
+        "icon": "btn_lock"
+      },
+      {
+        "container": "btn_unlock",
+        "icon": "btn_unlock"
+      },
+      {
+        "container": "btn_temperature",
+        "icon": "btn_temperature"
+      },
+      {
+        "container": "btn_vehicle_reservation",
+        "icon": "btn_vehicle_reservation"
+      },
+      {
+        "container": "btn_find_car",
+        "icon": "btn_find_car"
+      }
+    ],
+    "actions": [
+      {
+        "id": "lock",
+        "label": "上锁",
+        "direction": "lock",
+        "tap": [
+          "car_lock_ibuick"
+        ]
+      },
+      {
+        "id": "unlock",
+        "label": "解锁",
+        "tap": [
+          "car_unlock_new_ibuick",
+          "car_unlock_ibuick"
+        ]
+      },
+      {
+        "id": "engine",
+        "label": "远程启动",
+        "tap": [
+          "car_engine_ibuick"
+        ]
+      },
+      {
+        "id": "climate",
+        "label": "空调",
+        "tap": [
+          "air_buick"
+        ]
+      },
+      {
+        "id": "find",
+        "label": "寻车",
+        "tap": [
+          "car_whistle"
+        ]
+      }
+    ]
+  }
+}

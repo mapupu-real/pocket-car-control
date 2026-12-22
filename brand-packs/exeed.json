@@ -1,0 +1,213 @@
+{
+  "schema": 2,
+  "id": "EXEED",
+  "name": "星途汽车",
+  "version": 1,
+  "minPhoneVersionCode": 203,
+  "officialVersionName": "2.1.3",
+  "packageName": "com.chery.exeed",
+  "provider": "com.lion.module_remote_car.view.page.appwidget.widget.MyWidgetProviderM",
+  "officialVersion": 1103,
+  "certificate": "98ac41a66d28f1dc6649cd102399b2273e6a9c18cd6589acf227484113971c54",
+  "layout": "my_widget_layout_m",
+  "icon": {
+    "path": "exeed/v1/icon.webp",
+    "sha256": "1a0fe9afbadbe59316450eb10f94ce6503845b8e09de36fa05db6a22bad4e0b4"
+  },
+  "changeNotes": "新增星途汽车 2.1.3 4x2/4x4 桌面车控小组件（MyWidgetProviderM）试装适配（需跳转官方 App 执行）：支持总续航、油电百分比与进度条、告警、车型图与更新时间同步，支持车锁、空调、发动机、后备箱、车窗、天窗、除霜、空气净化、哨兵与寻车十项车控、语音与快捷磁贴。",
+  "fields": {
+    "vehicleName": "car_name",
+    "vehicleImage": "iv_car",
+    "login": "ll_nocar",
+    "total": "car_number",
+    "totalUnit": "car_unit",
+    "electric": "car_electric",
+    "battery": "car_electric",
+    "electricBars": [
+      "pb_electric"
+    ],
+    "fuel": "car_oil",
+    "fuelPercent": "car_oil",
+    "fuelBars": [
+      "pb_oil"
+    ],
+    "motion": "car_warning",
+    "time": "car_time"
+  },
+  "controls": {
+    "profile": "icon_buttons",
+    "vehicleContainer": "ll_hascar",
+    "alternateLayout": [
+      "my_widget_layout_l"
+    ],
+    "settings": "car_setting",
+    "refresh": [
+      "ll_update",
+      "iv_refresh",
+      "car_time"
+    ],
+    "iconPrefix": "icon_",
+    "timePrecision": "minute",
+    "loading": [
+      "car_time"
+    ],
+    "slots": [
+      {
+        "container": "car_action1",
+        "icon": "car_action1",
+        "progress": "car_pb1"
+      },
+      {
+        "container": "car_action2",
+        "icon": "car_action2",
+        "progress": "car_pb2"
+      },
+      {
+        "container": "car_action3",
+        "icon": "car_action3",
+        "progress": "car_pb3"
+      },
+      {
+        "container": "car_action4",
+        "icon": "car_action4",
+        "progress": "car_pb4"
+      }
+    ],
+    "actions": [
+      {
+        "id": "lock",
+        "label": "车锁",
+        "unlock": [
+          "vehical_popup_doorlock",
+          "control_lockcar_un"
+        ],
+        "lock": [
+          "vehical_popup_doorlock_un",
+          "vehical_popup_doorlock_un_select",
+          "control_lockcar_on",
+          "control_lockcar_un_white"
+        ]
+      },
+      {
+        "id": "climate",
+        "label": "空调",
+        "open": [
+          "ic_having_car_big_air_status_un_widget",
+          "ic_having_car_big_air_status_un",
+          "having_car_air_switch_off",
+          "having_car_big_air_switch_off",
+          "control_air_un",
+          "control_air"
+        ],
+        "close": [
+          "having_car_air_switch_on",
+          "having_car_big_air_switch_on",
+          "control_air_on",
+          "control_air_one_onclickt_on"
+        ]
+      },
+      {
+        "id": "engine",
+        "label": "发动机",
+        "open": [
+          "vehical_engine_off",
+          "control_engine_un"
+        ],
+        "close": [
+          "vehical_engine_on",
+          "control_engine_on"
+        ]
+      },
+      {
+        "id": "trunk",
+        "label": "后备箱",
+        "open": [
+          "vehical_popup_elelift_gate",
+          "vehical_popup_elelift_gate_un",
+          "control_electric_door_un"
+        ],
+        "close": [
+          "vehical_popup_elelift_gate_select",
+          "vehical_popup_elelift_gate_un_select",
+          "control_electric_door_on"
+        ]
+      },
+      {
+        "id": "window_open",
+        "label": "车窗",
+        "open": [
+          "vehical_popup_window_off",
+          "vehical_popup_window_off_select",
+          "control_carwindows_un"
+        ],
+        "close": [
+          "vehical_popup_window_on",
+          "vehical_popup_window_on_select",
+          "vehical_popup_window_ventilate",
+          "vehical_popup_window_ventilate_select",
+          "control_carwindows_on"
+        ]
+      },
+      {
+        "id": "sunroof",
+        "label": "天窗",
+        "open": [
+          "vehical_popup_skylight_off",
+          "vehical_popup_skylight",
+          "control_sunshade_off",
+          "control_sunshade_off_select"
+        ],
+        "close": [
+          "vehical_popup_on_select",
+          "vehical_popup_skylight_raise",
+          "vehical_popup_skylight_raise_select",
+          "control_sunshade_on",
+          "control_sunshade_on_select"
+        ]
+      },
+      {
+        "id": "defrost",
+        "label": "除霜",
+        "open": [
+          "control_air_front_defrost_un",
+          "control_air_back_defrost_un"
+        ],
+        "close": [
+          "control_air_front_defrost_on",
+          "control_air_back_defrost_on"
+        ]
+      },
+      {
+        "id": "purify",
+        "label": "空气净化",
+        "open": [
+          "control_air_clear_un"
+        ],
+        "close": [
+          "control_air_clear_on"
+        ]
+      },
+      {
+        "id": "sentry",
+        "label": "哨兵模式",
+        "open": [
+          "control_sentinel_mode_un"
+        ],
+        "close": [
+          "control_sentinel_mode_on"
+        ]
+      },
+      {
+        "id": "find",
+        "label": "寻车",
+        "tap": [
+          "control_findcar_un",
+          "control_findcar_on",
+          "vehical_popup_whistle",
+          "vehical_popup_car_position"
+        ]
+      }
+    ],
+    "foregroundLaunch": true
+  }
+}

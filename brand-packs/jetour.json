@@ -2,7 +2,7 @@
   "schema": 2,
   "id": "JETOUR",
   "name": "捷途汽车",
-  "version": 1,
+  "version": 2,
   "minPhoneVersionCode": 203,
   "officialVersionName": "3.2.97",
   "packageName": "com.jetour.traveller",
@@ -11,10 +11,10 @@
   "certificate": "70b10e925619c61534ca4ca8e71e6008b7e8208885b72a1cb920c8c9635fdac6",
   "layout": "my_widget_layout_m",
   "icon": {
-    "path": "jetour/v1/icon.webp",
+    "path": "jetour/v2/icon.webp",
     "sha256": "55b3ab7965488889278e89beca8d6b5ede736ec33c30eb347782e9722a7f1b50"
   },
-  "changeNotes": "新增捷途汽车 3.2.97 4x2/4x4 桌面车控小组件（MyWidgetProviderM）试装适配：支持燃油与山海混动/纯电总续航、油电双续航与百分比、告警、车型图与更新时间同步，支持车锁、空调、发动机、车窗、天窗、寻车六项后台车控、语音、快捷磁贴与通用蓝牙钥匙。",
+  "changeNotes": "捷途汽车 v2：标记需跳转官方 App 前台执行（开启「允许跳转官方 App 执行」后，手机解锁态配合语音或快捷磁贴可顺畅控车）；继续兼容 4x2/4x4 燃油与山海混动/纯电车况同步，以及车锁、空调、发动机、车窗、天窗、寻车六项车控。",
   "fields": {
     "vehicleName": "car_name",
     "vehicleImage": "iv_car",
@@ -139,6 +139,7 @@
           "find_car"
         ]
       }
-    ]
+    ],
+    "foregroundLaunch": true
   }
 }
