@@ -20,9 +20,9 @@ Android 手机应用「**口袋车控**」支持托管读取 **4 个内置品牌
 | 设备 | 当前版本 | 安装包（GitHub Release） |
 | --- | --- | --- |
 | Android 手机（Android 9 / API 28+） | `v0.6.15`（183） | [口袋车控 APK](https://github.com/zjs215/pocket-car-control/releases/download/phone-v0.6.15/pocket-car-control.apk) |
-| 小米手环 10 Pro、其他支持完整版 Vela RPK 的圆形或方形手表 | `v0.6.7`（131） | [腕上车控完整版 RPK](https://github.com/zjs215/pocket-car-control/releases/download/wear-v0.6.7/wrist-car-control.rpk) |
-| 小米手环 9 Pro / 8 Pro、手环 10、小米 Watch S4（支持圆屏单页与双页） | `v0.6.7`（131） | [腕上车控 Lite RPK](https://github.com/zjs215/pocket-car-control/releases/download/wear-v0.6.7/wrist-car-control-lite.rpk) |
-| 支持 APK 侧载的小米 Watch 5 / 6 及安卓手表 | `v0.6.7`（131） | [Watch APK](https://github.com/zjs215/pocket-car-control/releases/download/wear-v0.6.7/wrist-car-control-watch.apk) |
+| **B 类（普通 RPK 默认）**：小米手环 10 Pro（无上限）、Watch S3 / S4 / S4 Sport / S4 41mm（待验证）/ S5 41mm & 46mm（待验证，无上限）、REDMI Watch 5 / 5 eSIM / 6、REDMI Watch 4（旧 SPP V1） | `v0.6.7`（131） | [腕上车控完整版 RPK](https://github.com/zjs215/pocket-car-control/releases/download/wear-v0.6.7/wrist-car-control.rpk) |
+| **C 类（Lite RPK 默认）**：小米手环 8 Pro（旧 SPP V1）、手环 9 Pro、手环 9 / 10 / 11 标准版及 NFC（B 类卡顿时亦可切换 Lite） | `v0.6.7`（131） | [腕上车控 Lite RPK](https://github.com/zjs215/pocket-car-control/releases/download/wear-v0.6.7/wrist-car-control-lite.rpk) |
+| **A 类（Watch APK）**：小米 Watch 5 / 6（现行支持）、Watch 2 / 2 Pro（Wear OS，待验证）；2019 老款小米手表不支持 | `v0.6.7`（131） | [Watch APK](https://github.com/zjs215/pocket-car-control/releases/download/wear-v0.6.7/wrist-car-control-watch.apk) |
 | Android 车控安装助手（支持在线检查更新与手动选包安装） | `v0.6.1`（86） | [安装助手 APK](https://github.com/zjs215/pocket-car-control/releases/download/installer-v0.6.1/wrist-car-control-installer.apk) |
 
 [手机端发布说明](https://github.com/zjs215/pocket-car-control/releases/tag/phone-v0.6.15) · [穿戴端发布说明](https://github.com/zjs215/pocket-car-control/releases/tag/wear-v0.6.7) · [手机端 SHA-256](https://github.com/zjs215/pocket-car-control/releases/download/phone-v0.6.15/SHA256SUMS.txt)

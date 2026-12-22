@@ -121,6 +121,7 @@ public final class InstallerActivity extends Activity {
     private ProgressBar progress;
     private Button cancel;
     private Button shareDiagnosticsButton;
+    private Button bandVariantSwitchButton;
     private LinearLayout quarkSoftCard;
     private TextView quarkSoftTitle;
     private String quarkSoftSrc = QuarkSoftPrompt.SRC_SHARE;
@@ -194,6 +195,7 @@ public final class InstallerActivity extends Activity {
                     @Override public InstallPackages installPackages() { return installPackages; }
                     @Override public GitHubRelease.Updates updates() { return releaseController.updates(); }
                     @Override public WearableProfile selectedWearable() { return selectedWearable; }
+                    @Override public InstallTarget effectiveTarget(WearableProfile profile) { return InstallerActivity.this.effectiveTarget(profile); }
                     @Override public InstallPackages.LocalPackage bandLocalPackage() { return bandPackage; }
                     @Override public String currentBandAddressText() { return address == null ? "" : value(address); }
                     @Override public void clearManualAuthKeyInput() { if (authKey != null) authKey.setText(""); }
@@ -225,7 +227,7 @@ public final class InstallerActivity extends Activity {
         watchController = new WatchInstallController(this, main, runner, new WatchInstallController.Host() {
             @Override public boolean isVisible() { return visible; }
             @Override public boolean isWatchSelected() {
-                return !showingCatalog && selectedWearable == WearableProfile.WATCH_5;
+                return !showingCatalog && selectedWearable != null && selectedWearable.isAndroidWatchApk();
             }
             @Override public BundledPackages packages() { return packages; }
             @Override public InstallPackages installPackages() { return installPackages; }
@@ -248,6 +250,7 @@ public final class InstallerActivity extends Activity {
             @Override public InstallPackages installPackages() { return installPackages; }
             @Override public SharedPreferences deviceSettings() { return InstallerActivity.this.deviceSettings(); }
             @Override public WearableProfile selectedWearable() { return selectedWearable; }
+            @Override public InstallTarget effectiveTarget(WearableProfile profile) { return InstallerActivity.this.effectiveTarget(profile); }
             @Override public boolean isWearableTabChecked() {
                 return targets != null && wearTarget != null && targets.getCheckedRadioButtonId() == wearTarget.getId();
             }
@@ -277,6 +280,7 @@ public final class InstallerActivity extends Activity {
                     @Override public InstallPackages.LocalPackage bandLocalPackage() { return bandPackage; }
                     @Override public SharedPreferences deviceSettings() { return InstallerActivity.this.deviceSettings(); }
                     @Override public WearableProfile selectedWearable() { return selectedWearable; }
+                    @Override public InstallTarget effectiveTarget(WearableProfile profile) { return InstallerActivity.this.effectiveTarget(profile); }
                     @Override public String profileAddress(WearableProfile profile) {
                         return InstallerActivity.this.profileAddress(profile);
                     }
@@ -543,6 +547,9 @@ public final class InstallerActivity extends Activity {
             @Override public WearableProfile currentSelectedWearable() {
                 return showingCatalog ? catalogPreviousWearable : selectedWearable;
             }
+            @Override public InstallTarget effectiveTarget(WearableProfile profile) {
+                return InstallerActivity.this.effectiveTarget(profile);
+            }
             @Override public String currentBandAddressText() {
                 return address == null ? "" : value(address);
             }
@@ -589,6 +596,9 @@ public final class InstallerActivity extends Activity {
         add(bandPanel, bandDevice, 6);
         TextView bandUpdate = text("", 14, COLOR_SECONDARY);
         add(bandPanel, bandUpdate, 4);
+        bandVariantSwitchButton = button(R.string.variant_switch_to_lite, false, this::toggleBandVariant);
+        bandVariantSwitchButton.setTextColor(COLOR_ACCENT);
+        add(bandPanel, bandVariantSwitchButton, 4);
 
         // 4-step wizard progress bar
         TextView wizardBar = text("", 12, COLOR_ACCENT);
@@ -631,14 +641,14 @@ public final class InstallerActivity extends Activity {
                 () -> launch(HEALTH_PACKAGES, getString(R.string.health_unavailable))));
         addAction(completeActions, button(R.string.verify_in_companion, false,
                 () -> openCompanionForWearVerification(
-                        selectedWearable != null ? selectedWearable.target : InstallTarget.BAND,
+                        selectedWearable != null ? effectiveTarget(selectedWearable) : InstallTarget.BAND,
                         lastInstalledWearVersion)));
         add(wizardCompleteBox, completeActions, 8);
         wizardCompleteBox.setVisibility(View.GONE);
         add(bandPanel, wizardCompleteBox, 8);
 
         add(bandPanel, button(R.string.choose_local_rpk, false,
-                () -> chooseLocalPackage(selectedWearable.target)), 4);
+                () -> chooseLocalPackage(effectiveTarget(selectedWearable))), 4);
         Button resetBandPackage = button(R.string.reset_local_package, false, () -> clearLocalPackage(true));
         resetBandPackage.setVisibility(View.GONE);
         add(bandPanel, resetBandPackage, 2);
@@ -851,7 +861,7 @@ public final class InstallerActivity extends Activity {
     private void showTarget() {
         boolean wearable = targets.getCheckedRadioButtonId() == wearTarget.getId();
         boolean band = wearable && !showingCatalog && selectedWearable != null && selectedWearable.target.isRpk();
-        boolean watch = wearable && !showingCatalog && selectedWearable == WearableProfile.WATCH_5;
+        boolean watch = wearable && !showingCatalog && selectedWearable != null && selectedWearable.isAndroidWatchApk();
         if (!band) bandController.closeSession();
         phonePanel.setVisibility(wearable ? View.GONE : View.VISIBLE);
         wearPanel.setVisibility(wearable ? View.VISIBLE : View.GONE);
@@ -865,6 +875,7 @@ public final class InstallerActivity extends Activity {
         LinearLayout destination = band ? bandFeedback : watch ? watchFeedback : wearable ? wearFeedback : phoneFeedback;
         add(destination, feedback, 10);
         if (packages != null) setStatus("");
+        refreshBandVariantButton();
         bandController.refreshButtons();
         releaseController.refreshUpdates();
         if (watch) {
@@ -935,6 +946,49 @@ public final class InstallerActivity extends Activity {
 
     private String profileAddress(WearableProfile profile) {
         return deviceSettings().getString("bandAddress:" + profile.name(), "");
+    }
+
+    private InstallTarget effectiveTarget(WearableProfile profile) {
+        if (profile == null) return InstallTarget.BAND;
+        String overrideName = deviceSettings().getString("bandVariantOverride:" + profile.name(), "");
+        InstallTarget override = null;
+        if (InstallTarget.BAND.name().equals(overrideName)) override = InstallTarget.BAND;
+        else if (InstallTarget.BAND_LITE.name().equals(overrideName)) override = InstallTarget.BAND_LITE;
+        return profile.resolveTarget(override);
+    }
+
+    private void toggleBandVariant() {
+        if (selectedWearable == null || !selectedWearable.target.isRpk() || runner.isBusy()) return;
+        InstallTarget current = effectiveTarget(selectedWearable);
+        InstallTarget next = current == InstallTarget.BAND ? InstallTarget.BAND_LITE : InstallTarget.BAND;
+        SharedPreferences.Editor editor = deviceSettings().edit();
+        if (next == selectedWearable.target) {
+            editor.remove("bandVariantOverride:" + selectedWearable.name());
+        } else {
+            editor.putString("bandVariantOverride:" + selectedWearable.name(), next.name());
+        }
+        editor.apply();
+        refreshBandVariantButton();
+        bandController.refreshButtons();
+        releaseController.refreshUpdates();
+    }
+
+    private void refreshBandVariantButton() {
+        if (bandVariantSwitchButton == null) return;
+        if (selectedWearable == null || !selectedWearable.target.isRpk()) {
+            bandVariantSwitchButton.setVisibility(View.GONE);
+            return;
+        }
+        InstallTarget current = effectiveTarget(selectedWearable);
+        boolean isCategoryB = selectedWearable.category == WearableProfile.Category.VELA_FULL_DEFAULT;
+        if (isCategoryB) {
+            bandVariantSwitchButton.setText(current == InstallTarget.BAND
+                    ? R.string.variant_switch_to_lite : R.string.variant_restore_full);
+        } else {
+            bandVariantSwitchButton.setText(current == InstallTarget.BAND_LITE
+                    ? R.string.variant_switch_to_full_adv : R.string.variant_restore_lite);
+        }
+        bandVariantSwitchButton.setVisibility(View.VISIBLE);
     }
 
     private static int packageLabel(InstallTarget target) {
@@ -1172,7 +1226,7 @@ public final class InstallerActivity extends Activity {
             if (req.targetTab() == CompanionBridge.TargetTab.WEARABLE) {
                 WearableProfile targetProfile = CompanionBridge.resolveProfileForHint(
                         req.wearModeHint(), selectedWearable, findRememberedRpkProfile());
-                if (targetProfile == WearableProfile.WATCH_5) {
+                if (targetProfile != null && targetProfile.isAndroidWatchApk()) {
                     changeWearable(WearableProfile.WATCH_5, null);
                 } else {
                     if (targetProfile != selectedWearable) {
