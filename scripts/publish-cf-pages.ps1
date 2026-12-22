@@ -294,6 +294,7 @@ $indexHtml = @"
     .pkg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .pkg-tile { background: #141920; border: 1px solid #27303c; border-radius: 10px; padding: 12px 13px; display: flex; flex-direction: column; gap: 4px; }
     .pkg-tile-vivo { border-color: rgba(245, 185, 81, 0.45); }
+    .pkg-tile-zepp { border-color: rgba(117, 220, 194, 0.45); }
     .pkg-tile .badge { margin-left: 0; align-self: flex-start; margin-top: 2px; }
     .pkg-extra { margin-top: 10px; border-top: 1px solid #232b36; padding-top: 8px; }
     @media (max-width: 560px) { .pkg-grid { grid-template-columns: 1fr; } }
@@ -316,7 +317,7 @@ $indexHtml = @"
     <ul>
       <li class="pkg">
         <a class="pkg-link" href="https://otrong.com/quark">夸克网盘下载</a><span class="badge">推荐</span>
-        <span class="desc">手机端、穿戴端（含华米 / Amazfit 适用的 wear 通道 RPK 与 vivo 蓝河包）和车控安装助手全套安装包一次保存到夸克网盘，版本自动同步更新；下方直链为单个安装包下载。</span>
+        <span class="desc">手机端、小米手环/手表（Vela RPK 与安卓手表 APK）、华米 / Amazfit（腕上车控-华米Amazfit-0.1.0.zab）、vivo 蓝河包和车控安装助手全套安装包一次保存到夸克网盘，版本自动同步更新；下方直链为单个安装包下载。</span>
         <a class="quark-btn" href="https://otrong.com/quark">前往夸克网盘下载 ↗</a>
       </li>
     </ul>
@@ -348,10 +349,15 @@ $indexHtml = @"
     </ul>
     <p class="group-title">穿戴端（按手表 / 手环平台并排选择）</p>
     <div class="pkg-grid">
-      $(PackageTile $companionNames[2] '普通版 RPK（含华米完整版）' '适配新款小米手环 / Vela 手表，亦对应华米 / Amazfit（Zepp OS 2.0–5.0）完整版选型（wrist-car-control.rpk），配合 0.7.2+ 手机端经 Zepp 本机回环免 ADB 连接。')
-      $(PackageTile $companionNames[3] 'Lite RPK（含华米轻量化）' '适配小米手环 8–10、Watch S4 等精简机型，亦对应华米 / Amazfit（Zepp OS）轻量化选型（wrist-car-control-lite.rpk）。')
+      $(PackageTile $companionNames[2] '普通版 RPK' '适配新款小米手环 / Vela 手表（如手环 10 Pro、Watch S3、REDMI Watch 4/5），支持双屏切换与日夜主题。')
+      $(PackageTile $companionNames[3] 'Lite RPK' '适配小米手环 8 Pro / 9 Pro / 9 / 10 与 Watch S4 等机型，精简界面与资源，运行更流畅。')
       $(PackageTile $companionNames[1] '穿戴版 APK' '适配支持直接安装 APK 的智能手表（如小米 Watch 5 / 6、OPPO / 一加、Wear OS 等安卓手表）。')
       $vivoTile
+      <div id="zepp-beta" class="pkg-tile pkg-tile-zepp">
+        <a class="pkg-link" href="https://github.com/zjs215/pocket-car-control/releases/download/zepp-v0.1.0/wrist-car-control-zepp-0.1.0.zab">华米 / Amazfit（Zepp OS）.zab v0.1.0</a><span class="badge badge-beta">独立预发布</span>
+        <span class="desc">适配 Zepp OS 2.0–5.0 华米 / Amazfit 手表（非小米 Vela RPK）。配合口袋车控 0.7.5+ 经官方 Zepp App 本机回环连接；夸克合集内文件名「腕上车控-华米Amazfit-0.1.0.zab」。</span>
+        <span class="desc"><a href="https://github.com/zjs215/pocket-car-control/releases/download/zepp-v0.1.0/SHA256SUMS.txt">SHA-256 校验</a> · <a href="https://github.com/zjs215/pocket-car-control/releases/tag/zepp-v0.1.0">GitHub 发布页 ↗</a></span>
+      </div>
     </div>
     $vivoPhoneExtra
     $(if ($iconLink) { "<ul>$iconLink</ul>" })
