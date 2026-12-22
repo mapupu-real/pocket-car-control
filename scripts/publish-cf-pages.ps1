@@ -5,7 +5,8 @@
     [string]$CompanionTag,
     [string]$InstallerTag,
     [string[]]$ArchiveTags = @(),
-    [string]$VivoTag
+    [string]$VivoTag,
+    [string]$ZeppTag
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,7 +39,7 @@ function Copy-VerifiedRelease([string]$ReleaseTag, [string[]]$Required) {
     $checksumFile = Join-Path $artifacts 'SHA256SUMS.txt'
     New-Item -ItemType Directory -Path $versionDir -Force | Out-Null
     $assets = foreach ($line in Get-Content -LiteralPath $checksumFile) {
-        if ($line -notmatch '^([a-fA-F0-9]{64})\s+([a-zA-Z0-9][a-zA-Z0-9_.-]+\.(apk|rpk|zip|brandpack))$') {
+        if ($line -notmatch '^([a-fA-F0-9]{64})\s+([a-zA-Z0-9][a-zA-Z0-9_.-]+\.(apk|rpk|zip|brandpack|zab))$') {
             throw "Invalid checksum line in $checksumFile"
         }
         $digest = $Matches[1].ToLowerInvariant()
@@ -217,6 +218,38 @@ $vivoPhoneItem
     $vivoChecksumLink = " · <a href=`"./$VivoTag/SHA256SUMS.txt`">vivo 蓝河 SHA-256</a>" 
 }
 
+$zeppTile = ''
+$zeppChecksumLink = ''
+if ($ZeppTag) {
+    if ($ZeppTag -notmatch '^zepp-v(\d{1,6}\.\d{1,6}\.\d{1,6})$') { throw 'Invalid zepp release tag.' }
+    $zeppVersion = $Matches[1]
+    $zeppAssetName = "wrist-car-control-zepp-$zeppVersion.zab"
+    $zeppVerifiedAssets = @(Copy-VerifiedRelease $ZeppTag @($zeppAssetName))
+    $zeppManifestDir = Join-Path $OutputDir 'zepp'
+    New-Item -ItemType Directory -Path $zeppManifestDir -Force | Out-Null
+    $zeppNotesFile = Join-Path (Join-Path $ArtifactsDir $ZeppTag) 'RELEASE-NOTES.md'
+    $zeppNotes = if (Test-Path -LiteralPath $zeppNotesFile -PathType Leaf) {
+        (Get-Content -LiteralPath $zeppNotesFile -Raw).Trim()
+    } else { '' }
+    $zeppRelease = [ordered]@{
+        tag_name = $ZeppTag
+        name = "v$zeppVersion"
+        draft = $false
+        prerelease = $true
+        body = $zeppNotes
+        assets = $zeppVerifiedAssets
+    }
+    [IO.File]::WriteAllText((Join-Path $zeppManifestDir 'latest.json'), ($zeppRelease | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
+    $zeppTile = @"
+      <div id="zepp-beta" class="pkg-tile pkg-tile-zepp">
+        <a class="pkg-link" href="./$ZeppTag/$zeppAssetName">华米 / Amazfit（Zepp OS）.zab v$zeppVersion</a><span class="badge badge-beta">独立预发布</span>
+        <span class="desc">适配 Zepp OS 2.0–5.0 华米 / Amazfit 手表（圆表与方表独立 .zab 安装包，未纳入安装助手自动更新）。配合手机端正式版「口袋车控」经官方 Zepp App 本机回环连接。</span>
+        <span class="desc"><a href="./$ZeppTag/SHA256SUMS.txt">SHA-256 校验</a> · 独立标签 $ZeppTag</span>
+      </div>
+"@
+    $zeppChecksumLink = " · <a href=`"./$ZeppTag/SHA256SUMS.txt`">华米 Zepp SHA-256</a>"
+}
+
 $iconLink = ''
 $velaTag = $shownAssets[$companionNames[2]].tag
 if ($iconTags.ContainsKey($velaTag)) {
@@ -294,6 +327,7 @@ $indexHtml = @"
     .pkg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .pkg-tile { background: #141920; border: 1px solid #27303c; border-radius: 10px; padding: 12px 13px; display: flex; flex-direction: column; gap: 4px; }
     .pkg-tile-vivo { border-color: rgba(245, 185, 81, 0.45); }
+    .pkg-tile-zepp { border-color: rgba(117, 220, 194, 0.45); }
     .pkg-tile .badge { margin-left: 0; align-self: flex-start; margin-top: 2px; }
     .pkg-extra { margin-top: 10px; border-top: 1px solid #232b36; padding-top: 8px; }
     @media (max-width: 560px) { .pkg-grid { grid-template-columns: 1fr; } }
@@ -316,7 +350,7 @@ $indexHtml = @"
     <ul>
       <li class="pkg">
         <a class="pkg-link" href="https://otrong.com/quark?src=car_card">夸克网盘下载</a><span class="badge">推荐</span>
-        <span class="desc">手机打开、先保存整包、再下载安装；涵盖手机端、穿戴端和车控安装助手全套安装包，版本自动同步更新（保存整包可支持作者持续维护）；下方直链为备用单个安装包下载。</span>
+        <span class="desc">手机打开、先保存整包、再下载安装；涵盖手机端、小米手环/手表、华米 / Amazfit（.zab）、vivo 蓝河包和车控安装助手，版本自动同步更新（保存整包可支持作者持续维护）；下方直链为备用单个安装包下载。</span>
         <a class="quark-btn" href="https://otrong.com/quark?src=car_card">前往夸克网盘下载 ↗</a>
       </li>
     </ul>
@@ -348,10 +382,11 @@ $indexHtml = @"
     </ul>
     <p class="group-title">穿戴端（按手表 / 手环平台并排选择）</p>
     <div class="pkg-grid">
-      $(PackageTile $companionNames[2] '普通版 RPK（含华米完整版）' '适配新款小米手环 / Vela 手表，亦对应华米 / Amazfit（Zepp OS 2.0–5.0）完整版选型（wrist-car-control.rpk），配合 0.7.2+ 手机端经 Zepp 本机回环免 ADB 连接。')
-      $(PackageTile $companionNames[3] 'Lite RPK（含华米轻量化）' '适配小米手环 8–10、Watch S4 等精简机型，亦对应华米 / Amazfit（Zepp OS）轻量化选型（wrist-car-control-lite.rpk）。')
+      $(PackageTile $companionNames[2] '普通版 RPK' '适配新款小米手环 / Vela 手表（如手环 10 Pro、Watch S3、REDMI Watch 4/5），支持双屏切换与日夜主题。')
+      $(PackageTile $companionNames[3] 'Lite RPK' '适配小米手环 8 Pro / 9 Pro / 9 / 10 与 Watch S4 等机型，精简界面与资源，运行更流畅。')
       $(PackageTile $companionNames[1] '穿戴版 APK' '适配支持直接安装 APK 的智能手表（如小米 Watch 5 / 6、OPPO / 一加、Wear OS 等安卓手表）。')
       $vivoTile
+      $zeppTile
     </div>
     $vivoPhoneExtra
     $(if ($iconLink) { "<ul>$iconLink</ul>" })
@@ -360,7 +395,7 @@ $indexHtml = @"
     <p class="section-title">校验与更新清单</p>
     <ul>
       <li class="pkg">
-        <span class="meta-links"><a href="./$($shownAssets[$companionNames[0]].tag)/SHA256SUMS.txt">手机端 SHA-256</a> · <a href="./$velaTag/SHA256SUMS.txt">穿戴端 SHA-256</a> · <a href="./$InstallerTag/SHA256SUMS.txt">安装助手 SHA-256</a>$vivoChecksumLink</span>
+        <span class="meta-links"><a href="./$($shownAssets[$companionNames[0]].tag)/SHA256SUMS.txt">手机端 SHA-256</a> · <a href="./$velaTag/SHA256SUMS.txt">穿戴端 SHA-256</a> · <a href="./$InstallerTag/SHA256SUMS.txt">安装助手 SHA-256</a>$vivoChecksumLink$zeppChecksumLink</span>
         <span class="desc">用于手动校验下载文件的完整性。</span>
       </li>
       <li class="pkg">
