@@ -5,7 +5,8 @@
     [string]$CompanionTag,
     [string]$InstallerTag,
     [string[]]$ArchiveTags = @(),
-    [string]$VivoTag
+    [string]$VivoTag,
+    [string]$ZeppTag
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,7 +39,7 @@ function Copy-VerifiedRelease([string]$ReleaseTag, [string[]]$Required) {
     $checksumFile = Join-Path $artifacts 'SHA256SUMS.txt'
     New-Item -ItemType Directory -Path $versionDir -Force | Out-Null
     $assets = foreach ($line in Get-Content -LiteralPath $checksumFile) {
-        if ($line -notmatch '^([a-fA-F0-9]{64})\s+([a-zA-Z0-9][a-zA-Z0-9_.-]+\.(apk|rpk|zip|brandpack))$') {
+        if ($line -notmatch '^([a-fA-F0-9]{64})\s+([a-zA-Z0-9][a-zA-Z0-9_.-]+\.(apk|rpk|zip|brandpack|zab))$') {
             throw "Invalid checksum line in $checksumFile"
         }
         $digest = $Matches[1].ToLowerInvariant()
@@ -217,6 +218,38 @@ $vivoPhoneItem
     $vivoChecksumLink = " · <a href=`"./$VivoTag/SHA256SUMS.txt`">vivo 蓝河 SHA-256</a>" 
 }
 
+$zeppTile = ''
+$zeppChecksumLink = ''
+if ($ZeppTag) {
+    if ($ZeppTag -notmatch '^zepp-v(\d{1,6}\.\d{1,6}\.\d{1,6})$') { throw 'Invalid zepp release tag.' }
+    $zeppVersion = $Matches[1]
+    $zeppAssetName = "wrist-car-control-zepp-$zeppVersion.zab"
+    $zeppVerifiedAssets = @(Copy-VerifiedRelease $ZeppTag @($zeppAssetName))
+    $zeppManifestDir = Join-Path $OutputDir 'zepp'
+    New-Item -ItemType Directory -Path $zeppManifestDir -Force | Out-Null
+    $zeppNotesFile = Join-Path (Join-Path $ArtifactsDir $ZeppTag) 'RELEASE-NOTES.md'
+    $zeppNotes = if (Test-Path -LiteralPath $zeppNotesFile -PathType Leaf) {
+        (Get-Content -LiteralPath $zeppNotesFile -Raw).Trim()
+    } else { '' }
+    $zeppRelease = [ordered]@{
+        tag_name = $ZeppTag
+        name = "v$zeppVersion"
+        draft = $false
+        prerelease = $true
+        body = $zeppNotes
+        assets = $zeppVerifiedAssets
+    }
+    [IO.File]::WriteAllText((Join-Path $zeppManifestDir 'latest.json'), ($zeppRelease | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
+    $zeppTile = @"
+      <div id="zepp-beta" class="pkg-tile pkg-tile-zepp">
+        <a class="pkg-link" href="./$ZeppTag/$zeppAssetName">华米 / Amazfit（Zepp OS）.zab v$zeppVersion</a><span class="badge badge-beta">独立预发布</span>
+        <span class="desc">适配 Zepp OS 2.0–5.0 华米 / Amazfit 手表（圆表与方表独立 .zab 安装包，未纳入安装助手自动更新）。配合手机端正式版「口袋车控」经官方 Zepp App 本机回环连接。</span>
+        <span class="desc"><a href="./$ZeppTag/SHA256SUMS.txt">SHA-256 校验</a> · 独立标签 $ZeppTag</span>
+      </div>
+"@
+    $zeppChecksumLink = " · <a href=`"./$ZeppTag/SHA256SUMS.txt`">华米 Zepp SHA-256</a>"
+}
+
 $iconLink = ''
 $velaTag = $shownAssets[$companionNames[2]].tag
 if ($iconTags.ContainsKey($velaTag)) {
@@ -353,11 +386,7 @@ $indexHtml = @"
       $(PackageTile $companionNames[3] 'Lite RPK' '适配小米手环 8 Pro / 9 Pro / 9 / 10 与 Watch S4 等机型，精简界面与资源，运行更流畅。')
       $(PackageTile $companionNames[1] '穿戴版 APK' '适配支持直接安装 APK 的智能手表（如小米 Watch 5 / 6、OPPO / 一加、Wear OS 等安卓手表）。')
       $vivoTile
-      <div id="zepp-beta" class="pkg-tile pkg-tile-zepp">
-        <a class="pkg-link" href="https://github.com/zjs215/pocket-car-control/releases/download/zepp-v0.1.0/wrist-car-control-zepp-0.1.0.zab">华米 / Amazfit（Zepp OS）.zab v0.1.0</a><span class="badge badge-beta">独立预发布</span>
-        <span class="desc">适配 Zepp OS 2.0–5.0 华米 / Amazfit 手表（非小米 Vela RPK）。配合口袋车控 0.7.5+ 经官方 Zepp App 本机回环连接；夸克合集内文件名「腕上车控-华米Amazfit-0.1.0.zab」。</span>
-        <span class="desc"><a href="https://github.com/zjs215/pocket-car-control/releases/download/zepp-v0.1.0/SHA256SUMS.txt">SHA-256 校验</a> · <a href="https://github.com/zjs215/pocket-car-control/releases/tag/zepp-v0.1.0">GitHub 发布页 ↗</a></span>
-      </div>
+      $zeppTile
     </div>
     $vivoPhoneExtra
     $(if ($iconLink) { "<ul>$iconLink</ul>" })
@@ -366,7 +395,7 @@ $indexHtml = @"
     <p class="section-title">校验与更新清单</p>
     <ul>
       <li class="pkg">
-        <span class="meta-links"><a href="./$($shownAssets[$companionNames[0]].tag)/SHA256SUMS.txt">手机端 SHA-256</a> · <a href="./$velaTag/SHA256SUMS.txt">穿戴端 SHA-256</a> · <a href="./$InstallerTag/SHA256SUMS.txt">安装助手 SHA-256</a>$vivoChecksumLink</span>
+        <span class="meta-links"><a href="./$($shownAssets[$companionNames[0]].tag)/SHA256SUMS.txt">手机端 SHA-256</a> · <a href="./$velaTag/SHA256SUMS.txt">穿戴端 SHA-256</a> · <a href="./$InstallerTag/SHA256SUMS.txt">安装助手 SHA-256</a>$vivoChecksumLink$zeppChecksumLink</span>
         <span class="desc">用于手动校验下载文件的完整性。</span>
       </li>
       <li class="pkg">

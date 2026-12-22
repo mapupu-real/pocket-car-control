@@ -79,6 +79,9 @@ foreach ($file in 'latest.json', 'updates/latest.json', 'installer/latest.json')
     if ($manifestText.Contains('wrist-car-control-vivo-')) {
         throw "Experimental vivo package leaked into application updates: $file"
     }
+    if ($manifestText.Contains('wrist-car-control-zepp-')) {
+        throw "Experimental zepp package leaked into application updates: $file"
+    }
 }
 
 $activePacks = @(& "$PSScriptRoot/Get-ActiveBrandPacks.ps1")
