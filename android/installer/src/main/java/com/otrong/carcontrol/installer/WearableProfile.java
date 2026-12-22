@@ -66,7 +66,7 @@ enum WearableProfile {
             Pattern.compile(".*((xiaomi|小米)(watch|手表)(s[36-9]|h1)|(redmi|红米)(watch|手表)[5-9])(?!active|lite|[0-9]).*");
 
     private static final Pattern EMBEDDED_STORE_ONLY = Pattern.compile(
-            ".*(xiaomi|小米)(watch|手表)(color2|s1(pro|active)?|s2)(?![0-9a-z]).*");
+            ".*(xiaomi|小米)?(watch|手表)(color2|s1(pro|active)?|s2)(?![0-9a-z]).*");
     private static final Pattern EMBEDDED_WATCH_2019 = Pattern.compile(
             ".*(xiaomi|小米)(watch|手表)(2019|初代|老款|第一代).*");
     private static final Pattern EMBEDDED_ACTIVE_LITE = Pattern.compile(
