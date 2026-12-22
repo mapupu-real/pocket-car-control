@@ -60,6 +60,10 @@ record GalaxyKeyPeer(String address, String name, boolean lowEnergy) {
         return Names.GALAXY.candidates(connected);
     }
 
+    static boolean isRecognizedGalaxyVehicleName(String name) {
+        return name != null && Names.GALAXY.vehicle.matcher(name.trim()).matches();
+    }
+
     boolean hasVehicleSuffix() { return Names.GALAXY.specific.matcher(name).matches(); }
 
     boolean matchesFullVehicleName(String savedName) { return Names.GALAXY.fullMatch(savedName, this); }

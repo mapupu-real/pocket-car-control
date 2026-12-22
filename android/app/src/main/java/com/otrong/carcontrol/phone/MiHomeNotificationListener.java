@@ -238,7 +238,15 @@ public class MiHomeNotificationListener extends NotificationListenerService {
             return;
         }
         if (BrandConfig.GALAXY.packageName.equals(source)) {
-            if (readingGalaxyKey && app.usesGalaxyKeyNotifications()) app.galaxyKeyNotifications.update(this, posted);
+            if (readingGalaxyKey && app.usesGalaxyKeyNotifications()) {
+                boolean wasReady = app.galaxyKeyNotifications.ready();
+                app.galaxyKeyNotifications.update(this, posted);
+                GalaxyProximity key = app.loadedCarKey();
+                if (key != null && app.galaxyKeyNotifications.ready()
+                        && (!wasReady || key.isWaitingForAddressConfirmation())) {
+                    key.recheckMonitoring();
+                }
+            }
             return;
         }
         if (!app.listensForVoice(source)) return;
