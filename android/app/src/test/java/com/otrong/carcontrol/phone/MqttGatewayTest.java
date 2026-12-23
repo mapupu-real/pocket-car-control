@@ -167,7 +167,7 @@ public final class MqttGatewayTest {
 
     @Test public void notOpenAndUnknownActionsAreRejectedWithZeroClicks() throws Exception {
         Harness h = harness();
-        for (String blocked : new String[]{"UNLOCK", "TRUNK", "WINDOW_OPEN", "WINDOW_VENT"}) {
+        for (String blocked : new String[]{"WINDOW_OPEN"}) {
             MqttCommandProcessor.Outcome outcome =
                     h.handle(payload("id-" + blocked, blocked, NOW, "nonce-" + blocked, SECRET), NOW);
             assertEquals(blocked, "rejected", outcome.status());
@@ -180,6 +180,34 @@ public final class MqttGatewayTest {
         assertEquals(0, h.dispatcher().calls.size());
     }
 
+    @Test public void highRiskDefaultOffAndCooldownAreClickFree() throws Exception {
+        Harness h = harness();
+        for (String a : List.of("TRUNK", "UNLOCK")) assertEquals("高风险动作开关关闭", h.handle(payload(a,a,NOW,a,SECRET),NOW).reason());
+        assertEquals(0,h.dispatcher.calls.size());
+        for (String a : List.of("WINDOW_VENT", "HEAT_ON", "HEAT_OFF")) {
+            assertEquals("dispatched",h.handle(payload(a,a,NOW,a,SECRET),NOW).status());
+            assertEquals("rejected",h.handle(payload(a+"2",a,NOW+9999,a+"2",SECRET),NOW+9999).status());
+        }
+        assertEquals(3,h.dispatcher.calls.size());
+        assertEquals(List.of(ControlDirection.OPEN,ControlDirection.OPEN,ControlDirection.CLOSE),h.dispatcher.directions);
+    }
+    @Test public void mqttHeatOffRejectsOpenSlotWithoutLocalSwitchCheck() throws Exception {
+        AtomicInteger clicks = new AtomicInteger();
+        boolean switchStateCheckEnabled = false;
+        MqttCommandProcessor processor = new MqttCommandProcessor(new MqttReplayGuard(), (id, action, slot, required, label, done) -> {
+            assertFalse(switchStateCheckEnabled);
+            assertEquals(CarAction.HEAT, slot);
+            if (ActionRouter.mqttDirectionBlocked(required, ControlDirection.OPEN)) {
+                done.accept(new MqttCommandProcessor.DispatchResult("blocked", "方向不符")); return;
+            }
+            clicks.incrementAndGet();
+            done.accept(new MqttCommandProcessor.DispatchResult("dispatched", ""));
+        }, () -> true, null);
+        List<MqttCommandProcessor.Outcome> outcomes = new ArrayList<>();
+        processor.handle(payload("heat-off", "HEAT_OFF", NOW, "n-off", SECRET), SECRET, NOW, outcomes::add);
+        assertEquals("rejected", outcomes.get(0).status());
+        assertEquals(0, clicks.get());
+    }
     @Test public void masterSwitchOffRejectsEveryCommandIncludingTest() throws Exception {
         Harness h = harness();
         h.armed().set(false);
@@ -231,7 +259,7 @@ public final class MqttGatewayTest {
 
         h.dispatcher().holdCallback = true;
         List<MqttCommandProcessor.Outcome> outcomes = new ArrayList<>();
-        h.processor().handle(payload("id-dup-callback", "FIND", NOW, "n-dup", SECRET), SECRET, NOW, outcomes::add);
+        h.processor().handle(payload("id-dup-callback", "CLIMATE", NOW, "n-dup", SECRET), SECRET, NOW, outcomes::add);
         h.dispatcher().held.accept(new MqttCommandProcessor.DispatchResult("dispatched", "ok"));
         h.dispatcher().held.accept(new MqttCommandProcessor.DispatchResult("blocked", "late"));
         assertEquals(1, outcomes.size());

@@ -22,9 +22,9 @@ final class MqttProtocol {
     static final String AVAILABILITY_OFFLINE = "offline";
 
     static final long MAX_CLOCK_SKEW_MS = 30_000L;
-    static final Set<String> ALLOWED_ACTIONS = Set.of("TEST", "CLIMATE", "FIND", "LOCK", "WINDOW_CLOSE");
+    static final Set<String> ALLOWED_ACTIONS = Set.of("TEST", "CLIMATE", "FIND", "LOCK", "WINDOW_CLOSE", "UNLOCK", "TRUNK", "WINDOW_VENT", "HEAT_ON", "HEAT_OFF");
     /** Known control vocabulary that this gateway deliberately does not expose in v1. */
-    static final Set<String> NOT_OPEN_ACTIONS = Set.of("UNLOCK", "TRUNK", "WINDOW_OPEN", "WINDOW_VENT");
+    static final Set<String> NOT_OPEN_ACTIONS = Set.of("WINDOW_OPEN");
 
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9._-]{1,64}");
     private static final Pattern ACTION = Pattern.compile("[A-Z][A-Z_]{0,31}");

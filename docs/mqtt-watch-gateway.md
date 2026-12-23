@@ -1,3 +1,21 @@
+## 当前网关协议（优先于下文旧版示例）
+
+MQTT 使用 cleanSession=true，沿用手机 clientId，每次连接重新订阅；忽略 retained 投递。命令发布方必须使用 retain=false。不要离线排队或重试物理动作。
+
+|动作|必要条件|
+|---|---|
+|TEST|仅回执和状态，不点击|
+|CLIMATE / FIND|原空调 / 寻车控制就绪|
+|LOCK / UNLOCK|车锁槽分别为 lock / unlock|
+|TRUNK|后备箱槽 ready|
+|WINDOW_VENT|微开槽 open；WINDOW_OPEN 全开仍拒绝|
+|WINDOW_CLOSE|现有关闭槽 close|
+|HEAT_ON / HEAT_OFF|升温槽分别为 open / close|
+
+依次校验结构、签名、时间、白名单、允许车控、id/nonce 防重放，再校验高风险开关、在途与同动作 10 秒冷却、槽位就绪及方向。MQTT 方向检查不受本地状态检查设置影响。解锁和后备箱另需打开「允许高风险动作（解锁/后备箱）」；默认关闭，事件日志标记高风险。TEST 不受冷却限制。冷却记录只在进程内保存，进程重启后重新计时。
+
+密码与共享密钥使用 Android Keystore AES-GCM 分字段加密。首次加载时将旧值加密并回读校验，然后在同一次提交中删除明文键。保存时清理首尾空白；密钥输入框留空保留原值。此保护只覆盖手机端静态存储，不为 MQTT TCP 连接提供 TLS。
+
 # MQTT 远程指令入口（Apple Watch 控车网关）设计说明
 
 目标：在 fork 的安卓端新增一个带签名校验的 MQTT 指令入口，复用现有银河小组件车控派发链路。

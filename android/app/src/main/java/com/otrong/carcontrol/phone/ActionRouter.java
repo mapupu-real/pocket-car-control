@@ -594,15 +594,17 @@ final class ActionRouter {
             return;
         }
         Map<CarAction, BrandAdapter.Control> controls = app.activeBrand().resolve();
-        ResolvedVoiceControl resolved = resolveVoiceControl(controls, requestedAction, requiredDirection);
+        ResolvedVoiceControl resolved = requestedAction == CarAction.WINDOW_OPEN && requiredDirection == ControlDirection.CLOSE
+                ? resolveVoiceControl(controls, requestedAction, requiredDirection)
+                : new ResolvedVoiceControl(requestedAction, controls.get(requestedAction));
         CarAction action = resolved.action();
         BrandAdapter.Control control = resolved.control();
         String blocked = voiceBlockedReason(action, control);
-        if (blocked.isEmpty() && confirmations.switchStateCheckEnabled() && requiredDirection != null
-                && (control == null || control.wearDirection() != requiredDirection)) {
+        if (blocked.isEmpty() && mqttDirectionBlocked(requiredDirection, control == null ? null : control.wearDirection())) {
             blocked = MiHomeVoice.formatDirectionBlockMessage(app.brand.namespace, requestedAction,
                     requiredDirection, label);
         }
+        if (blocked.isEmpty() && (control == null || !control.ready() || control.target() == null)) blocked = "槽位未就绪";
         if (blocked.isEmpty() && confirmations.pendingMiHome() != null) {
             blocked = "已有语音指令等待手机确认";
         }
@@ -631,6 +633,10 @@ final class ActionRouter {
                         lynkConfirmation(control.target()), title));
         Log.i(TAG, "event=dispatch_result id=" + id + " type=mqtt action=" + action.id + " result=" + result.state());
         reply.accept(result);
+    }
+
+    static boolean mqttDirectionBlocked(ControlDirection required, ControlDirection actual) {
+        return required != null && required != actual;
     }
 
     record ResolvedVoiceControl(CarAction action, BrandAdapter.Control control) {}

@@ -35,12 +35,14 @@ final class MqttGateway {
         replay.restore(prefs.getString("mqtt.replay", "[]"), now);
         replay.setOnChange(() -> prefs.edit()
                 .putString("mqtt.replay", replay.serialize(System.currentTimeMillis())).apply());
-        processor = new MqttCommandProcessor(replay, this::dispatchToRouter, app::isArmed, null);
+        processor = new MqttCommandProcessor(replay, this::dispatchToRouter, app::isArmed, null, this::highRiskEnabled);
     }
 
     MqttGatewayConfig.Values config() { return store.load(); }
 
     boolean isEnabled() { return store.load().enabled(); }
+
+    boolean highRiskEnabled() { return store.highRiskEnabled(); }
 
     String clientId() { return store.clientId(); }
 
@@ -70,7 +72,7 @@ final class MqttGateway {
         String error = MqttGatewayConfig.validate(next);
         if (!error.isEmpty()) return error;
         MqttGatewayConfig.Values previous = store.load();
-        store.save(next);
+        try { store.save(next); } catch (IllegalStateException failed) { return "凭据加密保存失败"; }
         if (!next.enabled()) {
             stopService();
             status = Status.DISABLED;
@@ -182,10 +184,10 @@ final class MqttGateway {
             processor.handle(text, config().sharedSecret(), System.currentTimeMillis(), outcome -> {
                 publish(MqttProtocol.TOPIC_RESULT,
                         MqttProtocol.resultJson(outcome.id(), outcome.status(), outcome.reason()), false);
-                boolean warning = !MqttCommandProcessor.STATUS_DISPATCHED.equals(outcome.status());
+                boolean warning = MqttCommandProcessor.highRisk(outcome.action()) || !MqttCommandProcessor.STATUS_DISPATCHED.equals(outcome.status());
                 String action = outcome.action().isEmpty() ? "" : " " + outcome.action();
                 String id = outcome.id().isEmpty() ? "" : "（" + outcome.id() + "）";
-                app.appendEvent("MQTT 指令" + action + id, outcome.status()
+                app.appendEvent((MqttCommandProcessor.highRisk(outcome.action()) ? "高风险 MQTT 指令" : "MQTT 指令") + action + id, outcome.status()
                         + (outcome.reason().isEmpty() ? "" : " · " + outcome.reason()), warning);
                 if (outcome.test() && MqttCommandProcessor.STATUS_DISPATCHED.equals(outcome.status())) {
                     publishStateIfActive();

@@ -1,6 +1,7 @@
 package com.otrong.carcontrol.phone;
 
 import android.content.SharedPreferences;
+import android.security.keystore.KeyProperties;
 
 /** Persists the MQTT gateway connection settings shown on the phone Settings screen. */
 final class MqttGatewayConfig {
@@ -12,9 +13,11 @@ final class MqttGatewayConfig {
     private static final String KEY_SECRET = "mqtt.secret";
     private static final String KEY_CLIENT_ID = "mqtt.clientId";
 
-    record Values(boolean enabled, String host, int port, String username, String password, String sharedSecret) {
+    record Values(boolean enabled, String host, int port, String username, String password, String sharedSecret, boolean highRisk) {
+        Values { host = clean(host); username = clean(username); password = clean(password); sharedSecret = clean(sharedSecret); }
+        private static String clean(String s) { return s == null ? "" : s.trim(); }
         Values withEnabled(boolean value) {
-            return new Values(value, host, port, username, password, sharedSecret);
+            return new Values(value, host, port, username, password, sharedSecret, highRisk);
         }
 
         boolean complete() {
@@ -32,25 +35,61 @@ final class MqttGatewayConfig {
         this.prefs = prefs;
     }
 
-    Values load() {
-        return new Values(
+    private Values cached;
+    private static final String ALIAS = "mqtt.credentials.v1";
+    private static javax.crypto.SecretKey key(boolean create) throws java.security.GeneralSecurityException, java.io.IOException {
+        java.security.KeyStore ks = java.security.KeyStore.getInstance("AndroidKeyStore"); ks.load(null);
+        if (ks.containsAlias(ALIAS)) return (javax.crypto.SecretKey) ks.getKey(ALIAS, null);
+        if (!create) throw new java.security.KeyStoreException("Missing key");
+        javax.crypto.KeyGenerator gen = javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore");
+        gen.init(new android.security.keystore.KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build()); return gen.generateKey();
+    }
+    static String seal(javax.crypto.SecretKey key, String field, String value) throws java.security.GeneralSecurityException {
+        javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding"); c.init(javax.crypto.Cipher.ENCRYPT_MODE,key);
+        c.updateAAD(field.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return java.util.Base64.getEncoder().encodeToString(c.getIV()) + ":" + java.util.Base64.getEncoder().encodeToString(c.doFinal(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+    static String open(javax.crypto.SecretKey key,String field,String blob) throws java.security.GeneralSecurityException {
+        String[] parts=blob.split(":",-1); if(parts.length!=2) throw new java.security.GeneralSecurityException();
+        javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding"); c.init(javax.crypto.Cipher.DECRYPT_MODE,key,new javax.crypto.spec.GCMParameterSpec(128,java.util.Base64.getDecoder().decode(parts[0])));
+        c.updateAAD(field.getBytes(java.nio.charset.StandardCharsets.UTF_8)); return new String(c.doFinal(java.util.Base64.getDecoder().decode(parts[1])),java.nio.charset.StandardCharsets.UTF_8);
+    }
+    boolean highRiskEnabled() { return prefs.getBoolean("mqtt.highRisk", false); }
+
+    synchronized Values load() {
+        if (cached != null) return cached;
+        String password="", secret="";
+        boolean legacy=prefs.contains(KEY_PASSWORD)||prefs.contains(KEY_SECRET);
+        boolean sealed=prefs.contains(KEY_PASSWORD+".enc")||prefs.contains(KEY_SECRET+".enc");
+        try {
+            if(sealed){ var k=key(false); password=open(k,KEY_PASSWORD,prefs.getString(KEY_PASSWORD+".enc","")); secret=open(k,KEY_SECRET,prefs.getString(KEY_SECRET+".enc","")); }
+            else if(legacy){ password=prefs.getString(KEY_PASSWORD,""); secret=prefs.getString(KEY_SECRET,""); }
+            Values result = new Values(
                 prefs.getBoolean(KEY_ENABLED, false),
                 prefs.getString(KEY_HOST, ""),
                 prefs.getInt(KEY_PORT, 1883),
                 prefs.getString(KEY_USERNAME, ""),
-                prefs.getString(KEY_PASSWORD, ""),
-                prefs.getString(KEY_SECRET, ""));
+                password,secret,highRiskEnabled());
+            if(legacy) save(result); else cached=result;
+            return result;
+        } catch(Exception failed){ return new Values(false,"",1883,"","","",false); }
     }
 
-    void save(Values values) {
-        prefs.edit()
+    synchronized void save(Values values) {
+        try { var k=key(true);
+            String pw=seal(k,KEY_PASSWORD,values.password()), sec=seal(k,KEY_SECRET,values.sharedSecret());
+            if(!values.password().equals(open(k,KEY_PASSWORD,pw)) || !values.sharedSecret().equals(open(k,KEY_SECRET,sec))) throw new IllegalStateException();
+            boolean saved=prefs.edit()
+                .putBoolean("mqtt.highRisk", values.highRisk())
                 .putBoolean(KEY_ENABLED, values.enabled())
                 .putString(KEY_HOST, values.host() == null ? "" : values.host().trim())
                 .putInt(KEY_PORT, values.port())
                 .putString(KEY_USERNAME, values.username() == null ? "" : values.username().trim())
-                .putString(KEY_PASSWORD, values.password() == null ? "" : values.password())
-                .putString(KEY_SECRET, values.sharedSecret() == null ? "" : values.sharedSecret())
-                .apply();
+                .putString(KEY_PASSWORD+".enc",pw).putString(KEY_SECRET+".enc",sec)
+                .remove(KEY_PASSWORD).remove(KEY_SECRET).commit();
+            if(!saved) throw new IllegalStateException(); cached=values;
+        } catch(Exception failed){cached=null; throw new IllegalStateException("凭据加密保存失败");}
     }
 
     /** Returns an empty string when the values may be saved, otherwise a user-facing reason. */

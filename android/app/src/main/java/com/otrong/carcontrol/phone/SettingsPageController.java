@@ -446,12 +446,15 @@ final class SettingsPageController {
         Switch enabled = ui.styledSwitch("启用 MQTT 网关");
         enabled.setChecked(current.enabled());
         ui.add(box, enabled, 10);
+        Switch highRisk = ui.styledSwitch("允许高风险动作（解锁/后备箱）");
+        highRisk.setChecked(current.highRisk());
+        ui.add(box, highRisk, 8);
         EditText host = mqttInput(box, "NAS 地址（如 192.168.1.228）", current.host(), false);
         EditText port = mqttInput(box, "端口（默认 1883）", String.valueOf(current.port()), false);
         port.setInputType(InputType.TYPE_CLASS_NUMBER);
         EditText username = mqttInput(box, "MQTT 用户名", current.username(), false);
-        EditText password = mqttInput(box, "MQTT 密码", current.password(), true);
-        EditText secret = mqttInput(box, "共享密钥（HMAC-SHA256）", current.sharedSecret(), true);
+        EditText password = mqttInput(box, "MQTT 密码（留空保留）", "", true);
+        EditText secret = mqttInput(box, "共享密钥（留空保留）", "", true);
         ui.add(box, ui.text("保存后立即按新配置连接；总开关「允许车控」关闭时所有 MQTT 指令都会被拒绝。",
                 12, PhoneUiKit.MUTED, false), 8);
 
@@ -470,8 +473,8 @@ final class SettingsPageController {
             }
             MqttGatewayConfig.Values next = new MqttGatewayConfig.Values(
                     enabled.isChecked(), host.getText().toString(), parsedPort,
-                    username.getText().toString(), password.getText().toString(),
-                    secret.getText().toString());
+                    username.getText().toString(), password.length() == 0 ? current.password() : password.getText().toString(),
+                    secret.length() == 0 ? current.sharedSecret() : secret.getText().toString(), highRisk.isChecked());
             String error = app.mqtt.saveConfig(next);
             if (!error.isEmpty()) {
                 Toast.makeText(activity, error, Toast.LENGTH_SHORT).show();

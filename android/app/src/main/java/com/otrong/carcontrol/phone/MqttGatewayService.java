@@ -106,6 +106,16 @@ public class MqttGatewayService extends Service {
         super.onDestroy();
     }
 
+    static MqttConnectOptions commandSessionOptions() {
+        MqttConnectOptions options = new MqttConnectOptions();
+        options.setCleanSession(true);
+        return options;
+    }
+
+    static boolean admitsDelivery(MqttMessage message) {
+        return message != null && !message.isRetained();
+    }
+
     private void connect() {
         if (stopping || gateway == null) return;
         MqttGatewayConfig.Values values = gateway.config();
@@ -125,8 +135,7 @@ public class MqttGatewayService extends Service {
         connectFailureReported = false;
         try {
             MqttAsyncClient created = new MqttAsyncClient(uri, gateway.clientId(), new MemoryPersistence());
-            MqttConnectOptions options = new MqttConnectOptions();
-            options.setCleanSession(false);
+            MqttConnectOptions options = commandSessionOptions();
             options.setAutomaticReconnect(true);
             options.setMaxReconnectDelay((int) RETRY_MAX_MS);
             options.setConnectionTimeout(8);
@@ -145,7 +154,7 @@ public class MqttGatewayService extends Service {
                 }
 
                 @Override public void messageArrived(String topic, MqttMessage message) {
-                    if (gateway != null) gateway.onMessage(topic, message == null ? null : message.getPayload());
+                    if (gateway != null && admitsDelivery(message)) gateway.onMessage(topic, message.getPayload());
                 }
 
                 @Override public void deliveryComplete(IMqttDeliveryToken token) { }

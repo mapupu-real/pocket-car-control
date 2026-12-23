@@ -29,8 +29,16 @@ final class MqttCommandProcessor {
     private final Dispatcher dispatcher;
     private final BooleanSupplier masterSwitch;
     private final Runnable onTest;
+    private final BooleanSupplier highRisk;
+    private final java.util.Map<String, Long> last = new java.util.HashMap<>();
+    private final java.util.Set<String> pending = new java.util.HashSet<>();
+    static boolean highRisk(String action) { return "UNLOCK".equals(action) || "TRUNK".equals(action); }
 
     MqttCommandProcessor(MqttReplayGuard replay, Dispatcher dispatcher, BooleanSupplier masterSwitch, Runnable onTest) {
+        this(replay, dispatcher, masterSwitch, onTest, () -> false);
+    }
+    MqttCommandProcessor(MqttReplayGuard replay, Dispatcher dispatcher, BooleanSupplier masterSwitch, Runnable onTest, BooleanSupplier highRisk) {
+        this.highRisk = highRisk;
         this.replay = replay;
         this.dispatcher = dispatcher;
         this.masterSwitch = masterSwitch;
@@ -58,10 +66,20 @@ final class MqttCommandProcessor {
             if (onTest != null) onTest.run();
             return;
         }
+        if (highRisk(action) && !highRisk.getAsBoolean()) {
+            reply.accept(new Outcome(id, action, STATUS_REJECTED, "高风险动作开关关闭")); return;
+        }
+        if (pending.contains(action) || (last.containsKey(action) && nowMs - last.get(action) < 10000L)) {
+            reply.accept(new Outcome(id, action, STATUS_REJECTED, "指令在途或处于 10 秒冷却")); return;
+        }
         CarAction carAction;
         ControlDirection direction;
         String label;
         switch (action) {
+            case "UNLOCK" -> { carAction = CarAction.LOCK; direction = ControlDirection.UNLOCK; label = "解锁车门"; }
+            case "TRUNK" -> { carAction = CarAction.TRUNK; direction = null; label = "后备箱"; }
+            case "WINDOW_VENT" -> { carAction = CarAction.WINDOW_VENT; direction = ControlDirection.OPEN; label = "车窗微开"; }
+            case "HEAT_ON", "HEAT_OFF" -> { carAction = CarAction.HEAT; direction = action.equals("HEAT_ON") ? ControlDirection.OPEN : ControlDirection.CLOSE; label = "极速升温"; }
             case "CLIMATE" -> { carAction = CarAction.CLIMATE; direction = null; label = "空调"; }
             case "FIND" -> { carAction = CarAction.FIND; direction = null; label = "寻车"; }
             case "LOCK" -> { carAction = CarAction.LOCK; direction = ControlDirection.LOCK; label = "上锁"; }
@@ -71,6 +89,7 @@ final class MqttCommandProcessor {
                 return;
             }
         }
+        pending.add(action);
         AtomicBoolean replied = new AtomicBoolean();
         try {
             dispatcher.dispatch(id, action, carAction, direction, label, result -> {
@@ -81,6 +100,8 @@ final class MqttCommandProcessor {
                     case "unknown" -> STATUS_UNKNOWN;
                     default -> STATUS_REJECTED;
                 };
+                pending.remove(action);
+                if (!STATUS_REJECTED.equals(status)) last.put(action, nowMs);
                 String note = result == null || result.note() == null ? "" : result.note();
                 String reason = note.isEmpty()
                         ? (STATUS_DISPATCHED.equals(status) ? "已派发" : STATUS_REJECTED.equals(status) ? "派发被拦截" : "结果未知")
@@ -89,6 +110,7 @@ final class MqttCommandProcessor {
             });
         } catch (RuntimeException unavailable) {
             if (replied.compareAndSet(false, true)) {
+                pending.remove(action); last.put(action, nowMs);
                 reply.accept(new Outcome(id, action, STATUS_UNKNOWN, "派发异常，结果未知"));
             }
         }
