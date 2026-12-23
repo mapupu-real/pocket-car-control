@@ -21,6 +21,10 @@ final class MqttGateway {
     }
 
     private final GarageApp app;
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final MqttReadback reads = new MqttReadback(main::postDelayed, this::snapshot, this::refreshWidget);
+
+    boolean online() { return status == Status.CONNECTED && transport != null; }
     private final MqttGatewayConfig store;
     private final MqttReplayGuard replay = new MqttReplayGuard();
     private final MqttCommandProcessor processor;
@@ -126,10 +130,12 @@ final class MqttGateway {
     void attach(Transport value) { transport = value; }
 
     void detach(Transport value) {
+        if (transport == value) reads.stop();
         if (transport == value) transport = null;
     }
 
     void onDetached() {
+        reads.stop();
         transport = null;
         if (isEnabled() && status != Status.RECONNECTING) {
             status = Status.RECONNECTING;
@@ -139,6 +145,7 @@ final class MqttGateway {
     }
 
     void onConnecting(String detail) {
+        reads.stop();
         status = Status.CONNECTING;
         statusDetail = detail == null ? "" : detail;
         app.runOnMain(app::changed);
@@ -147,8 +154,7 @@ final class MqttGateway {
     void onConnected(boolean reconnect) {
         status = Status.CONNECTED;
         statusDetail = reconnect ? "已重连" : "";
-        // Initial state snapshot once connected; later snapshots follow widget updates and TEST.
-        publishStateIfActive();
+        reads.start();
         app.runOnMain(() -> {
             app.appendEvent("MQTT 网关已连接", subtitle(), false);
             app.changed();
@@ -156,6 +162,7 @@ final class MqttGateway {
     }
 
     void onConnectionLost(String detail) {
+        reads.stop();
         if (!isEnabled()) {
             status = Status.DISABLED;
         } else {
@@ -170,6 +177,7 @@ final class MqttGateway {
     }
 
     void onDisabled() {
+        reads.stop();
         status = Status.DISABLED;
         statusDetail = "";
         app.runOnMain(app::changed);
@@ -189,21 +197,31 @@ final class MqttGateway {
                 String id = outcome.id().isEmpty() ? "" : "（" + outcome.id() + "）";
                 app.appendEvent((MqttCommandProcessor.highRisk(outcome.action()) ? "高风险 MQTT 指令" : "MQTT 指令") + action + id, outcome.status()
                         + (outcome.reason().isEmpty() ? "" : " · " + outcome.reason()), warning);
-                if (outcome.test() && MqttCommandProcessor.STATUS_DISPATCHED.equals(outcome.status())) {
-                    publishStateIfActive();
-                }
+                reads.result(outcome);
             });
         });
     }
 
-    /** Publishes the retained vehicle state on widget updates and after TEST. */
-    void publishStateIfActive() {
-        if (!isEnabled() || status != Status.CONNECTED) return;
-        Map<CarAction, BrandAdapter.Control> controls = app.widgets == null ? Map.of() : app.widgets.resolve();
-        VehicleStatus readings = app.widgets == null ? VehicleStatus.EMPTY : app.widgets.read();
+    void publishStateIfActive() { snapshot(null); }
+
+    private void refreshWidget(Runnable done) {
+        GalaxyWidgets host = app.widgets;
+        if (!online() || !isEnabled() || host == null || !host.hasRefreshButton()) {
+            done.run();
+            return;
+        }
+        host.refresh((state, note) -> main.post(done));
+    }
+
+    private boolean snapshot(String requestId) {
+        if (!online() || !isEnabled() || app.widgets == null || app.widgets.primary() == null) return false;
+        app.widgets.flushDirtyReadings();
+        Map<CarAction, BrandAdapter.Control> controls = app.widgets.resolve();
+        VehicleStatus readings = app.widgets.read();
         String json = MqttStateBuilder.build(readings, controls, MqttStateBuilder.GALAXY_SLOTS,
-                System.currentTimeMillis());
+                System.currentTimeMillis(), requestId);
         publish(MqttProtocol.TOPIC_STATE, json, true);
+        return MqttReadback.confirmed(reads.action, controls);
     }
 
     private void publish(String topic, String payload, boolean retained) {

@@ -15,6 +15,11 @@ final class MqttStateBuilder {
 
     static String build(VehicleStatus status, Map<CarAction, BrandAdapter.Control> controls,
                         List<String> slots, long publishedAt) {
+        return build(status, controls, slots, publishedAt, null);
+    }
+
+    static String build(VehicleStatus status, Map<CarAction, BrandAdapter.Control> controls,
+                        List<String> slots, long publishedAt, String requestId) {
         VehicleStatus current = status == null ? VehicleStatus.EMPTY : status;
         JSONObject root = new JSONObject();
         try {
@@ -32,6 +37,8 @@ final class MqttStateBuilder {
             root.put("widgetUpdatedAt", current.updatedAt() > 0 ? current.updatedAt() : JSONObject.NULL);
             root.put("widgetUpdatedLabel", current.updatedLabel() == null ? "" : current.updatedLabel());
             root.put("publishedAt", publishedAt);
+            root.put("readAt", publishedAt);
+            if (requestId != null) root.put("requestId", requestId);
         } catch (Exception ignored) {
             // JSONObject.put with primitive/null values above cannot fail for valid keys.
         }

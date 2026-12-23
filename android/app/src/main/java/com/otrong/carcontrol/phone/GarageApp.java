@@ -205,7 +205,7 @@ public final class GarageApp extends Application {
         var host = ModuleRegistry.openBrand(brand, this, prefs, main, id -> {
             if (generation == widgetGeneration) onWidgetChange(id);
         });
-        host.setImmediateParsePolicy(() -> ControlPolicy.shouldParseWidgetImmediately(
+        host.setImmediateParsePolicy(() -> (mqtt != null && mqtt.online()) || ControlPolicy.shouldParseWidgetImmediately(
                 screenVisible,
                 host.isConfiguring(),
                 hasDeferredControlAuthorization(),
