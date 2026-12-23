@@ -553,6 +553,7 @@ final class ProximityMonitorRuntime {
         return activeWash > 0L ? WASH_PAUSED_NOTIFICATION_BODY : defaultBody;
     }
 
+    @android.annotation.TargetApi(Build.VERSION_CODES.S)
     static boolean startConnectedDeviceForeground(Service service, int noticeId, Notification notification) {
         try {
             service.startForeground(noticeId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
