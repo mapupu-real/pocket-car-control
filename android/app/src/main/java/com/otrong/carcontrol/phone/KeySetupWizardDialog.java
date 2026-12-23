@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.le.BluetoothLeScanner;
@@ -48,6 +49,7 @@ import java.util.Map;
 final class KeySetupWizardDialog {
     private static final long SCAN_DURATION_MS = 12_000L;
     private static final long UI_REFRESH_THROTTLE_MS = 650L;
+    private static final int DEFAULT_VISIBLE_LIMIT = 8;
 
     interface CompletionHandler {
         /**
@@ -92,7 +94,7 @@ final class KeySetupWizardDialog {
             } else if (bonded) {
                 parts.add("已配对");
             }
-            parts.add(KeySetupAdvisor.candidateSignalHint(rssi, connectedGatt));
+            parts.add(KeySetupAdvisor.candidateSignalHint(rssi, connectedGatt, bonded));
             if (address != null && address.length() >= 5) {
                 parts.add("尾号 " + address.substring(address.length() - 5));
             }
@@ -113,6 +115,7 @@ final class KeySetupWizardDialog {
     private BluetoothLeScanner activeScanner;
     private ScanCallback activeScanCallback;
     private boolean scanning;
+    private boolean showAllCandidates;
     private long lastRefreshAtMs;
 
     private int currentStep = 1;
@@ -307,6 +310,7 @@ final class KeySetupWizardDialog {
         listContainer.setOrientation(LinearLayout.VERTICAL);
         add(stepBodyContainer, listContainer, 8);
 
+        Runnable[] renderListRef = new Runnable[1];
         Runnable renderList = () -> {
             listContainer.removeAllViews();
             List<WizardCandidate> sorted = sortedCandidates();
@@ -318,9 +322,15 @@ final class KeySetupWizardDialog {
                 add(listContainer, emptyBox, 0);
                 return;
             }
-            int limit = Math.min(8, sorted.size());
-            for (int i = 0; i < limit; i++) {
-                WizardCandidate item = sorted.get(i);
+            List<Integer> visibleIndices = KeySetupAdvisor.selectVisibleCandidateIndices(
+                    sorted.size(), DEFAULT_VISIBLE_LIMIT, showAllCandidates,
+                    idx -> {
+                        WizardCandidate c = sorted.get(idx);
+                        return (c.connectedGatt() || c.bonded())
+                                && !KeySetupAdvisor.isLikelyNonCarPeripheralName(c.name());
+                    });
+            for (int pos = 0; pos < visibleIndices.size(); pos++) {
+                WizardCandidate item = sorted.get(visibleIndices.get(pos));
                 boolean isRecommended = item.recommended(expectedBrand);
                 boolean isSelected = !selectedKeyAddress.isEmpty() && selectedKeyAddress.equalsIgnoreCase(item.address());
                 LinearLayout rowCard = surface(isRecommended || isSelected);
@@ -337,9 +347,18 @@ final class KeySetupWizardDialog {
                 rowCard.addView(title);
 
                 add(rowCard, summary(item.friendlySubtitle(expectedBrand)), 3);
-                add(listContainer, rowCard, i == 0 ? 0 : 8);
+                add(listContainer, rowCard, pos == 0 ? 0 : 8);
+            }
+            int remaining = sorted.size() - visibleIndices.size();
+            if (remaining > 0) {
+                Button showMore = button("展开其余 " + remaining + " 个蓝牙设备 ›", () -> {
+                    showAllCandidates = true;
+                    if (renderListRef[0] != null) renderListRef[0].run();
+                });
+                add(listContainer, showMore, 8);
             }
         };
+        renderListRef[0] = renderList;
 
         rescanBtn.setOnClickListener(v -> startLiveScan(scanHint, rescanBtn, renderList));
         renderList.run();
@@ -548,8 +567,15 @@ final class KeySetupWizardDialog {
             if (addr.isEmpty()) continue;
             String name = GenericKeyBroadcastParser.cleanDecodedName(peer.name());
             if (!name.isEmpty()) nameCache.resolve(addr, name, null, null);
+            WizardCandidate prev = candidatesByMac.get(addr);
             candidatesByMac.put(addr, new WizardCandidate(
-                    addr, name, -127, true, false, "", GenericKeyProfile.NO_MANUFACTURER_ID));
+                    addr,
+                    !name.isEmpty() ? name : (prev == null ? "" : prev.name()),
+                    prev != null ? prev.rssi() : -127,
+                    true,
+                    prev != null && prev.bonded(),
+                    prev != null ? prev.serviceUuid() : "",
+                    prev != null ? prev.manufacturerId() : GenericKeyProfile.NO_MANUFACTURER_ID));
         }
 
         if (!GenericKeyCarAudioMonitor.canConnectBluetooth(activity)) return;
@@ -562,18 +588,23 @@ final class KeySetupWizardDialog {
             for (BluetoothDevice dev : bonded) {
                 if (dev == null) continue;
                 int type = dev.getType();
-                if (type == BluetoothDevice.DEVICE_TYPE_CLASSIC) continue;
-                if (GenericKeyCarAudioMonitor.isLikelyWearableOrPeripheral(dev.getBluetoothClass())) continue;
+                BluetoothClass btClass = dev.getBluetoothClass();
+                int majorClass = btClass == null ? -1 : btClass.getMajorDeviceClass();
+                String name = GenericKeyBroadcastParser.cleanDecodedName(dev.getName());
+                if (!KeySetupAdvisor.shouldIncludeBondedKeyCandidate(expectedBrand, type, majorClass, name)) {
+                    continue;
+                }
                 String addr = GenericKeyProfile.normalizeMac(dev.getAddress());
                 if (addr.isEmpty()) continue;
-                String name = GenericKeyBroadcastParser.cleanDecodedName(dev.getName());
                 if (!name.isEmpty()) nameCache.resolve(addr, name, null, null);
                 WizardCandidate prev = candidatesByMac.get(addr);
+                boolean activeLink = (prev != null && prev.connectedGatt())
+                        || BleCarTransport.isLowEnergyDeviceConnected(manager, dev);
                 candidatesByMac.put(addr, new WizardCandidate(
                         addr,
                         (prev != null && !prev.name().isEmpty()) ? prev.name() : name,
                         prev != null ? prev.rssi() : -127,
-                        prev != null && prev.connectedGatt(),
+                        activeLink,
                         true,
                         prev != null ? prev.serviceUuid() : "",
                         prev != null ? prev.manufacturerId() : GenericKeyProfile.NO_MANUFACTURER_ID));
@@ -615,17 +646,20 @@ final class KeySetupWizardDialog {
                     return;
                 }
                 String addr;
+                boolean bondedDevice = false;
                 try {
                     addr = GenericKeyProfile.normalizeMac(result.getDevice().getAddress());
+                    bondedDevice = result.getDevice().getBondState() == BluetoothDevice.BOND_BONDED;
                 } catch (SecurityException denied) {
                     return;
                 }
                 if (addr.isEmpty()) return;
                 GenericKeyBroadcastParser.ParsedAd parsed = GenericKeyBroadcastParser.parseScanResult(result, nameCache);
                 WizardCandidate prev = candidatesByMac.get(addr);
+                boolean isBonded = bondedDevice || (prev != null && prev.bonded());
+                boolean isConnected = prev != null && prev.connectedGatt();
                 String mergedName = !parsed.name().isEmpty() ? parsed.name() : (prev == null ? "" : prev.name());
-                if (mergedName.isEmpty() && (prev == null || (!prev.connectedGatt() && !prev.bonded()))
-                        && result.getRssi() < -80) {
+                if (mergedName.isEmpty() && !isConnected && !isBonded && result.getRssi() < -80) {
                     return;
                 }
                 String mergedUuid = !parsed.firstServiceUuid().isEmpty()
@@ -637,8 +671,8 @@ final class KeySetupWizardDialog {
                         addr,
                         mergedName,
                         result.getRssi(),
-                        prev != null && prev.connectedGatt(),
-                        prev != null && prev.bonded(),
+                        isConnected,
+                        isBonded,
                         mergedUuid,
                         mergedMfg));
 
@@ -669,7 +703,11 @@ final class KeySetupWizardDialog {
             this.activeScanner = scanner;
             this.activeScanCallback = callback;
             this.scanning = true;
-            scanner.startScan(List.of(new ScanFilter.Builder().build()), settings, callback);
+            try {
+                scanner.startScan(null, settings, callback);
+            } catch (RuntimeException vendorRequiresFilterList) {
+                scanner.startScan(List.of(new ScanFilter.Builder().build()), settings, callback);
+            }
             rescanBtn.setText("正在搜车…");
             scanHint.setText("正在搜索附近爱车信号（点一下列表中的爱车即可进入下一步）");
             main.postDelayed(() -> {

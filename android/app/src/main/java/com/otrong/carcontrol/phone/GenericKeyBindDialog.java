@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.le.BluetoothLeScanner;
@@ -45,13 +46,14 @@ import java.util.Map;
 
 /**
  * Unified 3-in-1 Generic Bluetooth Key configuration dialog:
- * (1) Connected GATT + Bonded BLE + 12s live nearby BLE scan candidate picker (UTF-8/GB18030 AD name decoding),
+ * (1) Connected GATT/HID + Bonded BLE + 12s live nearby BLE scan candidate picker (UTF-8/GB18030 AD name decoding),
  * (2) Manual / editable exact-name, name-prefix, or MAC matching rules with live signal preview, and
  * (3) Optional associated Car Infotainment/Audio Bluetooth picker for in-car mislock suppression & departure assist.
  */
 final class GenericKeyBindDialog {
     private static final long SCAN_DURATION_MS = 12_000L;
     private static final long UI_REFRESH_THROTTLE_MS = 650L;
+    private static final int DEFAULT_VISIBLE_LIMIT = 12;
 
     private record DiscoveredKeyCandidate(
             String address,
@@ -106,6 +108,7 @@ final class GenericKeyBindDialog {
     private BluetoothLeScanner activeScanner;
     private ScanCallback activeScanCallback;
     private boolean scanning;
+    private boolean showAllCandidates;
     private long lastListRefreshAtMs;
 
     private GenericKeyProfile.MatchMode selectedMode;
@@ -270,7 +273,9 @@ final class GenericKeyBindDialog {
             } else {
                 DiscoveredKeyCandidate hit = findMatchingCandidate(draft);
                 if (hit != null) {
-                    String sig = (hit.rssi() > -127 && hit.rssi() < 0) ? (" " + hit.rssi() + " dBm") : (hit.connectedGatt() ? "（当前已连接）" : "");
+                    String sig = (hit.rssi() > -127 && hit.rssi() < 0)
+                            ? (" " + hit.rssi() + " dBm")
+                            : (hit.connectedGatt() ? "（当前已连接）" : (hit.bonded() ? "（本机已配对）" : ""));
                     livePreview.setText("实时校验：已命中「" + hit.displayTitle() + "」" + sig
                             + (adapter.hasScreenOffHardwareNote() && draft.hasScreenOffHardwareFilter() ? " · 息屏硬件过滤已就绪" : ""));
                 } else if (adapter.requiresMacAddress()) {
@@ -293,6 +298,7 @@ final class GenericKeyBindDialog {
             }
         };
 
+        Runnable[] renderCandidatesRef = new Runnable[1];
         Runnable renderCandidates = () -> {
             candidateList.removeAllViews();
             List<DiscoveredKeyCandidate> sorted = sortedCandidates();
@@ -302,9 +308,15 @@ final class GenericKeyBindDialog {
                         : "暂未发现候选设备，可点「扫描附近蓝牙」或直接在下方手动填写。"), 2);
                 return;
             }
-            int limit = Math.min(12, sorted.size());
-            for (int i = 0; i < limit; i++) {
-                DiscoveredKeyCandidate item = sorted.get(i);
+            List<Integer> visibleIndices = KeySetupAdvisor.selectVisibleCandidateIndices(
+                    sorted.size(), DEFAULT_VISIBLE_LIMIT, showAllCandidates,
+                    idx -> {
+                        DiscoveredKeyCandidate c = sorted.get(idx);
+                        return (c.connectedGatt() || c.bonded())
+                                && !KeySetupAdvisor.isLikelyNonCarPeripheralName(c.name());
+                    });
+            for (int pos = 0; pos < visibleIndices.size(); pos++) {
+                DiscoveredKeyCandidate item = sorted.get(visibleIndices.get(pos));
                 LinearLayout itemRow = candidateRow(item, () -> {
                     addressInput.setText(item.address());
                     if (item.name() != null && !item.name().isBlank()) {
@@ -322,9 +334,18 @@ final class GenericKeyBindDialog {
                     confirmedAddresses = item.address();
                     updateRulePreview.run();
                 });
-                add(candidateList, itemRow, i == 0 ? 0 : 6);
+                add(candidateList, itemRow, pos == 0 ? 0 : 6);
+            }
+            int remaining = sorted.size() - visibleIndices.size();
+            if (remaining > 0) {
+                Button showMore = button("展开其余 " + remaining + " 个蓝牙设备 ›", () -> {
+                    showAllCandidates = true;
+                    if (renderCandidatesRef[0] != null) renderCandidatesRef[0].run();
+                });
+                add(candidateList, showMore, 6);
             }
         };
+        renderCandidatesRef[0] = renderCandidates;
 
         modeGroup.setOnCheckedChangeListener((group, checkedId) -> {
             if (checkedId == prefixId) {
@@ -467,8 +488,16 @@ final class GenericKeyBindDialog {
             if (addr.isEmpty()) continue;
             String name = GenericKeyBroadcastParser.cleanDecodedName(peer.name());
             if (!name.isEmpty()) nameCache.resolve(addr, name, null, null);
+            DiscoveredKeyCandidate prev = candidatesByMac.get(addr);
             candidatesByMac.put(addr, new DiscoveredKeyCandidate(
-                    addr, name, -127, true, false, "", GenericKeyProfile.NO_MANUFACTURER_ID, now));
+                    addr,
+                    !name.isEmpty() ? name : (prev == null ? "" : prev.name()),
+                    prev != null ? prev.rssi() : -127,
+                    true,
+                    prev != null && prev.bonded(),
+                    prev != null ? prev.serviceUuid() : "",
+                    prev != null ? prev.manufacturerId() : GenericKeyProfile.NO_MANUFACTURER_ID,
+                    now));
         }
 
         if (!GenericKeyCarAudioMonitor.canConnectBluetooth(activity)) return;
@@ -481,18 +510,23 @@ final class GenericKeyBindDialog {
             for (BluetoothDevice dev : bonded) {
                 if (dev == null) continue;
                 int type = dev.getType();
-                if (type == BluetoothDevice.DEVICE_TYPE_CLASSIC) continue;
-                if (GenericKeyCarAudioMonitor.isLikelyWearableOrPeripheral(dev.getBluetoothClass())) continue;
+                BluetoothClass btClass = dev.getBluetoothClass();
+                int majorClass = btClass == null ? -1 : btClass.getMajorDeviceClass();
+                String name = GenericKeyBroadcastParser.cleanDecodedName(dev.getName());
+                if (!KeySetupAdvisor.shouldIncludeBondedKeyCandidate(expectedBrand, type, majorClass, name)) {
+                    continue;
+                }
                 String addr = GenericKeyProfile.normalizeMac(dev.getAddress());
                 if (addr.isEmpty()) continue;
-                String name = GenericKeyBroadcastParser.cleanDecodedName(dev.getName());
                 if (!name.isEmpty()) nameCache.resolve(addr, name, null, null);
                 DiscoveredKeyCandidate prev = candidatesByMac.get(addr);
+                boolean activeLink = (prev != null && prev.connectedGatt())
+                        || BleCarTransport.isLowEnergyDeviceConnected(manager, dev);
                 candidatesByMac.put(addr, new DiscoveredKeyCandidate(
                         addr,
                         (prev != null && !prev.name().isEmpty()) ? prev.name() : name,
                         prev != null ? prev.rssi() : -127,
-                        prev != null && prev.connectedGatt(),
+                        activeLink,
                         true,
                         prev != null ? prev.serviceUuid() : "",
                         prev != null ? prev.manufacturerId() : GenericKeyProfile.NO_MANUFACTURER_ID,
@@ -540,18 +574,21 @@ final class GenericKeyBindDialog {
                     return;
                 }
                 String addr;
+                boolean bondedDevice = false;
                 try {
                     addr = GenericKeyProfile.normalizeMac(result.getDevice().getAddress());
+                    bondedDevice = result.getDevice().getBondState() == BluetoothDevice.BOND_BONDED;
                 } catch (SecurityException denied) {
                     return;
                 }
                 if (addr.isEmpty()) return;
                 GenericKeyBroadcastParser.ParsedAd parsed = GenericKeyBroadcastParser.parseScanResult(result, nameCache);
                 DiscoveredKeyCandidate prev = candidatesByMac.get(addr);
+                boolean isBonded = bondedDevice || (prev != null && prev.bonded());
+                boolean isConnected = prev != null && prev.connectedGatt();
                 String mergedName = !parsed.name().isEmpty() ? parsed.name() : (prev == null ? "" : prev.name());
-                // Skip unnamed far background noise (-88 dBm or weaker) unless already connected/bonded.
-                if (mergedName.isEmpty() && (prev == null || (!prev.connectedGatt() && !prev.bonded()))
-                        && result.getRssi() < -82) {
+                // Skip unnamed far background noise (-82 dBm or weaker) unless already connected/bonded.
+                if (mergedName.isEmpty() && !isConnected && !isBonded && result.getRssi() < -82) {
                     return;
                 }
                 String mergedUuid = !parsed.firstServiceUuid().isEmpty()
@@ -563,8 +600,8 @@ final class GenericKeyBindDialog {
                         addr,
                         mergedName,
                         result.getRssi(),
-                        prev != null && prev.connectedGatt(),
-                        prev != null && prev.bonded(),
+                        isConnected,
+                        isBonded,
                         mergedUuid,
                         mergedMfg,
                         System.currentTimeMillis()));
@@ -597,7 +634,11 @@ final class GenericKeyBindDialog {
             this.activeScanner = scanner;
             this.activeScanCallback = callback;
             this.scanning = true;
-            scanner.startScan(List.of(new ScanFilter.Builder().build()), settings, callback);
+            try {
+                scanner.startScan(null, settings, callback);
+            } catch (RuntimeException vendorRequiresFilterList) {
+                scanner.startScan(List.of(new ScanFilter.Builder().build()), settings, callback);
+            }
             rescanButton.setText("正在扫描…");
             scanStatus.setText("正在实时扫描附近蓝牙广播（12秒后自动停止，按信号从强到弱排序）");
             main.postDelayed(() -> {

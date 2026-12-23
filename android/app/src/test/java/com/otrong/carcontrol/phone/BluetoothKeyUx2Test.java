@@ -1,5 +1,8 @@
 package com.otrong.carcontrol.phone;
 
+import android.bluetooth.BluetoothClass;
+import android.bluetooth.BluetoothDevice;
+
 import org.junit.Test;
 
 import java.util.List;
@@ -105,6 +108,61 @@ public final class BluetoothKeyUx2Test {
                 BrandConfig.GALAXY, "Xiaomi Smart Band 9", true, true, -55));
         assertFalse(KeySetupAdvisor.isRecommendedVehicleCandidate(
                 BrandConfig.LYNKCO, "AirPods Pro", true, true, -50));
+    }
+
+    @Test
+    public void bondedKeyDiscoveryAdmitsBleHidPeripheralKeysAndPinsThemAboveTruncation() {
+        // 1. BLE HID car keys (Major.PERIPHERAL 0x0500) must be admitted across LE, DUAL, and CLASSIC caches
+        assertTrue(KeySetupAdvisor.shouldIncludeBondedKeyCandidate(
+                BrandConfig.ZEEKR, BluetoothDevice.DEVICE_TYPE_LE,
+                BluetoothClass.Device.Major.PERIPHERAL, "BT_KEY_9021"));
+        assertTrue(KeySetupAdvisor.shouldIncludeBondedKeyCandidate(
+                BrandConfig.GEELY, BluetoothDevice.DEVICE_TYPE_DUAL,
+                BluetoothClass.Device.Major.PERIPHERAL, "BCM_Controller_A1"));
+        assertTrue(KeySetupAdvisor.shouldIncludeBondedKeyCandidate(
+                BrandConfig.GEELY, BluetoothDevice.DEVICE_TYPE_CLASSIC,
+                BluetoothClass.Device.Major.PERIPHERAL, "HID_CAR_8812"));
+        assertTrue(KeySetupAdvisor.shouldIncludeBondedKeyCandidate(
+                BrandConfig.ZEEKR, BluetoothDevice.DEVICE_TYPE_LE,
+                BluetoothClass.Device.Major.UNCATEGORIZED, "DK_8899"));
+
+        // 2. Real consumer mice, keyboards, gamepads, watches, and classic audio headsets stay excluded
+        assertFalse(KeySetupAdvisor.shouldIncludeBondedKeyCandidate(
+                BrandConfig.ZEEKR, BluetoothDevice.DEVICE_TYPE_LE,
+                BluetoothClass.Device.Major.PERIPHERAL, "Logitech MX Master 3S"));
+        assertFalse(KeySetupAdvisor.shouldIncludeBondedKeyCandidate(
+                BrandConfig.ZEEKR, BluetoothDevice.DEVICE_TYPE_LE,
+                BluetoothClass.Device.Major.PERIPHERAL, "Magic Keyboard"));
+        assertFalse(KeySetupAdvisor.shouldIncludeBondedKeyCandidate(
+                BrandConfig.ZEEKR, BluetoothDevice.DEVICE_TYPE_DUAL,
+                BluetoothClass.Device.Major.PERIPHERAL, "Xbox Wireless Controller"));
+        assertFalse(KeySetupAdvisor.shouldIncludeBondedKeyCandidate(
+                BrandConfig.ZEEKR, BluetoothDevice.DEVICE_TYPE_LE,
+                BluetoothClass.Device.Major.WEARABLE, "HUAWEI WATCH 3 Pro"));
+        assertFalse(KeySetupAdvisor.shouldIncludeBondedKeyCandidate(
+                BrandConfig.ZEEKR, BluetoothDevice.DEVICE_TYPE_CLASSIC,
+                BluetoothClass.Device.Major.AUDIO_VIDEO, "Sony WH-1000XM5"));
+
+        // 3. Low-energy ACL connection fallback admits LE & HID PERIPHERAL while rejecting classic car audio
+        assertTrue(BleCarTransport.isEligibleForLowEnergyAclFallback(
+                BluetoothDevice.DEVICE_TYPE_LE, BluetoothClass.Device.Major.UNCATEGORIZED));
+        assertTrue(BleCarTransport.isEligibleForLowEnergyAclFallback(
+                BluetoothDevice.DEVICE_TYPE_DUAL, BluetoothClass.Device.Major.PERIPHERAL));
+        assertFalse(BleCarTransport.isEligibleForLowEnergyAclFallback(
+                BluetoothDevice.DEVICE_TYPE_CLASSIC, BluetoothClass.Device.Major.AUDIO_VIDEO));
+        assertFalse(BleCarTransport.isEligibleForLowEnergyAclFallback(
+                BluetoothDevice.DEVICE_TYPE_DUAL, BluetoothClass.Device.Major.AUDIO_VIDEO));
+
+        // 4. Pinned visibility keeps a paired non-advertising car key (ranked #14 behind 13 noisy garage beacons) visible!
+        List<Integer> visible = KeySetupAdvisor.selectVisibleCandidateIndices(
+                16, 8, false, idx -> idx == 13);
+        assertEquals(List.of(0, 1, 2, 3, 4, 5, 6, 7, 13), visible);
+
+        List<Integer> expanded = KeySetupAdvisor.selectVisibleCandidateIndices(
+                16, 8, true, idx -> idx == 13);
+        assertEquals(16, expanded.size());
+
+        assertTrue(KeySetupAdvisor.candidateSignalHint(-127, false, true).contains("本机已配对"));
     }
 
     @Test

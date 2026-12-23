@@ -1,19 +1,24 @@
 package com.otrong.carcontrol.phone;
 
+import android.bluetooth.BluetoothClass;
+import android.bluetooth.BluetoothDevice;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.IntPredicate;
 
 /**
  * Pure UX decision helpers for Bluetooth Key 2.0:
- * (1) Smart brand BLE candidate scoring & vehicle recommendation badges,
+ * (1) Smart brand BLE candidate scoring, paired HID/BLE key admission, & pinned visibility,
  * (2) 3-preset human-readable distance tiers & live 3-second RSSI median stand-here calibration
  *     with automatic walk-away lock hysteresis pushing, and
  * (3) Quick car-wash pause countdown & onboarding step labels.
  */
 final class KeySetupAdvisor {
     static final int RECOMMENDED_HYSTERESIS_DBM = 10;
+    private static final int MAX_PINNED_OVERFLOW_CANDIDATES = 8;
 
     enum DistancePreset {
         CLOSE("贴身 (1–2米)", "适合过道旁或紧凑车位，防路过误开", -68, -80),
@@ -83,8 +88,11 @@ final class KeySetupAdvisor {
 
     private static final List<String> NON_CAR_PERIPHERAL_TOKENS = List.of(
             "airpods", "earbuds", "buds", "headphone", "headset", "watch", "mi band", "smart band",
-            "amazfit", "garmin", "coros", "pencil", "mouse", "keyboard", "gamepad", "controller",
-            "printer", "tv ", "bravia", "mi tv", "soundbar", "homepod", "tile", "airtag"
+            "amazfit", "garmin", "coros", "pencil", "stylus", "mouse", "keyboard", "gamepad", "joystick",
+            "pro controller", "wireless controller", "xbox", "dualshock", "dualsense", "joy-con",
+            "logitech", "razer", "keychron",
+            "printer", "tv ", "bravia", "mi tv", "soundbar", "homepod", "tile", "airtag",
+            "手环", "手表", "耳机", "鼠标", "键盘", "手柄"
     );
 
     private static final List<String> GENERIC_VEHICLE_BLE_TOKENS = List.of(
@@ -180,6 +188,68 @@ final class KeySetupAdvisor {
         return false;
     }
 
+    /**
+     * Determines whether a system-bonded {@link BluetoothDevice} should be surfaced as a BLE key
+     * candidate even when it stops broadcasting advertisements after pairing/connecting.
+     *
+     * <p>Crucially, BLE HID car keys report {@link BluetoothClass.Device.Major#PERIPHERAL} (0x0500)
+     * so they can leverage OS auto-reconnect; we MUST admit {@code PERIPHERAL} unless its name
+     * clearly belongs to a consumer mouse/keyboard/stylus/gamepad.
+     */
+    static boolean shouldIncludeBondedKeyCandidate(BrandConfig brand, int deviceType,
+                                                   int majorDeviceClass, String name) {
+        if (isLikelyNonCarPeripheralName(name)) return false;
+        boolean brandMatched = matchesBrandKeyName(brand, name);
+        if (majorDeviceClass == BluetoothClass.Device.Major.WEARABLE
+                || majorDeviceClass == BluetoothClass.Device.Major.IMAGING
+                || majorDeviceClass == BluetoothClass.Device.Major.TOY
+                || majorDeviceClass == BluetoothClass.Device.Major.HEALTH
+                || majorDeviceClass == BluetoothClass.Device.Major.COMPUTER
+                || majorDeviceClass == BluetoothClass.Device.Major.PHONE) {
+            return false;
+        }
+        if (majorDeviceClass == BluetoothClass.Device.Major.AUDIO_VIDEO && !brandMatched) {
+            return false;
+        }
+        if (deviceType == BluetoothDevice.DEVICE_TYPE_CLASSIC) {
+            return brandMatched || majorDeviceClass == BluetoothClass.Device.Major.PERIPHERAL;
+        }
+        return true;
+    }
+
+    /**
+     * Selects visible candidate indices from a score-sorted list: always shows the top
+     * {@code defaultLimit} candidates PLUS pins any bonded/connected vehicle candidates that fell
+     * below {@code defaultLimit} because they stopped advertising ({@code rssi = -127}) in a noisy
+     * parking garage.
+     */
+    static List<Integer> selectVisibleCandidateIndices(int totalSorted,
+                                                       int defaultLimit,
+                                                       boolean showAll,
+                                                       IntPredicate pinnedBondedOrConnected) {
+        if (totalSorted <= 0) return List.of();
+        int cap = Math.max(1, defaultLimit);
+        if (showAll || totalSorted <= cap) {
+            List<Integer> all = new ArrayList<>(totalSorted);
+            for (int i = 0; i < totalSorted; i++) all.add(i);
+            return List.copyOf(all);
+        }
+        List<Integer> selected = new ArrayList<>(cap + MAX_PINNED_OVERFLOW_CANDIDATES);
+        for (int i = 0; i < cap; i++) {
+            selected.add(i);
+        }
+        if (pinnedBondedOrConnected != null) {
+            int extra = 0;
+            for (int i = cap; i < totalSorted && extra < MAX_PINNED_OVERFLOW_CANDIDATES; i++) {
+                if (pinnedBondedOrConnected.test(i)) {
+                    selected.add(i);
+                    extra++;
+                }
+            }
+        }
+        return List.copyOf(selected);
+    }
+
     static boolean matchesBrandKeyName(BrandConfig brand, String rawName) {
         if (rawName == null || rawName.isBlank() || isLikelyNonCarPeripheralName(rawName)) return false;
         String lower = rawName.trim().toLowerCase(Locale.ROOT);
@@ -255,10 +325,17 @@ final class KeySetupAdvisor {
     }
 
     static String candidateSignalHint(int rssi, boolean connectedGatt) {
+        return candidateSignalHint(rssi, connectedGatt, false);
+    }
+
+    static String candidateSignalHint(int rssi, boolean connectedGatt, boolean bonded) {
         if (rssi > -127 && rssi < 0) {
             return shortMeterHint(rssi) + " (" + rssi + " dBm)";
         }
-        return connectedGatt ? "当前已直连 BLE" : "已记录设备";
+        if (connectedGatt) {
+            return "当前已直连 BLE";
+        }
+        return bonded ? "本机已配对（连车停播时可直接点选）" : "已记录设备";
     }
 
     static String washQuickButtonLabel(long washState, int configuredMinutes, long nowWallMs) {

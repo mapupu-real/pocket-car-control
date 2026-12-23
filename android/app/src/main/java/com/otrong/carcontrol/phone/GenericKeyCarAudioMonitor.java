@@ -203,7 +203,11 @@ final class GenericKeyCarAudioMonitor {
                 }
             }
         };
-        boundContext.registerReceiver(receiver, filter);
+        if (Build.VERSION.SDK_INT >= 33) {
+            boundContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
+        } else {
+            boundContext.registerReceiver(receiver, filter);
+        }
     }
 
     void pollNow(long nowElapsedMs) {
@@ -224,7 +228,6 @@ final class GenericKeyCarAudioMonitor {
                 BluetoothDevice device = safeRemoteDevice(adapter, targetAddress);
                 boolean proxyUp = isProfileProxyConnected();
                 boolean deviceUp = queryDeviceConnectedFallback(manager, device);
-                live = proxyUp || deviceUp || aclActive;
                 if (!proxyUp && !deviceUp) aclActive = false;
                 live = proxyUp || deviceUp;
             }
@@ -319,16 +322,21 @@ final class GenericKeyCarAudioMonitor {
         return true;
     }
 
-    @SuppressLint("MissingPermission")
-    static boolean queryDeviceConnectedFallback(BluetoothManager manager, BluetoothDevice device) {
+    static boolean isReflectiveAclConnected(BluetoothDevice device) {
         if (device == null) return false;
         try {
             Method method = BluetoothDevice.class.getMethod("isConnected");
             Object value = method.invoke(device);
-            if (value instanceof Boolean isConn && isConn) return true;
+            return value instanceof Boolean isConn && isConn;
         } catch (ReflectiveOperationException | RuntimeException ignored) {
-            // Fall through to BluetoothManager profile check.
+            return false;
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    static boolean queryDeviceConnectedFallback(BluetoothManager manager, BluetoothDevice device) {
+        if (device == null) return false;
+        if (isReflectiveAclConnected(device)) return true;
         if (manager == null) return false;
         try {
             if (manager.getConnectionState(device, BluetoothProfile.GATT) == BluetoothProfile.STATE_CONNECTED) {

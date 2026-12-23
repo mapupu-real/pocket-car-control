@@ -66,6 +66,8 @@ final class GalaxyUnlockProfileDialogs {
     private final List<Integer> liveRssiWindow = new ArrayList<>();
     private BluetoothLeScanner liveCalibScanner;
     private ScanCallback liveCalibCallback;
+    private GalaxyConnectedRssi liveCalibConnectedRssi;
+    private long lastLiveBroadcastAtMs = -1L;
     private Runnable livePollTick;
     private Runnable afterLocationPermission;
     private int listScrollY;
@@ -937,6 +939,15 @@ final class GalaxyUnlockProfileDialogs {
                     stopLiveCalibrationSampler();
                     return;
                 }
+                if (liveCalibConnectedRssi != null && currentMonitoringSignal(app) == null) {
+                    long nowElapsed = android.os.SystemClock.elapsedRealtime();
+                    boolean noRecentAd = lastLiveBroadcastAtMs < 0L || (nowElapsed - lastLiveBroadcastAtMs) > 3_000L;
+                    BluetoothManager mgr = activity.getSystemService(BluetoothManager.class);
+                    BluetoothAdapter adp = mgr == null ? null : mgr.getAdapter();
+                    if (adp != null && adp.isEnabled()) {
+                        liveCalibConnectedRssi.update(adp, nowElapsed, noRecentAd, () -> true);
+                    }
+                }
                 refreshLabel.run();
                 liveHandler.postDelayed(this, 1_000L);
             }
@@ -949,7 +960,19 @@ final class GalaxyUnlockProfileDialogs {
         }
         BluetoothManager manager = activity.getSystemService(BluetoothManager.class);
         BluetoothAdapter btAdapter = manager == null ? null : manager.getAdapter();
-        BluetoothLeScanner scanner = (btAdapter != null && btAdapter.isEnabled()) ? btAdapter.getBluetoothLeScanner() : null;
+        if (btAdapter == null || !btAdapter.isEnabled()) return;
+
+        String connectedKeyAddr = resolveConnectedCalibrationAddress(manager, btAdapter, boundProfile);
+        if (!connectedKeyAddr.isEmpty()) {
+            liveCalibConnectedRssi = new GalaxyConnectedRssi(activity, liveHandler, connectedKeyAddr, (rssi, at) -> {
+                pushLiveRssiSample(rssi);
+                refreshLabel.run();
+            });
+            liveCalibConnectedRssi.setPollIntervalMs(GalaxyKeyPowerSavePolicy.NORMAL_CONNECTED_RSSI_INTERVAL_MS);
+            liveCalibConnectedRssi.update(btAdapter, android.os.SystemClock.elapsedRealtime(), true, () -> true);
+        }
+
+        BluetoothLeScanner scanner = btAdapter.getBluetoothLeScanner();
         if (scanner == null) return;
         GenericKeyBroadcastParser.StickyNameCache cache = new GenericKeyBroadcastParser.StickyNameCache();
         ScanCallback cb = new ScanCallback() {
@@ -964,6 +987,7 @@ final class GalaxyUnlockProfileDialogs {
                 GenericKeyBroadcastParser.ParsedAd parsed = GenericKeyBroadcastParser.parseScanResult(result, cache);
                 if (boundProfile.matchesAdvertisement(addr, parsed.name())) {
                     liveHandler.post(() -> {
+                        lastLiveBroadcastAtMs = android.os.SystemClock.elapsedRealtime();
                         pushLiveRssiSample(result.getRssi());
                         refreshLabel.run();
                     });
@@ -977,7 +1001,11 @@ final class GalaxyUnlockProfileDialogs {
                     .build();
             liveCalibScanner = scanner;
             liveCalibCallback = cb;
-            scanner.startScan(List.of(new ScanFilter.Builder().build()), scanSettings, cb);
+            try {
+                scanner.startScan(null, scanSettings, cb);
+            } catch (RuntimeException vendorRequiresFilterList) {
+                scanner.startScan(List.of(new ScanFilter.Builder().build()), scanSettings, cb);
+            }
         } catch (RuntimeException ignored) {
             liveCalibScanner = null;
             liveCalibCallback = null;
@@ -1003,6 +1031,24 @@ final class GalaxyUnlockProfileDialogs {
         return app.lynkKey.signal();
     }
 
+    @SuppressLint("MissingPermission")
+    private static String resolveConnectedCalibrationAddress(BluetoothManager manager,
+                                                             BluetoothAdapter btAdapter,
+                                                             GenericKeyProfile profile) {
+        if (manager == null || btAdapter == null || profile == null) return "";
+        for (String addr : profile.knownKeyAddresses()) {
+            if (!BluetoothAdapter.checkBluetoothAddress(addr)) continue;
+            try {
+                android.bluetooth.BluetoothDevice dev = btAdapter.getRemoteDevice(addr);
+                if (BleCarTransport.isLowEnergyDeviceConnected(manager, dev)) {
+                    return addr;
+                }
+            } catch (RuntimeException ignored) {
+            }
+        }
+        return "";
+    }
+
     private GenericKeyProfile currentBoundPickerProfile(GarageApp app) {
         if (galaxy) {
             GalaxyProximity gp = app.loadedCarKey();
@@ -1021,6 +1067,11 @@ final class GalaxyUnlockProfileDialogs {
             livePollTick = null;
         }
         liveRssiWindow.clear();
+        lastLiveBroadcastAtMs = -1L;
+        if (liveCalibConnectedRssi != null) {
+            liveCalibConnectedRssi.stop();
+            liveCalibConnectedRssi = null;
+        }
         BluetoothLeScanner scanner = liveCalibScanner;
         ScanCallback cb = liveCalibCallback;
         liveCalibScanner = null;
