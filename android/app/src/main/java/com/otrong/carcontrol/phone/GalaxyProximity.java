@@ -272,8 +272,16 @@ final class GalaxyProximity {
         return matchesCardSignature(previous) && !conflictsWithBoundName(peer.name());
     }
 
+    static boolean isSameVehicleName(String savedName, GalaxyKeyPeer peer) {
+        if (peer == null) return false;
+        return peer.matchesFullVehicleName(savedName)
+                || (peer.lowEnergy()
+                        && GalaxyKeyPeer.isGenericGeelyAutoName(savedName)
+                        && GalaxyKeyPeer.isGenericGeelyAutoName(peer.name()));
+    }
+
     boolean isSameNamedNewAddress(Binding previous, GalaxyKeyPeer peer) {
-        return previous != null && !previous.address().equals(peer.address()) && peer.matchesFullVehicleName(savedDeviceName());
+        return previous != null && !previous.address().equals(peer.address()) && isSameVehicleName(savedDeviceName(), peer);
     }
 
     boolean canAutoConfirmConnectedPeer(Binding previous, GalaxyKeyPeer peer) {
@@ -286,7 +294,7 @@ final class GalaxyProximity {
         boolean officialReady = app.voiceListenerConnected() && app.galaxyKeyNotifications.ready();
         return (addresses != null && addresses.canRestore(peer, savedDeviceName(), officialConfirms))
                 || officialConfirms
-                || peer.matchesFullVehicleName(savedDeviceName())
+                || isSameVehicleName(savedDeviceName(), peer)
                 || officialReady;
     }
 

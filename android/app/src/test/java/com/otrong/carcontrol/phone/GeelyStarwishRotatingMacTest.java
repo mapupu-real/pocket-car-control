@@ -257,4 +257,20 @@ public final class GeelyStarwishRotatingMacTest {
                     default -> throw new UnsupportedOperationException(method.getName());
                 });
     }
+
+    @Test public void isSameVehicleNameSupportsGeelyAutoCrossSpellingWithoutWeakeningVinMatching() {
+        var gattAuto = new GalaxyKeyPeer("11:22:33:44:55:66", "GeelyAuto", true);
+        var bleAuto = new GalaxyKeyPeer("11:22:33:44:55:66", "Geely_Auto", true);
+        var classicAuto = new GalaxyKeyPeer("11:22:33:44:55:66", "GeelyAuto", false);
+        var galaxy464 = new GalaxyKeyPeer("11:22:33:44:55:66", "GeelyVehicle464", true);
+        var galaxy999 = new GalaxyKeyPeer("11:22:33:44:55:66", "GeelyVehicle999", true);
+
+        assertTrue(GalaxyProximity.isSameVehicleName("Geely_Auto", gattAuto));
+        assertTrue(GalaxyProximity.isSameVehicleName("GeelyAuto", bleAuto));
+        assertTrue(GalaxyProximity.isSameVehicleName("GeelyVehicle464", galaxy464));
+
+        assertFalse(GalaxyProximity.isSameVehicleName("Geely_Auto", classicAuto));
+        assertFalse(GalaxyProximity.isSameVehicleName("GeelyVehicle464", galaxy999));
+        assertFalse(GalaxyProximity.isSameVehicleName("GeelyVehicle464", bleAuto));
+    }
 }
