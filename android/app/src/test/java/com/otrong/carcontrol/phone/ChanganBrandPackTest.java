@@ -53,7 +53,10 @@ public final class ChanganBrandPackTest {
         assertEquals("tv_update", pack.time());
         assertNull(pack.owner());
         var controls = pack.controls();
+        assertEquals(3, pack.version());
+        assertEquals(203, pack.minPhoneVersionCode());
         assertEquals("icon_buttons", controls.profile());
+        assertTrue(controls.foregroundLaunch());
         assertTrue(controls.isIconButtons());
         assertFalse(controls.isLiAuto());
         assertTrue(controls.minutePrecision());
@@ -271,5 +274,18 @@ public final class ChanganBrandPackTest {
         assertEquals(Integer.valueOf(143), status.electricKm());
         assertNull(status.fuelKm());
         assertEquals("指令执行失败", status.motion());
+    }
+
+    @Test public void foregroundLaunchFlagIsBackwardCompatibleWithV2AndDeclaredInV3() throws Exception {
+        Path dir = List.of("../../brand-packs", "../brand-packs", "brand-packs").stream()
+                .map(Path::of).filter(Files::isDirectory).findFirst().orElseThrow();
+        BrandPack v2 = BrandPackStore.verified(Files.readAllBytes(dir.resolve("changan-v2.brandpack")));
+        assertEquals(2, v2.version());
+        assertFalse(v2.controls().foregroundLaunch());
+
+        BrandPack v3 = BrandPackStore.verified(Files.readAllBytes(dir.resolve("changan-v3.brandpack")));
+        assertEquals(3, v3.version());
+        assertEquals(203, v3.minPhoneVersionCode());
+        assertTrue(v3.controls().foregroundLaunch());
     }
 }
