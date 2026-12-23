@@ -1,5 +1,6 @@
 package com.otrong.carcontrol.phone;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -234,7 +235,7 @@ final class DemoVehicleSimulator {
                     LynkWidgetIcons.Kind.FIND,
                     null,
                     "");
-            return Map.copyOf(map);
+            return Collections.unmodifiableMap(map);
         }
 
         putStandardControl(map, active, CarAction.LOCK, "demo_lock",
@@ -262,7 +263,7 @@ final class DemoVehicleSimulator {
                 null,
                 "",
                 "寻车");
-        return Map.copyOf(map);
+        return Collections.unmodifiableMap(map);
     }
 
     PhoneCockpitCard.Model compileCockpitModel(BrandConfig brand,
