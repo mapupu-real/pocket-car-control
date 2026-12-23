@@ -50,17 +50,15 @@ public final class ForthingBrandPackTest {
         assertEquals(240, previewInfo.height());
 
         byte[] rawJson = Files.readAllBytes(dir.resolve("forthing.json"));
-        BrandPack pack = BrandPack.parse(new JSONObject(new String(rawJson, StandardCharsets.UTF_8)));
         Path signed = dir.resolve("forthing-v1.brandpack");
-        if (Files.isRegularFile(signed)) {
-            byte[] signedBytes = Files.readAllBytes(signed);
-            String kid = new JSONObject(new String(signedBytes, StandardCharsets.UTF_8)).getString("kid");
-            assertTrue(BrandPackStore.trustedKeyIds().contains(kid));
-            BrandPack verified = BrandPackStore.verified(signedBytes);
-            assertEquals(BrandPack.parse(new JSONObject(new String(rawJson, StandardCharsets.UTF_8)), verified.payloadSha256()),
-                    verified);
-            pack = verified;
-        }
+        assertTrue(Files.isRegularFile(signed));
+        byte[] signedBytes = Files.readAllBytes(signed);
+        String kid = new JSONObject(new String(signedBytes, StandardCharsets.UTF_8)).getString("kid");
+        assertEquals("50d365f3cdc03364", kid);
+        assertTrue(BrandPackStore.trustedKeyIds().contains(kid));
+        BrandPack pack = BrandPackStore.verified(signedBytes);
+        assertEquals(BrandPack.parse(new JSONObject(new String(rawJson, StandardCharsets.UTF_8)), pack.payloadSha256()),
+                pack);
 
         assertEquals("FORTHING", pack.id());
         assertEquals("东风风行", pack.name());
