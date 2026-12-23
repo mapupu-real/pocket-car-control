@@ -163,4 +163,22 @@ public final class WearableCardModelTest {
         assertTrue(WearableCardModel.isDeviceTileHighlighted(
                 WearDeviceMode.ZEPP_OS, "", "", false, true, true));
     }
+
+    @Test public void blueOsChannelCopyAndInstallGuideExposeOrbitVAndLiteEntry() {
+        String unboundDesc = WearableCardModel.blueOsChannelDescription(false, "", "");
+        assertTrue(unboundDesc.contains("OrbitV"));
+        assertTrue(unboundDesc.contains("Lite"));
+        assertEquals("选择要连接的蓝河手表 / 安装说明", WearableCardModel.blueOsPrimaryButtonLabel(false));
+
+        String boundDesc = WearableCardModel.blueOsChannelDescription(true, "vivo WATCH 6", "等待连接");
+        assertTrue(boundDesc.contains("已绑定：vivo WATCH 6"));
+        assertTrue(boundDesc.contains("等待连接"));
+        assertTrue(boundDesc.contains("OrbitV"));
+        assertEquals("管理蓝河手表（重连 / 安装说明 / 解绑）", WearableCardModel.blueOsPrimaryButtonLabel(true));
+
+        assertTrue(WearableCardModel.BLUEOS_INSTALL_GUIDE_MESSAGE.contains("车控安装助手暂不支持"));
+        assertTrue(WearableCardModel.BLUEOS_INSTALL_GUIDE_MESSAGE.contains("vivo 运动健康"));
+        assertTrue(WearableCardModel.BLUEOS_INSTALL_GUIDE_MESSAGE.contains("OrbitV"));
+        assertTrue(WearableCardModel.BLUEOS_INSTALL_GUIDE_MESSAGE.contains("Lite"));
+    }
 }

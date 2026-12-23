@@ -6,6 +6,17 @@ package com.otrong.carcontrol.phone;
  */
 final class WearableCardModel {
     private static final String DIAL_BUTTON_PREFIX = "自定义穿戴表盘 · ";
+    static final String BLUEOS_INSTALL_GUIDE_MESSAGE =
+            "车控安装助手暂不支持直接推送 vivo / iQOO 蓝河手表（.rpk），请按以下 3 步安装表端「腕上车控」：\n\n"
+                    + "1. 下载安装包：\n"
+                    + "   • 点击下方「前往官网下载」，选择蓝河手表完整版或 Lite 轻量流畅版（.rpk）；\n"
+                    + "   • 若完整版滑动卡顿或表端存储紧张，推荐优先选择 Lite 轻量流畅版（同包名可直接覆盖切换）。\n\n"
+                    + "2. 使用 OrbitV 推送安装：\n"
+                    + "   • 先在手机系统设置中「强行停止」后台「vivo 运动健康」；\n"
+                    + "   • 打开 OrbitV 连接手表并选择刚下载的 .rpk 完成安装；\n"
+                    + "   • 安装完成后重新打开「vivo 运动健康」即可恢复日常连接。\n\n"
+                    + "3. 绑定并启动通信：\n"
+                    + "   • 先在手表打开「腕上车控」，再回到口袋车控绑定该手表并保持通信服务运行。";
 
     private WearableCardModel() {}
 
@@ -149,5 +160,20 @@ final class WearableCardModel {
         if (effective == WearDeviceMode.BLUEOS && !blueOsBound) return true;
         if (effective == WearDeviceMode.ZEPP_OS && (!zeppBound || zeppPendingPair)) return true;
         return false;
+    }
+
+    static String blueOsChannelDescription(boolean bound, String targetSummary, String status) {
+        if (bound) {
+            String summary = targetSummary == null ? "" : targetSummary.trim();
+            String statusLine = status == null ? "" : status.trim();
+            return "已绑定：" + (summary.isEmpty() ? "蓝河手表" : summary)
+                    + (statusLine.isEmpty() ? "" : "\n" + statusLine)
+                    + "\n如手表尚未出现「腕上车控」，请在下方查看安装说明并用 OrbitV 推送标准版或 Lite 版 RPK";
+        }
+        return "请先在系统蓝牙或 vivo 运动健康配对手表，再用 OrbitV 安装蓝河版 RPK（标准版 / Lite），最后点击下方绑定";
+    }
+
+    static String blueOsPrimaryButtonLabel(boolean bound) {
+        return bound ? "管理蓝河手表（重连 / 安装说明 / 解绑）" : "选择要连接的蓝河手表 / 安装说明";
     }
 }
