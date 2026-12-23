@@ -360,13 +360,14 @@ final class PhoneCockpitCard extends LinearLayout {
         }
         if (sourceIds.isEmpty()) return List.of();
 
+        boolean hasDedicatedUnlockControl = controls.containsKey(CarAction.UNLOCK);
         List<String> visibleIds = orderAndFilterCockpitActions(sourceIds, profile);
         List<TileModel> result = new ArrayList<>(visibleIds.size());
         for (String id : visibleIds) {
             CarAction slotAction = CarAction.fromId(id);
             if (slotAction == null) continue;
             BrandAdapter.Control ctrl = controls.get(slotAction);
-            result.add(compileSingleTile(brand, profile, slotAction, ctrl, switchStateCheck));
+            result.add(compileSingleTile(brand, profile, slotAction, ctrl, switchStateCheck, hasDedicatedUnlockControl));
         }
         return List.copyOf(result);
     }
@@ -434,7 +435,8 @@ final class PhoneCockpitCard extends LinearLayout {
             WearDialConfig.BrandProfile profile,
             CarAction slotAction,
             BrandAdapter.Control ctrl,
-            boolean switchStateCheck) {
+            boolean switchStateCheck,
+            boolean hasDedicatedUnlockControl) {
         boolean directionUnknownBypass = !switchStateCheck && GarageApp.isDirectionUnknownBlock(ctrl);
         boolean ready = ctrl != null && ctrl.target() != null && (ctrl.ready() || directionUnknownBypass);
 
@@ -463,8 +465,11 @@ final class PhoneCockpitCard extends LinearLayout {
             subtitle = "同步中";
         } else if (isLockTile) {
             String lockState = ctrl != null && ctrl.target() != null ? ctrl.target().lockState() : "";
-            boolean dedicatedStaticLock = MiHomeVoice.usesDedicatedUnlockButton(brand) && lockState.isEmpty();
-            if (!dedicatedStaticLock) {
+            boolean dedicatedStaticLock = (MiHomeVoice.usesDedicatedUnlockButton(brand) || hasDedicatedUnlockControl)
+                    && lockState.isEmpty();
+            if (dedicatedStaticLock) {
+                unlockedIcon = slotAction == CarAction.UNLOCK;
+            } else {
                 if (dir == ControlDirection.LOCK || "on".equals(slotState)
                         || WidgetTree.UNLOCKED.equalsIgnoreCase(lockState)) {
                     active = true;

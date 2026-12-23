@@ -36,7 +36,7 @@ final class ProximityMonitorRuntime {
     static final long WAKE_RENEW_MS = 8_000L;
     static final long DISCONNECT_LOCK_GRACE_MS = 12_000L;
     static final long DISCONNECT_NEAR_MAX_AGE_MS = 20_000L;
-    static final String CHARGING_PAUSED_STATUS = "充电中 · 自动解闭锁已暂停";
+    static final String CHARGING_PAUSED_STATUS = "手机充电中 · 自动解闭锁已暂停";
     static final String CAR_AUDIO_IN_CABIN_STATUS = "车机蓝牙已连接 · 在车防误锁生效中";
     static final String CAR_AUDIO_DISCONNECTED_VERIFYING_STATUS = "车机蓝牙刚断开 · 正在确认离车补锁条件";
     static final String ACTION_TOGGLE_WASH = "com.otrong.carcontrol.phone.MONITOR_TOGGLE_WASH";
