@@ -336,6 +336,11 @@ export function createWearGarageSession(options) {
     view.activeThemeMode = activeTheme.mode
     view.activeThemeVariant = activeTheme.variant
     view.showTitle = !(dialConfig && dialConfig.title === false)
+    view.showSettings = !(dialConfig && dialConfig.settings === false)
+    if (!view.showSettings && view.settingsOpen && !view.needsPairingCard) {
+      view.settingsOpen = false
+      view.themeEditorOpen = false
+    }
     view.textScale = dialConfig && (dialConfig.scale === 'S' || dialConfig.scale === 'L') ? dialConfig.scale : 'M'
     view.hapticsEnabled = hapticsEnabled
     view.longPressEnabled = triggerMode === 'long_press'

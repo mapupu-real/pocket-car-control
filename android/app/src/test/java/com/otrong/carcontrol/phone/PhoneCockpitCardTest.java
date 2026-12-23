@@ -317,4 +317,27 @@ public final class PhoneCockpitCardTest {
         assertEquals("12-23 13:20", PhoneCockpitCard.formatUpdatedText("更新于： 12-23 13:20", true));
         assertEquals("更新于 08.04 12:00", PhoneCockpitCard.formatUpdatedText("更新于 08.04 12:00", false));
     }
+
+    @Test
+    public void horizontalPagerSnapAndViewportHeightInterpolationHonorFlingAndDragThresholds() {
+        // From Page 0 (native cockpit, startOffset = 0f):
+        // Short drag (< 28%) snaps back to cockpit (false); deliberate drag (>= 28%) snaps to official card (true)
+        assertFalse(PhoneCockpitCard.shouldSnapToOfficialPage(0f, 0.22f, 0f, 600f));
+        assertTrue(PhoneCockpitCard.shouldSnapToOfficialPage(0f, 0.30f, 0f, 600f));
+        // Fast left swipe (vx < -minFling) snaps to official even on short travel
+        assertTrue(PhoneCockpitCard.shouldSnapToOfficialPage(0f, 0.14f, -850f, 600f));
+        // Fast right reversal (vx >= +minFling) snaps back to cockpit even past 50%
+        assertFalse(PhoneCockpitCard.shouldSnapToOfficialPage(0f, 0.62f, 920f, 600f));
+
+        // From Page 1 (official card, startOffset = 1f):
+        // Short right drag (> 72% offset) stays on official (true); >= 28% right drag (<= 0.72f) snaps to cockpit (false)
+        assertTrue(PhoneCockpitCard.shouldSnapToOfficialPage(1f, 0.80f, 0f, 600f));
+        assertFalse(PhoneCockpitCard.shouldSnapToOfficialPage(1f, 0.70f, 0f, 600f));
+        assertFalse(PhoneCockpitCard.shouldSnapToOfficialPage(1f, 0.88f, 820f, 600f));
+
+        // Smooth viewport height interpolation between cockpit card height and official widget height
+        assertEquals(540, PhoneCockpitCard.interpolateCardViewportHeight(540, 420, 0f));
+        assertEquals(480, PhoneCockpitCard.interpolateCardViewportHeight(540, 420, 0.5f));
+        assertEquals(420, PhoneCockpitCard.interpolateCardViewportHeight(540, 420, 1f));
+    }
 }

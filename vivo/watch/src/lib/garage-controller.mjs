@@ -99,6 +99,7 @@ export function createGarageController(options) {
     roundCarImage: '',
     showCarImage: false,
     showTitle: true,
+    showSettings: true,
     textScale: 'M',
     vehicleName: '我的座驾',
     connectionText: '等待连接',
@@ -108,6 +109,7 @@ export function createGarageController(options) {
     heroCompact: false,
     motion: '',
     motionDotColor: '#8999a6',
+    photoMotionDotColor: '#8999a6',
     energyItems: [],
     updatedText: '点此连接刷新',
     isCached: false,
@@ -204,6 +206,7 @@ export function createGarageController(options) {
       view.roundCarImage = ''
       view.showCarImage = false
       view.motionDotColor = resolveMotionDot(view.motion, isDay)
+      view.photoMotionDotColor = resolveMotionDot(view.motion, false)
       view.heroCompact = view.heroValue.length >= 4
       view.autoExitEnabled = autoExitEnabled
       view.autoExitSeconds = autoExitSeconds > 0 ? autoExitSeconds : 30

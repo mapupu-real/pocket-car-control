@@ -79,6 +79,7 @@ final class WearDialStudioDialog {
     private boolean draftShowBars;
     private boolean draftShowTitle;
     private boolean draftMinimalMeta;
+    private boolean draftShowSettings;
     private String draftVehicleName;
 
     private byte[] draftCustomPng;
@@ -105,6 +106,7 @@ final class WearDialStudioDialog {
     private Switch showTitleSwitch;
     private Button vehicleNameButton;
     private Switch minimalMetaSwitch;
+    private Switch showSettingsSwitch;
     private ReorderableRows slotRowsView;
     private boolean syncingControls;
 
@@ -136,6 +138,7 @@ final class WearDialStudioDialog {
         this.draftShowBars = profile.showEnergyBars();
         this.draftShowTitle = profile.showTitle();
         this.draftMinimalMeta = profile.minimalMeta();
+        this.draftShowSettings = profile.showSettings();
         this.draftVehicleName = app.vehicleName();
         this.liveControls = app.resolveLiveControlsSnapshot();
 
@@ -287,6 +290,16 @@ final class WearDialStudioDialog {
                     refreshUiState();
                 }), 8);
 
+        showSettingsSwitch = ui.styledSwitch("显示穿戴端设置按钮");
+        ui.add(root, buildSwitchCard(
+                "显示穿戴端设置按钮",
+                "关闭后隐藏手表/手环首页的设置入口，防误触更简洁（未连接异常页仍保留兜底设置）",
+                showSettingsSwitch,
+                checked -> {
+                    draftShowSettings = checked;
+                    refreshUiState();
+                }), 8);
+
         // 4. Per-Brand Control Slots (Order, Show/Hide, Short Name)
         ui.add(root, sectionHeading("车控按钮排序与短名 · " + app.brand.name), 14);
         if (app.brand.readOnly()) {
@@ -366,7 +379,8 @@ final class WearDialStudioDialog {
                 draftMinimalMeta,
                 orderIds,
                 draftHidden,
-                draftLabels);
+                draftLabels,
+                draftShowSettings);
         app.saveWearDialConfig(draftScale, nextProfile, customImageMutated);
         onChanged.run();
         toast.accept("穿戴表盘设置已保存");
@@ -514,7 +528,7 @@ final class WearDialStudioDialog {
                 1L,
                 new WearDialConfig.BrandProfile(
                         draftCarMode, draftHeroMetric, draftShowBars, draftShowTitle, draftMinimalMeta,
-                        List.of(), draftHidden, draftLabels));
+                        List.of(), draftHidden, draftLabels, draftShowSettings));
         WearDialConfig.Snapshot updated = current.applyPreset(preset);
         draftScale = updated.textScale();
         draftCarMode = updated.brandProfile().carMode();
@@ -785,6 +799,9 @@ final class WearDialStudioDialog {
             }
             if (minimalMetaSwitch != null) {
                 minimalMetaSwitch.setChecked(draftMinimalMeta);
+            }
+            if (showSettingsSwitch != null) {
+                showSettingsSwitch.setChecked(draftShowSettings);
             }
             if (previewView != null) {
                 previewView.invalidate();
@@ -1110,7 +1127,7 @@ final class WearDialStudioDialog {
                 }
             }
 
-            // 6. Status dot / minimal meta indicator
+            // 6. Status dot / minimal meta indicator + optional settings badge preview
             float statusY = top + (previewFrame == PreviewFrame.ROUND ? 11 * d : 8 * d);
             paint.setColor(0xff9ae8ce);
             canvas.drawCircle(cx - (draftMinimalMeta || reading.motion().isEmpty() ? 0 : 14 * d),
@@ -1123,6 +1140,22 @@ final class WearDialStudioDialog {
                 String shortMotion = reading.motion().length() > 4
                         ? reading.motion().substring(0, 4) : reading.motion();
                 canvas.drawText(shortMotion, cx - 9 * d, statusY + 2.6f * d, textPaint);
+            }
+            if (draftShowSettings) {
+                if (previewFrame == PreviewFrame.ROUND) {
+                    rect.set(cx - 12 * d, bottom - 11.5f * d, cx + 12 * d, bottom - 4.5f * d);
+                    paint.setColor(0x8824364a);
+                    canvas.drawRoundRect(rect, 3.5f * d, 3.5f * d, paint);
+                    paint.setColor(0xffa7bdd4);
+                    canvas.drawCircle(cx, bottom - 8f * d, 1.4f * d, paint);
+                } else {
+                    float gx = right - (capsule ? 9.5f : 12.5f) * d;
+                    float gy = top + (capsule ? 9.5f : 11f) * d;
+                    paint.setColor(0x9924364a);
+                    canvas.drawCircle(gx, gy, 4.5f * d, paint);
+                    paint.setColor(0xffb8cde0);
+                    canvas.drawCircle(gx, gy, 1.6f * d, paint);
+                }
             }
         }
 

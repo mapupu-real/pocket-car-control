@@ -809,3 +809,48 @@ test('deduplicates unchanged Flash snapshot/prefs writes and avoids redundant st
   assert.equal(setCalls, setsAfterHello + 1, 'identical vehicle reading must NOT rewrite Flash')
   assert.equal(lastRender.heroValue, '500')
 })
+
+test('dial.settings toggle updates showSettings, closes open settings when hidden, and keeps photoMotionDotColor bright on day theme', () => {
+  const h = createHarness({ deviceType: 'watch-round' })
+  h.controller.onShow()
+  h.controller.onConnectionChange(true)
+  h.controller.onPhoneMessage({
+    v: 1,
+    id: h.outbound[0].id,
+    type: 'hello-reply',
+    protocol: 1,
+    phoneApp: '0.8.2',
+    brand: 'GALAXY',
+    brandName: '吉利银河',
+    features: ['confirm', 'cancel', 'refresh']
+  })
+  h.controller.onPhoneMessage({
+    v: 1,
+    id: h.outbound[1].id,
+    type: 'reply',
+    status: 'ready',
+    brand: 'GALAXY',
+    theme: { themeId: 'sky', mode: 'fixed', variant: 'day', dayStartMinute: 360, nightStartMinute: 1080 },
+    dial: { rev: 1, settings: true },
+    mapped: ['lock'],
+    available: ['lock'],
+    vehicle: { totalKm: 1311, electricPercent: 60, fuelKm: 1260, motion: '已驻车', updatedAt: 1700000000000 }
+  })
+  assert.equal(h.getRender().showSettings, true)
+  assert.equal(h.getRender().themeDay, true)
+  assert.notEqual(h.getRender().photoMotionDotColor, h.getRender().motionDotColor)
+
+  h.controller.openSettings()
+  assert.equal(h.getRender().settingsOpen, true)
+
+  h.controller.onPhoneMessage({
+    v: 1,
+    id: 'cfg_no_settings',
+    type: 'config',
+    trigger: 'dialog',
+    haptics: true,
+    dial: { rev: 2, settings: false }
+  })
+  assert.equal(h.getRender().showSettings, false)
+  assert.equal(h.getRender().settingsOpen, false)
+})

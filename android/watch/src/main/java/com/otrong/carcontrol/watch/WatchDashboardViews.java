@@ -148,6 +148,7 @@ final class WatchDashboardViews {
     private String currentMotionLabel = "状态未知";
     private float textScale = 1.0f;
     private boolean showTitle = true;
+    private boolean showSettings = true;
     private boolean lastHasCarBitmap;
 
     private FrameLayout watchRoot;
@@ -210,6 +211,8 @@ final class WatchDashboardViews {
     private TextView controlsRefreshView;
     private TextView emptyView;
     private LinearLayout gridContainer;
+    private View controlsSettingsPill;
+    private View singleSettingsPill;
 
     WatchDashboardViews(Activity activity, ThemeStyles themeStyles, boolean roundScreen, boolean narrowScreen,
                         int controlColumns, WatchProtocol.WatchScale uiScale, boolean initialHaptics,
@@ -314,9 +317,17 @@ final class WatchDashboardViews {
     void applyDial(JSONObject dial) {
         float nextScale = WatchProtocol.textScaleFactor(dial);
         boolean nextTitle = WatchProtocol.dialShowsTitle(dial);
+        boolean nextSettings = WatchProtocol.dialShowsSettings(dial);
         boolean scaleChanged = Math.abs(nextScale - textScale) > 0.001f;
         textScale = nextScale;
         showTitle = nextTitle;
+        showSettings = nextSettings;
+        if (controlsSettingsPill != null) {
+            controlsSettingsPill.setVisibility(showSettings ? View.VISIBLE : View.GONE);
+        }
+        if (singleSettingsPill != null) {
+            singleSettingsPill.setVisibility(showSettings ? View.VISIBLE : View.GONE);
+        }
         if (vehicleNameView != null) {
             vehicleNameView.setVisibility(showTitle ? View.VISIBLE : View.GONE);
             if (scaleChanged) applyTextSize(vehicleNameView, lastHasCarBitmap ? 20 : 22, lastHasCarBitmap ? 14 : 16);
@@ -1180,7 +1191,7 @@ final class WatchDashboardViews {
         fuelSummary = buildEnergyBox("energy-fuel.png", fuelText, fuelFill, FUEL);
         int energyMargin = u(5, narrowScreen ? 4 : 5);
         int availableWidth = activity.getResources().getDisplayMetrics().widthPixels - 2 * sidePadding;
-        int energyWidth = Math.min(u(96, 90), Math.max(1, availableWidth / 2 - 2 * energyMargin));
+        int energyWidth = Math.min(u(122, 118), Math.max(1, availableWidth / 2 - 2 * energyMargin));
         for (View energy : List.of(electricSummary, fuelSummary)) {
             LinearLayout.LayoutParams bounds = new LinearLayout.LayoutParams(energyWidth, -2);
             bounds.setMarginStart(energyMargin);
@@ -1244,7 +1255,7 @@ final class WatchDashboardViews {
         vehicleMotionDot = new View(activity);
         vehicleMotionDot.setBackground(rounded(VehicleMotionColor.of(currentMotionLabel, false), 3));
         vehicleMotionDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        themeStyles.bind(vehicleMotionDot, (view, palette) -> updateMotionDot(view, palette == ThemeStyles.DAY));
+        themeStyles.bind(vehicleMotionDot, (view, palette) -> updateMotionDot(view, false));
         LinearLayout.LayoutParams dotBounds = new LinearLayout.LayoutParams(r(5), r(5));
         dotBounds.setMarginEnd(r(4));
         motion.addView(vehicleMotionDot, dotBounds);
@@ -1313,6 +1324,7 @@ final class WatchDashboardViews {
         page.addView(centerArea, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout settingsPill = new LinearLayout(activity);
+        controlsSettingsPill = settingsPill;
         settingsPill.setOrientation(LinearLayout.HORIZONTAL);
         settingsPill.setGravity(Gravity.CENTER);
         bindSurface(settingsPill, META, 18);
@@ -1400,6 +1412,7 @@ final class WatchDashboardViews {
         page.addView(controlsArea, areaParams);
 
         LinearLayout singleSettings = new LinearLayout(activity);
+        singleSettingsPill = singleSettings;
         singleSettings.setOrientation(LinearLayout.HORIZONTAL);
         singleSettings.setGravity(Gravity.CENTER);
         bindSurface(singleSettings, META, 17);

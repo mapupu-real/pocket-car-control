@@ -159,7 +159,8 @@ final class WearDialConfig {
             boolean minimalMeta,
             List<String> slotOrder,
             Set<String> hiddenActions,
-            Map<String, String> customLabels) {
+            Map<String, String> customLabels,
+            boolean showSettings) {
 
         static final BrandProfile DEFAULT = new BrandProfile(
                 CarMode.AUTO,
@@ -169,7 +170,21 @@ final class WearDialConfig {
                 false,
                 List.of(),
                 Set.of(),
-                Map.of());
+                Map.of(),
+                true);
+
+        BrandProfile(
+                CarMode carMode,
+                HeroMetric heroMetric,
+                boolean showEnergyBars,
+                boolean showTitle,
+                boolean minimalMeta,
+                List<String> slotOrder,
+                Set<String> hiddenActions,
+                Map<String, String> customLabels) {
+            this(carMode, heroMetric, showEnergyBars, showTitle, minimalMeta,
+                    slotOrder, hiddenActions, customLabels, true);
+        }
 
         BrandProfile {
             carMode = carMode == null ? CarMode.AUTO : carMode;
@@ -179,12 +194,20 @@ final class WearDialConfig {
             customLabels = sanitizeCustomLabels(customLabels);
         }
 
+        BrandProfile withShowSettings(boolean nextShowSettings) {
+            if (showSettings == nextShowSettings) return this;
+            return new BrandProfile(
+                    carMode, heroMetric, showEnergyBars, showTitle, minimalMeta,
+                    slotOrder, hiddenActions, customLabels, nextShowSettings);
+        }
+
         boolean isDefault() {
             return carMode == CarMode.AUTO
                     && heroMetric == HeroMetric.AUTO
                     && showEnergyBars
                     && showTitle
                     && !minimalMeta
+                    && showSettings
                     && slotOrder.isEmpty()
                     && hiddenActions.isEmpty()
                     && customLabels.isEmpty();
@@ -200,7 +223,8 @@ final class WearDialConfig {
                     .put("hero", heroMetric.id)
                     .put("bars", showEnergyBars)
                     .put("title", showTitle)
-                    .put("meta", minimalMeta ? "min" : "full");
+                    .put("meta", minimalMeta ? "min" : "full")
+                    .put("settings", showSettings);
             if (!slotOrder.isEmpty()) out.put("order", new JSONArray(slotOrder));
             if (!hiddenActions.isEmpty()) out.put("hidden", new JSONArray(hiddenActions));
             if (!customLabels.isEmpty()) {
@@ -230,6 +254,7 @@ final class WearDialConfig {
             boolean title = obj.optBoolean("title", true);
             boolean minimal = "min".equalsIgnoreCase(obj.optString("meta", "full"))
                     || obj.optBoolean("minimalMeta", false);
+            boolean settings = obj.optBoolean("settings", true);
             List<String> order = readJsonActionList(obj.optJSONArray("order"));
             Set<String> hidden = new LinkedHashSet<>(readJsonActionList(obj.optJSONArray("hidden")));
             Map<String, String> labels = new LinkedHashMap<>();
@@ -243,7 +268,7 @@ final class WearDialConfig {
                     if (!cleaned.isEmpty()) labels.put(key, cleaned);
                 }
             }
-            return new BrandProfile(car, hero, bars, title, minimal, order, hidden, labels);
+            return new BrandProfile(car, hero, bars, title, minimal, order, hidden, labels, settings);
         }
     }
 
@@ -267,17 +292,20 @@ final class WearDialConfig {
                         TextScale.MEDIUM,
                         revision + 1,
                         new BrandProfile(CarMode.AUTO, HeroMetric.AUTO, true, true, false,
-                                brandProfile.slotOrder(), brandProfile.hiddenActions(), brandProfile.customLabels()));
+                                brandProfile.slotOrder(), brandProfile.hiddenActions(), brandProfile.customLabels(),
+                                brandProfile.showSettings()));
                 case BIG_NUMERAL -> new Snapshot(
                         TextScale.LARGE,
                         revision + 1,
                         new BrandProfile(CarMode.OFF, HeroMetric.AUTO, true, true, true,
-                                brandProfile.slotOrder(), brandProfile.hiddenActions(), brandProfile.customLabels()));
+                                brandProfile.slotOrder(), brandProfile.hiddenActions(), brandProfile.customLabels(),
+                                brandProfile.showSettings()));
                 case COMPACT_KEYS -> new Snapshot(
                         TextScale.MEDIUM,
                         revision + 1,
                         new BrandProfile(CarMode.OFF, HeroMetric.AUTO, false, false, true,
-                                brandProfile.slotOrder(), brandProfile.hiddenActions(), brandProfile.customLabels()));
+                                brandProfile.slotOrder(), brandProfile.hiddenActions(), brandProfile.customLabels(),
+                                brandProfile.showSettings()));
             };
         }
 
@@ -290,6 +318,7 @@ final class WearDialConfig {
             if (brandProfile.heroMetric() != HeroMetric.AUTO) tags.add(brandProfile.heroMetric().shortLabel);
             if (!brandProfile.showEnergyBars()) tags.add("无副条");
             if (!brandProfile.showTitle()) tags.add("隐藏车名");
+            if (!brandProfile.showSettings()) tags.add("隐藏设置");
             if (brandProfile.hasSlotCustomization() && tags.size() < 3) tags.add("按键已定制");
             if (tags.isEmpty()) tags.add("已定制");
             int limit = Math.min(3, tags.size());
@@ -304,7 +333,8 @@ final class WearDialConfig {
                     .put("hero", brandProfile.heroMetric().id)
                     .put("bars", brandProfile.showEnergyBars())
                     .put("title", brandProfile.showTitle())
-                    .put("meta", brandProfile.minimalMeta() ? "min" : "full");
+                    .put("meta", brandProfile.minimalMeta() ? "min" : "full")
+                    .put("settings", brandProfile.showSettings());
             if (maxSlots > DEFAULT_HOME_SLOTS) {
                 dial.put("slots", Math.min(MAX_HOME_SLOTS, maxSlots));
             }

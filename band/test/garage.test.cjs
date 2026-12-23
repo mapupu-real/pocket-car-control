@@ -3531,18 +3531,25 @@ test('proactive theme config push switches round-watch built-in daylight wallpap
   assert.equal(link.sent.at(-1).data.type, 'status', 'Day/night flip must immediately pull day-contrasted status/icons')
   assert.equal(link.sent.at(-1).data.themeDay, true)
 
-  // Verify Two-Page Swiper Page 0 & Page 1 render dark daylight ink & day-icons on bright daylight wallpaper
+  // Verify Two-Page Swiper Page 0 keeps crisp light photo ink + subtle day scrim on bare sky-day photo,
+  // while Page 1 frosted pills & tiles use round-surface-day + dark theme-ink-day
   const nodes = walk([link.page.template(link.page)])
+  const mileagePageNode = nodes.find(n => n.classes && n.classes.includes('watch-mileage-page'))
+  assert.ok(mileagePageNode && mileagePageNode.classes.includes('watch-photo-scrim-day'))
   const heroNode = nodes.find(n => n.classes && n.classes.includes('watch-hero'))
-  assert.ok(heroNode && heroNode.classes.includes('theme-ink-day'))
+  assert.ok(heroNode && !heroNode.classes.includes('theme-ink-day'))
+  const heroUnitNode = nodes.find(n => n.classes && n.classes.includes('watch-hero-unit'))
+  assert.ok(heroUnitNode && !heroUnitNode.classes.includes('theme-muted-day'))
   const connTextNode = nodes.find(n => n.classes && n.classes.includes('watch-connection-text'))
-  assert.ok(connTextNode && connTextNode.classes.includes('theme-ink-day'))
+  assert.ok(connTextNode && !connTextNode.classes.includes('theme-ink-day'))
   const topTextNode = nodes.find(n => n.classes && n.classes.includes('watch-top-text'))
   assert.ok(topTextNode && topTextNode.classes.includes('theme-ink-day'))
   const topPillNode = nodes.find(n => n.classes && n.classes.includes('watch-top-pill'))
   assert.ok(topPillNode && topPillNode.classes.includes('round-surface-day'))
+  const settingsPillNode = nodes.find(n => n.classes && n.classes.includes('watch-settings-pill'))
+  assert.ok(settingsPillNode && settingsPillNode.classes.includes('round-surface-day'))
   const chevronNode = nodes.find(n => n.classes && n.classes.includes('watch-next-icon'))
-  assert.equal(chevronNode.src, '/common/day-icons/chevron-down.png')
+  assert.equal(chevronNode.src, '/common/images/chevron-down.png')
 })
 
 test('proactive online-theme config push pre-empts car_image and immediately starts theme_asset sync before 10s screen-off exit', () => {
@@ -3714,4 +3721,75 @@ test('rectangular single-screen car hero centers full-width flow image without 7
   assert.equal(styles.get('square-car-bleed').position, 'absolute')
   assert.equal(styles.get('square-car-bleed').top, '-18px')
   assert.equal(styles.get('square-car-bleed').height, '112px')
+})
+
+test('dial.settings toggle hides and restores settings entry across two-page and single-screen shells while keeping unavailable startup fallback', () => {
+  // 1. Unavailable startup screen always keeps fallback Settings visible even before/without vehicle
+  const unavailableLink = start({
+    native: {
+      '@app-module/system.device': {
+        getInfo({ success }) {
+          success({ screenWidth: 390, screenHeight: 450, screenShape: 'rect' })
+        }
+      }
+    }
+  })
+  unavailableLink.hello()
+  unavailableLink.reply({
+    status: 'widget_missing',
+    dial: { rev: 1, settings: false },
+    mapped: [],
+    available: [],
+    vehicle: {}
+  })
+  assert.equal(unavailableLink.page.homePhase, 'unavailable')
+  assert.equal(unavailableLink.page.showSettings, false)
+  const startupNodes = shellElements(unavailableLink, 'startupScreen')
+  assert.ok(startupNodes.some(n => n.classes && n.classes.includes('startup-button') && n.text === '设置'))
+
+  // 2. Ready flatSingleShell & Two-Page Swiper hide settings button when dial.settings === false and auto-close open settings
+  const rectLink = start({
+    native: {
+      '@app-module/system.device': {
+        getInfo({ success }) {
+          success({ screenWidth: 390, screenHeight: 450, screenShape: 'rect' })
+        }
+      }
+    }
+  })
+  rectLink.hello({ features: ['confirm', 'cancel', 'refresh', 'band_display'] })
+  rectLink.reply({
+    bandDisplay: { twoPage: false, revision: 1 },
+    dial: { rev: 1, settings: true },
+    mapped: ['lock', 'climate'],
+    available: ['lock', 'climate'],
+    controlDirections: { lock: 'unlock', climate: 'open' },
+    vehicle: { totalKm: 1311, electricPercent: 60, fuelKm: 1260, fuelPercent: 92, motion: '已驻车', updatedAt: 1766030000000 }
+  })
+  assert.equal(rectLink.page.showSettings, true)
+  let flatNodes = shellElements(rectLink, 'flatSingleShell')
+  assert.ok(flatNodes.some(n => n.classes && n.classes.includes('square-settings')))
+
+  // Open settings on watch, then push dial.settings = false from phone -> settings closes and button disappears
+  rectLink.page.openSettings()
+  assert.equal(rectLink.page.settingsOpen, true)
+  rectLink.receive({
+    v: 1,
+    id: 'cfg_hide_settings',
+    type: 'config',
+    trigger: 'dialog',
+    haptics: true,
+    dial: { rev: 2, settings: false }
+  })
+  assert.equal(rectLink.page.showSettings, false)
+  assert.equal(rectLink.page.settingsOpen, false)
+  flatNodes = shellElements(rectLink, 'flatSingleShell')
+  assert.equal(flatNodes.some(n => n.classes && n.classes.includes('square-settings')), false)
+
+  // Switch to two-page -> Page 1 renders watch-controls-spacer instead of watch-settings-pill, and 1260 km energy width is >= 104px
+  rectLink.page.rectTwoPage = true
+  const swiperNodes = walk([rectLink.page.template(rectLink.page)])
+  assert.equal(swiperNodes.some(n => n.classes && n.classes.includes('watch-settings-pill')), false)
+  assert.ok(swiperNodes.some(n => n.classes && n.classes.includes('watch-controls-spacer')))
+  assert.ok(swiperNodes.some(n => n.classes && n.classes.includes('watch-energy-value-wide')))
 })

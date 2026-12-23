@@ -1140,6 +1140,10 @@ public final class WatchActivity extends Activity implements BluetoothPhoneClien
     private void receiveDial(JSONObject nextDial) {
         if (nextDial == null) return;
         dialConfig = nextDial;
+        if (!WatchProtocol.dialShowsSettings(nextDial) && settingsOpen && vehicleReady) {
+            settingsOpen = false;
+            renderScreens();
+        }
         if ("off".equals(nextDial.optString("car"))) {
             assetCache.clearCachedCarImageForBrand(brand);
             if (views != null) views.showCarBitmap(null);

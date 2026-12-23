@@ -254,6 +254,30 @@ public final class WearDialConfigTest {
         assertNull(new JSONObject(encoded).optJSONObject("dial"));
     }
 
+
+    @Test
+    public void persistsShowSettingsTogglePreservesAcrossPresetsAndSerializesToWireDialJson() throws Exception {
+        InMemoryPrefs store = new InMemoryPrefs();
+        WearDialConfig config = new WearDialConfig(store.asSharedPreferences());
+
+        assertTrue(WearDialConfig.BrandProfile.DEFAULT.showSettings());
+        WearDialConfig.BrandProfile hiddenSettings = WearDialConfig.BrandProfile.DEFAULT.withShowSettings(false);
+        assertFalse(hiddenSettings.showSettings());
+        assertFalse(hiddenSettings.isDefault());
+
+        WearDialConfig.Snapshot saved = config.save("GALAXY", WearDialConfig.TextScale.MEDIUM, hiddenSettings);
+        assertFalse(config.load("GALAXY").brandProfile().showSettings());
+        assertTrue(saved.buttonSummaryLabel().contains("隐藏设置"));
+
+        // Presets keep user's showSettings preference intact
+        WearDialConfig.Snapshot afterPreset = saved.applyPreset(WearDialConfig.Preset.BIG_NUMERAL);
+        assertFalse(afterPreset.brandProfile().showSettings());
+
+        JSONObject dialJson = afterPreset.toDialJson(null, 4);
+        assertFalse(dialJson.getBoolean("settings"));
+        assertTrue(WearDialConfig.Snapshot.DEFAULT.toDialJson(null, 4).getBoolean("settings"));
+    }
+
     private static final class InMemoryPrefs {
         private final Map<String, Object> data = new HashMap<>();
 
