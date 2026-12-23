@@ -1,0 +1,184 @@
+{
+  "schema": 2,
+  "id": "FAWVW",
+  "name": "一汽大众",
+  "version": 1,
+  "minPhoneVersionCode": 203,
+  "officialVersionName": "4.29.1",
+  "packageName": "com.timanetworks.android.faw.vw.aftermarket.release",
+  "provider": "com.faw.feature.mosc.business.lovecar.widget.CarWidget2x4Provider",
+  "officialVersion": 20261210,
+  "certificate": "34a1384ef1a4aa6837069d6147ba5dfd97affc65d0775b7735009a6148ccdbcf",
+  "layout": "mdk_meb_widget_2x4",
+  "icon": {
+    "path": "fawvw/v1/icon.webp",
+    "sha256": "5125cb8d5c15783f11d9f7b6364884e92c16a1eada179c542bf94e6a39016a6b"
+  },
+  "changeNotes": "新增一汽大众 4.29.1 桌面车控小组件（CarWidget2x4Provider）试装适配：覆盖 MDK 与 MOS CEA 多套布局，支持续航、油电进度条、充电状态同步，支持开锁/上锁、空调、尾箱、通风与闪灯鸣笛。",
+  "fields": {
+    "vehicleName": "txt_widget_car_type",
+    "vehicleImage": "img_widget_car_model",
+    "login": "licenseExpiredLayout",
+    "total": "txt_widget_remain_mileage",
+    "electric": "txt_widget_remain_energy",
+    "battery": "txt_widget_energy_percent",
+    "electricBars": [
+      "seekbar_energy_percent",
+      "progressBatteryLow",
+      "progressBatteryCharging"
+    ],
+    "fuel": "txt_widget_remain_mileage",
+    "fuelPercent": "txt_widget_mileage_percent",
+    "fuelBars": [
+      "seekbar_mileage_percent",
+      "progressFuelLow"
+    ],
+    "charge": "img_state_charging",
+    "time": "txt_widget_last_time",
+    "motion": "licenseExpiredLayout"
+  },
+  "controls": {
+    "profile": "icon_buttons",
+    "vehicleContainer": "ll_widget_container",
+    "alternateLayout": [
+      "mdk_mqb_widget_2x4",
+      "mdk_phev_widget_2x4",
+      "mdk_pko_widget_2x4",
+      "mos_cea_meb_widget_2x4",
+      "mos_cea_mqb_widget_2x4",
+      "mos_cea_phev_widget_2x4"
+    ],
+    "settings": "iv_widget_setting",
+    "refresh": [
+      "btn_widget_refresh",
+      "txt_widget_last_time"
+    ],
+    "timePrecision": "minute",
+    "slots": [
+      {
+        "container": "ll_widget_unlock",
+        "icon": "iv_widget_unlock",
+        "label": "tv_widget_unlock",
+        "progress": "progress_widget_unlock"
+      },
+      {
+        "container": "ll_widget_locked",
+        "icon": "iv_widget_locked",
+        "label": "tv_widget_locked",
+        "progress": "progress_widget_locked"
+      },
+      {
+        "container": "ll_widget_air_conditioner",
+        "icon": "iv_widget_air_conditioner",
+        "label": "tv_widget_air_conditioner",
+        "progress": "progress_widget_air_conditioner"
+      },
+      {
+        "container": "ll_widget_trunk",
+        "icon": "iv_widget_trunk",
+        "label": "tv_widget_trunk",
+        "progress": "progress_widget_trunk"
+      }
+    ],
+    "actions": [
+      {
+        "id": "lock",
+        "label": "车锁",
+        "unlock": [
+          "ic_mdk_widget_unlock",
+          "cea_ic_widget_unlock"
+        ],
+        "lock": [
+          "ic_mdk_widget_locked",
+          "cea_ic_widget_locked"
+        ],
+        "unlockLabels": [
+          "开锁",
+          "解锁"
+        ],
+        "lockLabels": [
+          "上锁",
+          "锁车",
+          "闭锁"
+        ]
+      },
+      {
+        "id": "climate",
+        "label": "空调",
+        "open": [
+          "ic_mdk_widget_air_conditioner",
+          "ic_mdk_widget_ac",
+          "cea_ic_widget_air_conditioner"
+        ],
+        "close": [
+          "cea_ic_widget_air_conditioner_on"
+        ],
+        "openLabels": [
+          "空调",
+          "开启空调",
+          "开空调"
+        ],
+        "closeLabels": [
+          "关闭空调",
+          "关空调"
+        ]
+      },
+      {
+        "id": "trunk",
+        "label": "尾箱",
+        "open": [
+          "ic_mdk_widget_trunk",
+          "cea_ic_widget_trunk"
+        ],
+        "close": [
+          "cea_ic_widget_trunk_open"
+        ],
+        "openLabels": [
+          "尾箱",
+          "后备箱",
+          "尾门",
+          "打开尾箱",
+          "打开后备箱"
+        ],
+        "closeLabels": [
+          "关闭尾箱",
+          "关闭后备箱"
+        ]
+      },
+      {
+        "id": "window_vent",
+        "label": "通风",
+        "open": [
+          "cea_ic_widget_ventilation"
+        ],
+        "close": [
+          "cea_ic_widget_ventilation_on"
+        ],
+        "openLabels": [
+          "通风",
+          "开启通风"
+        ],
+        "closeLabels": [
+          "关闭通风"
+        ]
+      },
+      {
+        "id": "find",
+        "label": "寻车",
+        "tap": [
+          "cea_ic_widget_flash_light",
+          "cea_ic_widget_flash_light_on",
+          "cea_ic_widget_honk",
+          "cea_ic_widget_honk_on"
+        ],
+        "tapLabels": [
+          "闪灯",
+          "鸣笛",
+          "寻车",
+          "闪灯鸣笛"
+        ]
+      }
+    ],
+    "iconPrefix": "ic_mdk_widget_"
+  }
+}

@@ -1,0 +1,161 @@
+{
+  "schema": 2,
+  "id": "LANDIAN",
+  "name": "赛力斯蓝电",
+  "version": 1,
+  "minPhoneVersionCode": 203,
+  "officialVersionName": "1.5.1",
+  "packageName": "intl.seres.app.blue_e",
+  "provider": "cn.seres.blue_e.vehicle.module.vehicle_widget.VehicleMediumWidgetProvider",
+  "officialVersion": 66,
+  "certificate": "3bf42f1c21fd3be2689f8cf130347062353792e94abb5225513dd2c6a4c6c118",
+  "layout": "vehicle_widget_medium",
+  "icon": {
+    "path": "landian/v1/icon.webp",
+    "sha256": "3422ea77e552aca31ad67be8844f40fd6034c3c7c6d0ed5ae314825c7e0f04f9"
+  },
+  "changeNotes": "新增赛力斯蓝电 1.5.1 4x2/4x4 桌面车控小组件（VehicleMediumWidgetProvider）试装适配：支持总续航、纯电/燃油文本、行驶状态、实车图与更新时间同步，支持空调、车锁、车窗、闪灯与闪灯鸣笛五项车控、语音与快捷磁贴。",
+  "fields": {
+    "vehicleName": "txtTitle",
+    "vehicleImage": "imgVehicle",
+    "login": "emptyLayout",
+    "total": "txtTotalKm",
+    "totalUnit": "txtKm",
+    "electric": "txtElectric",
+    "fuel": "txtOil",
+    "motion": "txtVehicleStatus",
+    "time": "txtRefresh"
+  },
+  "controls": {
+    "profile": "icon_buttons",
+    "vehicleContainer": "vehicleDataLayout",
+    "alternateLayout": [
+      "vehicle_widget_large"
+    ],
+    "refresh": [
+      "btnRefresh",
+      "txtRefresh"
+    ],
+    "iconPrefix": "icon_widget_",
+    "timePrecision": "minute",
+    "slots": [
+      {
+        "container": "btnControlAir",
+        "icon": "btnControlAir"
+      },
+      {
+        "container": "btnControlLock",
+        "icon": "btnControlLock"
+      },
+      {
+        "container": "btnControlWindow",
+        "icon": "btnControlWindow"
+      },
+      {
+        "container": "btnControlLight",
+        "icon": "btnControlLight"
+      },
+      {
+        "container": "btnControlWhistle",
+        "icon": "btnControlWhistle"
+      },
+      {
+        "container": "controlAir",
+        "icon": "imgAir",
+        "label": "txtAir"
+      },
+      {
+        "container": "controlLock",
+        "icon": "imgLock",
+        "label": "txtLock"
+      },
+      {
+        "container": "controlWindow",
+        "icon": "imgWindow",
+        "label": "txtWindow"
+      },
+      {
+        "container": "controlFlash",
+        "icon": "controlFlash"
+      },
+      {
+        "container": "controlWhistle",
+        "icon": "controlWhistle"
+      }
+    ],
+    "actions": [
+      {
+        "id": "climate",
+        "label": "空调",
+        "open": [
+          "air_close"
+        ],
+        "close": [
+          "air_open"
+        ],
+        "openLabels": [
+          "空调",
+          "开启空调",
+          "开空调"
+        ],
+        "closeLabels": [
+          "关闭空调",
+          "关空调"
+        ]
+      },
+      {
+        "id": "lock",
+        "label": "车锁",
+        "unlock": [
+          "lock_open"
+        ],
+        "lock": [
+          "lock_close"
+        ],
+        "unlockLabels": [
+          "解锁",
+          "开锁"
+        ],
+        "lockLabels": [
+          "车锁",
+          "上锁",
+          "闭锁",
+          "锁车"
+        ]
+      },
+      {
+        "id": "window_open",
+        "label": "车窗",
+        "open": [
+          "window_close"
+        ],
+        "close": [
+          "window_open"
+        ],
+        "openLabels": [
+          "车窗",
+          "打开车窗",
+          "开车窗"
+        ],
+        "closeLabels": [
+          "关闭车窗",
+          "关车窗"
+        ]
+      },
+      {
+        "id": "find",
+        "label": "寻车",
+        "tap": [
+          "flash_close",
+          "whistle_close"
+        ],
+        "tapLabels": [
+          "闪灯",
+          "闪灯鸣笛",
+          "鸣笛",
+          "寻车"
+        ]
+      }
+    ]
+  }
+}

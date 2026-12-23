@@ -9,7 +9,50 @@ public final class BrandConfigTest {
         assertNull(WidgetIcons.geelyWindow("车窗已关闭"));
         assertNull(WidgetIcons.geelyWindow("车窗通风").direction());
         assertEquals(ControlDirection.OPEN, WidgetIcons.geelyWindow("微开车窗").direction());
+        assertEquals(ControlDirection.OPEN, WidgetIcons.geelyWindow("打开车窗").direction());
+        assertEquals(CarAction.WINDOW_OPEN, WidgetIcons.geelyWindow("打开车窗").action());
         assertEquals(ControlDirection.CLOSE, WidgetIcons.geelyWindow("关闭车窗").direction());
+    }
+
+    @Test public void geelyIconsResolveDirectionalVentilateAndFullWindowWithoutContentDescription() {
+        var icons = WidgetIcons.geelyIcons();
+        for (String off : java.util.List.of("black_ventilate", "white_ventilate")) {
+            WidgetIcons.Match match = WidgetIcons.refineGeelyWindow(icons.get(off), "");
+            assertNotNull(off, match);
+            assertEquals(CarAction.WINDOW_VENT, match.action());
+            assertEquals(ControlDirection.OPEN, match.direction());
+            assertEquals("", WindowControl.resolve(match.direction()).blockedReason());
+        }
+        for (String on : java.util.List.of("black_ventilate_opened", "white_ventilate_opened")) {
+            WidgetIcons.Match match = WidgetIcons.refineGeelyWindow(icons.get(on), "");
+            assertNotNull(on, match);
+            assertEquals(CarAction.WINDOW_VENT, match.action());
+            assertEquals(ControlDirection.CLOSE, match.direction());
+            assertEquals("", WindowControl.resolve(match.direction()).blockedReason());
+        }
+        for (String off : java.util.List.of("black_wind", "white_wind")) {
+            WidgetIcons.Match match = WidgetIcons.refineGeelyWindow(icons.get(off), "");
+            assertNotNull(off, match);
+            assertEquals(CarAction.WINDOW_OPEN, match.action());
+            assertEquals(ControlDirection.OPEN, match.direction());
+            assertEquals("", WindowControl.resolve(match.direction()).blockedReason());
+        }
+        for (String on : java.util.List.of("black_wind_opened", "white_wind_opened")) {
+            WidgetIcons.Match match = WidgetIcons.refineGeelyWindow(icons.get(on), "");
+            assertNotNull(on, match);
+            assertEquals(CarAction.WINDOW_OPEN, match.action());
+            assertEquals(ControlDirection.CLOSE, match.direction());
+            assertEquals("", WindowControl.resolve(match.direction()).blockedReason());
+        }
+
+        // Neutral label must not wipe icon-derived direction; explicit directional label still refines cleanly
+        WidgetIcons.Match ventOff = icons.get("black_ventilate");
+        assertEquals(ControlDirection.OPEN, WidgetIcons.refineGeelyWindow(ventOff, "车窗通风").direction());
+        assertEquals(ControlDirection.CLOSE, WidgetIcons.refineGeelyWindow(ventOff, "关闭车窗通风").direction());
+        WidgetIcons.Match windOn = icons.get("black_wind_opened");
+        WidgetIcons.Match closedWind = WidgetIcons.refineGeelyWindow(windOn, "关闭车窗");
+        assertEquals(CarAction.WINDOW_OPEN, closedWind.action());
+        assertEquals(ControlDirection.CLOSE, closedWind.direction());
     }
 
     @Test public void zeekrHasIndependentBindingAndAnOrderedDynamicSlotCatalog() {
@@ -48,6 +91,9 @@ public final class BrandConfigTest {
         assertEquals(MiHomeVoice.Command.FIND, MiHomeVoice.match(geely.namespace, "GEELY_V1:FIND", null, null).command());
         assertNull(MiHomeVoice.match(geely.namespace, "GARAGE_V1:FIND", null, null));
         assertEquals(MiHomeVoice.Command.WINDOW_VENT, MiHomeVoice.match(geely.namespace, "GEELY_V1:WINDOW_VENT", null, null).command());
+        assertEquals(MiHomeVoice.Command.WINDOW_OPEN, MiHomeVoice.match(geely.namespace, "GEELY_V1:WINDOW_OPEN", null, null).command());
+        assertEquals(MiHomeVoice.Command.WINDOW_CLOSE, MiHomeVoice.match(geely.namespace, "GEELY_V1:WINDOW_CLOSE", null, null).command());
+        assertEquals(MiHomeVoice.Command.WINDOW_TOGGLE, MiHomeVoice.match(geely.namespace, "GEELY_V1:WINDOW_TOGGLE", null, null).command());
     }
 
     @Test public void legacyGalaxyStorageAndHostStayStable() {

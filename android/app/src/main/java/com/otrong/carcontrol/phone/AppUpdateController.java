@@ -619,15 +619,12 @@ final class AppUpdateController {
         LinearLayout statusCard = new LinearLayout(ctx);
         statusCard.setOrientation(LinearLayout.VERTICAL);
         statusCard.setPadding(dp(14), dp(11), dp(14), dp(11));
-        GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(colors.control());
-        cardBg.setCornerRadius(dp(12));
-        cardBg.setStroke(dp(1), (colors.border() & 0x00ffffff) | 0x55000000);
-        statusCard.setBackground(cardBg);
+        statusCard.setBackground(new MiuixUiPrimitives.SquircleDrawable(
+                colors.control(), (colors.border() & 0x00ffffff) | 0x55000000, dp(15), Math.max(1f, dp(1))));
 
         addTextRow(statusCard, ctx, display.phoneStatusLine(), 14f, colors.ink(), true, 0);
         if (!display.errorLine().isEmpty()) {
-            int errorColor = colors == ThemeStyles.DAY ? 0xff9f3543 : 0xffffb1b8;
+            int errorColor = dialogs.isDay() ? 0xff9f3543 : 0xffffb1b8;
             addTextRow(statusCard, ctx, display.errorLine(), 13f, errorColor, false, 4);
         }
         addTextRow(statusCard, ctx, display.wearStatusLine(), 13f, colors.muted(), false, 4);

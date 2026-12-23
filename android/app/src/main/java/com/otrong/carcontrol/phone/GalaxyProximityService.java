@@ -55,6 +55,10 @@ public final class GalaxyProximityService extends Service {
     private static final DateTimeFormatter RESTORE_TIME = DateTimeFormatter.ofPattern("HH:mm");
     private static final DateTimeFormatter RESTORE_DATE_TIME = DateTimeFormatter.ofPattern("M月d日 HH:mm");
     private static final String SCANNING_NOTICE = "正在监测已绑定的蓝牙钥匙";
+    private static final long DEFERRED_WAKE_FAILURE_DELAY_MS = 2_500L;
+    static final String WAKE_BLOCKED_REASON =
+            "系统未允许启动官方钥匙服务（请将「吉利银河」省电设为无限制并开启自启动）";
+    static final String WAKE_UNAVAILABLE_REASON = "官方 App 未提供可用的唤醒入口";
     private static final GalaxyKeyScanHealthPolicy.StartBudget SCAN_START_BUDGET =
             new GalaxyKeyScanHealthPolicy.StartBudget();
     private final GalaxyKeyScanHealthPolicy.DiscoveryBoost discoveryBoost =
@@ -69,6 +73,7 @@ public final class GalaxyProximityService extends Service {
     private final KeyReconnectDiscovery reconnectDiscovery = new KeyReconnectDiscovery();
     private final VehicleBeaconVerifier vehicleBeacons = new VehicleBeaconVerifier();
     private final GalaxyKeyWakePolicy.Backoff wakeBackoff = new GalaxyKeyWakePolicy.Backoff();
+    private Runnable pendingWakeFailureNote;
     private final BroadcastReceiver keyLinkReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { onKeyLinkChanged(intent); }
     };
@@ -87,7 +92,7 @@ public final class GalaxyProximityService extends Service {
                 wakeBackoff.reset();
                 lastWakeAttemptAtMs = 0L;
                 lastVehicleScanResult = null;
-                GalaxyKeyBridge.unbindKeepAlive(GalaxyProximityService.this);
+                unbindOfficialKeyKeepAlive();
             }
             requestEvaluation();
         }
@@ -287,7 +292,7 @@ public final class GalaxyProximityService extends Service {
         lastSignatureRevision = -1L;
         lastSignatureProviderIdentity = null;
         cachedSignatureState = GalaxyProximity.SignatureState.LOADING;
-        GalaxyKeyBridge.unbindKeepAlive(this);
+        unbindOfficialKeyKeepAlive();
         long now = SystemClock.elapsedRealtime();
         if (verifiedAddressChange && sameCard && !selected.address().equals(target.address())
                 && runtime.peerEncryption.verified(target.address())) {
@@ -406,8 +411,31 @@ public final class GalaxyProximityService extends Service {
                 && !engine.unlockPathChosenThisApproach() && hasWakeAuthorization(localNow);
     }
 
+    static String wakeFailureReason(GalaxyKeyWakePolicy.Result result) {
+        return result == GalaxyKeyWakePolicy.Result.BLOCKED
+                ? WAKE_BLOCKED_REASON : WAKE_UNAVAILABLE_REASON;
+    }
+
+    private void cancelPendingWakeFailureNote() {
+        if (pendingWakeFailureNote != null) {
+            main.removeCallbacks(pendingWakeFailureNote);
+            pendingWakeFailureNote = null;
+        }
+    }
+
+    private void unbindOfficialKeyKeepAlive() {
+        cancelPendingWakeFailureNote();
+        GalaxyKeyBridge.unbindKeepAlive(this);
+    }
+
+    private boolean hasActiveOrRecentKeyConnection(long now) {
+        return hasLiveKeyLink()
+                || (keyAcl != null && !keyAcl.disconnected() && keyAcl.recentlyConnected(now));
+    }
+
     private void wakeOfficialKey(ScanResult result, long now) {
         if (!wakeBackoff.ready(now) || !proximity.matchesCardSignature(selected)) return;
+        cancelPendingWakeFailureNote();
         lastWakeAttemptAtMs = now;
         boolean available = GalaxyKeyBridge.officialAppAvailable(this, BrandConfig.GALAXY.packageName);
         if (!wakeBackoff.canAttempt(available, now)) {
@@ -415,13 +443,34 @@ public final class GalaxyProximityService extends Service {
             noteWakeFailure(now, "官方 App 未安装、未启用或被系统暂停");
             return;
         }
-        var attempt = GalaxyKeyBridge.wakeOfficialService(this, BrandConfig.GALAXY.packageName, proximity.savedDeviceName(), result);
+        final long attemptAtMs = now;
+        var attempt = GalaxyKeyBridge.wakeOfficialService(
+                this, BrandConfig.GALAXY.packageName, proximity.savedDeviceName(), result,
+                started -> main.post(() -> {
+                    cancelPendingWakeFailureNote();
+                    if (proximity == null || !proximity.current(session)) return;
+                    if (started) {
+                        wakeBackoff.reset();
+                        app.note("已唤醒吉利银河钥匙", "继续保持本车测距，等待靠近解锁或官方自动解锁", false);
+                    } else if (!hasActiveOrRecentKeyConnection(SystemClock.elapsedRealtime())) {
+                        noteWakeFailure(attemptAtMs, wakeFailureReason(GalaxyKeyWakePolicy.Result.BLOCKED));
+                    }
+                }));
         wakeBackoff.record(now, attempt.result());
         if (attempt.started()) {
             app.note("已唤醒吉利银河钥匙", "继续保持本车测距，等待靠近解锁或官方自动解锁", false);
+        } else if (attempt.deferredPending()) {
+            String deferredReason = wakeFailureReason(attempt.result());
+            Runnable timeoutNote = () -> {
+                pendingWakeFailureNote = null;
+                if (proximity == null || !proximity.current(session)) return;
+                if (hasActiveOrRecentKeyConnection(SystemClock.elapsedRealtime())) return;
+                noteWakeFailure(attemptAtMs, deferredReason);
+            };
+            pendingWakeFailureNote = timeoutNote;
+            main.postDelayed(timeoutNote, DEFERRED_WAKE_FAILURE_DELAY_MS);
         } else {
-            noteWakeFailure(now, attempt.result() == GalaxyKeyWakePolicy.Result.BLOCKED
-                    ? "系统未允许启动官方钥匙服务" : "官方 App 未提供可用的唤醒入口");
+            noteWakeFailure(now, wakeFailureReason(attempt.result()));
         }
     }
 
@@ -1145,7 +1194,7 @@ public final class GalaxyProximityService extends Service {
             scanModePinned = false;
             lastVehicleScanResult = null;
             lastVehicleActivityAtMs = 0L;
-            GalaxyKeyBridge.unbindKeepAlive(this);
+            unbindOfficialKeyKeepAlive();
             runtime.stopLocation();
         }
         long elapsed = SystemClock.elapsedRealtime();
@@ -1167,7 +1216,7 @@ public final class GalaxyProximityService extends Service {
         engine.resetRanging(lastEvaluatedAt);
         lastVehicleScanResult = null;
         lastVehicleActivityAtMs = 0L;
-        GalaxyKeyBridge.unbindKeepAlive(this);
+        unbindOfficialKeyKeepAlive();
         updateLocation(lastEvaluatedAt, false);
         String status = "暂无启用的解锁时段";
         if (nextWindowChange != null) {
@@ -1189,7 +1238,7 @@ public final class GalaxyProximityService extends Service {
         engine.resetRanging(lastEvaluatedAt);
         lastVehicleScanResult = null;
         lastVehicleActivityAtMs = 0L;
-        GalaxyKeyBridge.unbindKeepAlive(this);
+        unbindOfficialKeyKeepAlive();
         updateLocation(lastEvaluatedAt, false);
         updateScanNotice("手机蓝牙已关闭 · 开启后自动恢复");
         String profile = BluetoothKeyDisplay.planMatchStatus(ControlDirection.UNLOCK, proximity.enabled(ControlDirection.UNLOCK),
@@ -1294,7 +1343,7 @@ public final class GalaxyProximityService extends Service {
             lastUnlockDispatchedWallMs = 0L;
             lastVehicleScanResult = null;
             lastVehicleActivityAtMs = 0L;
-            GalaxyKeyBridge.unbindKeepAlive(this);
+            unbindOfficialKeyKeepAlive();
             preScan.clear();
             clearDisconnectLockGrace();
             runtime.clearCarAudioDeparture();
@@ -1381,7 +1430,7 @@ public final class GalaxyProximityService extends Service {
                 && GalaxyKeyPeer.hasRotatableGalaxyName(proximity.savedDeviceName());
         if (!nameRecoveryAllowed) {
             if (!rotatableNameDiscovery) reconnectDiscovery.clear();
-            GalaxyKeyBridge.unbindKeepAlive(this);
+            unbindOfficialKeyKeepAlive();
             lastVehicleScanResult = null;
         }
         if ((!sampleFresh(lastEvaluatedAt) || keyAcl.disconnected()) && lastEvaluatedAt >= nextWaitingLinkCheckAt) {
@@ -2400,7 +2449,7 @@ public final class GalaxyProximityService extends Service {
         stopRanging();
         hideQuickControlNotice();
         runtime.stopCarAudio(this);
-        GalaxyKeyBridge.unbindKeepAlive(this);
+        unbindOfficialKeyKeepAlive();
         lastVehicleScanResult = null;
         if (proximity != null) proximity.updateTransitions(session, engine.recentTransitions());
         engine.reset();
@@ -2413,7 +2462,7 @@ public final class GalaxyProximityService extends Service {
         engine.suspendAutomation(lastEvaluatedAt);
         lastVehicleScanResult = null;
         lastVehicleActivityAtMs = 0L;
-        GalaxyKeyBridge.unbindKeepAlive(this);
+        unbindOfficialKeyKeepAlive();
         if (windowAlarm != null) getSystemService(AlarmManager.class).cancel(windowAlarm);
         nextWindowWake = null;
         windowRevision = -1L;

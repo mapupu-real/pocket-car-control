@@ -274,3 +274,21 @@
 ## 奇瑞QQ v1
 
 官方 App 1.0.13（1111261113，`com.chery.app.qq`，签名证书 SHA-256 `22e5ab74e3da9a92688585140936bae3509f820e4eb5c44259f3d2fef901a664`），采用奇瑞 LDK 桌面小组件方案（4×2 `WidgetProviderM` / 布局 `widget_layout_m`，兼容 4×4 `widget_layout_l`；2×2 `widget_layout_s` 无控车按钮请勿绑定）。v1 标记 `foregroundLaunch: true`（需跳官方 App · 手机解锁态配合语音/快捷磁贴可用），支持总续航、油电百分比与进度条、充电状态、告警、车型图及更新时间同步，以及车锁、空调、后备箱/尾门、前备箱、车窗与寻车六项车控；`ctl_lock_off` 为闭锁图标（点击解锁）、`ctl_lock_on` 为开锁图标（点击上锁）。APK 经梆梆加固（`libDexHelper.so`），真车控车点击是否直接触发前台跳转及图标实测哈希待车主在安全条件下验证。
+
+## 赛力斯蓝电 v1（`landian-v1.brandpack`）
+
+- 对应官方 APK：`赛力斯蓝电` `1.5.1`（`versionCode=66`，`intl.seres.app.blue_e`），证书 SHA-256：`3bf42f1c21fd3be2689f8cf130347062353792e94abb5225513dd2c6a4c6c118`。
+- 目标组件：`cn.seres.blue_e.vehicle.module.vehicle_widget.VehicleMediumWidgetProvider`（`vehicle_widget_medium` / `vehicle_widget_large`）。
+- 试装适配：APK 使用梆梆加固，静态无法解包确认 `PendingIntent` 行为，默认未标记 `foregroundLaunch`，待真机实测确认；支持空调、车锁、车窗、闪灯与闪灯鸣笛五项车控。
+
+## 丰云行 v1（`fengyunxing-v1.brandpack`）
+
+- 对应官方 APK：`丰云行`（广汽丰田）`6.36.1`（`versionCode=69361`，`com.yongyou`），证书 SHA-256：`b8169170d1d4bce693ca88a6a49b71bc236570d981df40f4d4659187c9c54737`。
+- 目标组件：`com.yongyou.widget.LaunchWidget4x2`（`layout_widget4x2_internet_car_on` / `layout_widget4x4_internet_car_on`）。
+- 试装适配：APK 使用爱加密加固，支持 `clickLayout1..4` 四槽位自定义图标与文字识别（车锁、远程空调、后备箱、寻车与充电），待真机实测确认。
+
+## 一汽大众 v1（`fawvw-v1.brandpack`）
+
+- 对应官方 APK：`一汽大众` `4.29.1`（`versionCode=20261210`，`com.timanetworks.android.faw.vw.aftermarket.release`），证书 SHA-256：`34a1384ef1a4aa6837069d6147ba5dfd97affc65d0775b7735009a6148ccdbcf`。
+- 目标组件：`com.faw.feature.mosc.business.lovecar.widget.CarWidget2x4Provider`，覆盖 `mdk_meb/mqb/phev/pko_widget_2x4` 与 `mos_cea_meb/mqb/phev_widget_2x4` 多套布局。
+- 试装适配：APK 使用爱加密加固；由于 MDK 与 MOS CEA 复用 `ll_widget_*` 槽位 ID 但对应功能不同，规则同时配置图标名与中文标签（`开锁`/`上锁`/`空调`/`尾箱`/`后备箱`/`通风`），待真机实测确认。

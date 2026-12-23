@@ -1,0 +1,140 @@
+{
+  "schema": 2,
+  "id": "FENGYUNXING",
+  "name": "丰云行",
+  "version": 1,
+  "minPhoneVersionCode": 203,
+  "officialVersionName": "6.36.1",
+  "packageName": "com.yongyou",
+  "provider": "com.yongyou.widget.LaunchWidget4x2",
+  "officialVersion": 69361,
+  "certificate": "b8169170d1d4bce693ca88a6a49b71bc236570d981df40f4d4659187c9c54737",
+  "layout": "layout_widget4x2_internet_car_on",
+  "icon": {
+    "path": "fengyunxing/v1/icon.webp",
+    "sha256": "d6acb6f7b72cab1c63559f111aa9dc59e91e85cd5658796c70260453c7454fd5"
+  },
+  "changeNotes": "新增丰云行（广汽丰田）6.36.1 4x2/4x4 桌面车控小组件（LaunchWidget4x2）试装适配：支持车型名、续航里程、实车图与更新时间同步，支持四槽位自定义按钮识别（车锁、远程空调、后备箱与寻车；单图标锁态方向待真机快照核对）、语音与快捷磁贴。",
+  "fields": {
+    "vehicleName": "carNameTextOn",
+    "vehicleImage": "carImageOn",
+    "login": "rootUnbound",
+    "total": "continuationTextOn",
+    "totalUnit": "continuationTextOn2",
+    "time": "refreshTimeTextOn",
+    "motion": "text_maintain_status"
+  },
+  "controls": {
+    "profile": "icon_buttons",
+    "vehicleContainer": "rootInternetOn",
+    "alternateLayout": [
+      "layout_widget4x4_internet_car_on",
+      "launch_widget_4x2",
+      "launch_widget_4x4"
+    ],
+    "settings": "settingImageOn",
+    "refresh": [
+      "refreshTimeTextOn"
+    ],
+    "iconPrefix": "widget_",
+    "timePrecision": "minute",
+    "slots": [
+      {
+        "container": "clickLayout1",
+        "icon": "clickImage1T",
+        "label": "clickText1"
+      },
+      {
+        "container": "clickLayout2",
+        "icon": "clickImage2T",
+        "label": "clickText2"
+      },
+      {
+        "container": "clickLayout3",
+        "icon": "clickImage3T",
+        "label": "clickText3"
+      },
+      {
+        "container": "clickLayout4",
+        "icon": "clickImage4T",
+        "label": "clickText4"
+      }
+    ],
+    "actions": [
+      {
+        "id": "lock",
+        "label": "车锁",
+        "unlock": [
+          "icon_control_door"
+        ],
+        "lock": [
+          "icon_control"
+        ],
+        "unlockLabels": [
+          "解锁",
+          "开锁",
+          "车门解锁"
+        ],
+        "lockLabels": [
+          "闭锁",
+          "上锁",
+          "锁车",
+          "车门闭锁",
+          "车锁"
+        ]
+      },
+      {
+        "id": "climate",
+        "label": "空调",
+        "open": [
+          "icon_remoteaircondition"
+        ],
+        "openLabels": [
+          "远程空调",
+          "空调",
+          "开启空调",
+          "开空调"
+        ],
+        "closeLabels": [
+          "关闭空调",
+          "关空调"
+        ]
+      },
+      {
+        "id": "trunk",
+        "label": "后备箱",
+        "open": [
+          "icon_trunkcontrol"
+        ],
+        "openLabels": [
+          "后备箱",
+          "尾箱",
+          "尾门",
+          "开启后备箱",
+          "打开后备箱"
+        ],
+        "closeLabels": [
+          "关闭后备箱",
+          "关闭尾箱"
+        ]
+      },
+      {
+        "id": "find",
+        "label": "寻车",
+        "tap": [
+          "btn_find_60",
+          "btn_find_75",
+          "icon_search"
+        ],
+        "tapLabels": [
+          "寻车",
+          "车辆定位",
+          "闪灯鸣笛",
+          "闪灯",
+          "鸣笛",
+          "定位"
+        ]
+      }
+    ]
+  }
+}

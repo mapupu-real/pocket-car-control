@@ -61,6 +61,18 @@ final class WidgetIcons {
     static final int MAX_NATIVE_RENDER_SIZE = 192;
     private static final int MAX_CACHED_SIZES_PER_RESOURCES = 4;
     private static final Match DISABLED = new Match(null, "");
+    private static final int DIGEST_ALPHA_MAX_DISTANCE = 24;
+    private static final int DIGEST_DHASH_MAX_DISTANCE = 10;
+    private static final int DIGEST_ALPHA_MIN_MARGIN = 24;
+    private static final Map<String, Match> CHANGAN_TRAD_4X2_DIGEST16 = Map.of(
+            "000003c007e00c3008100ff03ffc2004218421842004200420043ffc0ff00000:0c12234149494103",
+            new Match(CarAction.LOCK, "", ControlDirection.LOCK),
+            "000000003c004200c300c30087fe0c030c630c630c030c030c0307fe00000000:2050889036341000",
+            new Match(CarAction.UNLOCK, ""),
+            "0000000007e004300c300c6004c007fc7e66426243c26146226c1e3800000000:0816321714cc5100",
+            new Match(CarAction.CLIMATE_TOGGLE, ""),
+            "0000000000001e6072c0c200823882fc828f828dc2cf627c3e18040000000000:0016d49195d51100",
+            new Match(CarAction.FIND, ""));
 
     private final BrandConfig config;
     WidgetIcons(BrandConfig config) { this.config = config; }
@@ -123,9 +135,77 @@ final class WidgetIcons {
             Match fallback = matchRendered(
                     drawable, renderedCatalog, DEFAULT_RENDER_SIZE, DEFAULT_RENDER_SIZE, true, activeSlotView,
                     allowRasterAlpha);
-            return fallback != null && fallback.action() != null ? fallback : null;
+            if (fallback != null) {
+                return fallback.action() != null ? fallback : null;
+            }
+            if ("CHANGAN".equals(config.id)) {
+                return matchChanganDigest16(drawable);
+            }
+            return null;
         }
         return null;
+    }
+
+    private static Match matchChanganDigest16(Drawable drawable) {
+        Bitmap bitmap = renderIcon(drawable, DEFAULT_RENDER_SIZE, DEFAULT_RENDER_SIZE);
+        try {
+            int[] pixels = new int[DEFAULT_RENDER_SIZE * DEFAULT_RENDER_SIZE];
+            bitmap.getPixels(pixels, 0, DEFAULT_RENDER_SIZE, 0, 0, DEFAULT_RENDER_SIZE, DEFAULT_RENDER_SIZE);
+            return matchDigest16(SnapshotRedactor.computeIconDigest16(pixels), CHANGAN_TRAD_4X2_DIGEST16);
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    static Match matchChanganTrad4x2Digest16(String digest16) {
+        return matchDigest16(digest16, CHANGAN_TRAD_4X2_DIGEST16);
+    }
+
+    static Match matchDigest16(String digest16, Map<String, Match> table) {
+        if (digest16 == null || table == null || table.isEmpty()) return null;
+        int sep = digest16.indexOf(':');
+        if (sep != 64 || digest16.length() != 81) return null;
+        String alphaHex = digest16.substring(0, 64);
+        String dhashHex = digest16.substring(65);
+        Match direct = table.get(digest16);
+        if (direct != null) return direct;
+
+        Match bestMatch = null;
+        int bestAlpha = Integer.MAX_VALUE;
+        int bestDhash = Integer.MAX_VALUE;
+        int secondAlpha = Integer.MAX_VALUE;
+        for (Map.Entry<String, Match> entry : table.entrySet()) {
+            String key = entry.getKey();
+            int keySep = key.indexOf(':');
+            if (keySep != 64 || key.length() != 81) continue;
+            int alphaDist = hexHammingDistance(alphaHex, key.substring(0, 64));
+            int dhashDist = hexHammingDistance(dhashHex, key.substring(65));
+            if (alphaDist < 0 || dhashDist < 0) continue;
+            if (alphaDist < bestAlpha || (alphaDist == bestAlpha && dhashDist < bestDhash)) {
+                secondAlpha = bestAlpha;
+                bestAlpha = alphaDist;
+                bestDhash = dhashDist;
+                bestMatch = entry.getValue();
+            } else if (alphaDist < secondAlpha) {
+                secondAlpha = alphaDist;
+            }
+        }
+        if (bestMatch == null) return null;
+        if (bestAlpha > DIGEST_ALPHA_MAX_DISTANCE || bestDhash > DIGEST_DHASH_MAX_DISTANCE) return null;
+        if (secondAlpha != Integer.MAX_VALUE && secondAlpha - bestAlpha < DIGEST_ALPHA_MIN_MARGIN) return null;
+        return bestMatch;
+    }
+
+    private static int hexHammingDistance(String a, String b) {
+        if (a.length() != b.length()) return -1;
+        int dist = 0;
+        for (int i = 0; i < a.length(); i++) {
+            int da = Character.digit(a.charAt(i), 16);
+            int db = Character.digit(b.charAt(i), 16);
+            if (da < 0 || db < 0) return -1;
+            dist += Integer.bitCount(da ^ db);
+        }
+        return dist;
     }
 
     static boolean shouldMatchNativeBitmapSize(int width, int height) {
@@ -509,16 +589,69 @@ final class WidgetIcons {
                 && diffSecondCost >= diffBestCost * 3L;
     }
 
-    // Geely uses distinct wind and ventilate assets. Neither name proves the next action.
+    // Geely's Wg_Middle omits contentDescription and encodes state via *_opened assets
+    // (ventilate = window vent, wind = full window). Still honor explicit action labels if set.
     static Match geelyWindow(String label) {
-        return switch (label) {
-            case "微开车窗", "开启车窗通风", "打开车窗通风" ->
+        if (label == null) return null;
+        return switch (label.trim()) {
+            case "微开车窗", "开启车窗通风", "打开车窗通风", "开启透气", "打开透气" ->
                     new Match(CarAction.WINDOW_VENT, "", ControlDirection.OPEN);
-            case "关闭车窗通风", "关闭车窗", "关窗" ->
+            case "打开车窗", "开启车窗", "全开车窗" ->
+                    new Match(CarAction.WINDOW_OPEN, "", ControlDirection.OPEN);
+            case "关闭车窗通风", "关闭车窗", "关窗", "关闭透气" ->
                     new Match(CarAction.WINDOW_VENT, "", ControlDirection.CLOSE);
             case "车窗微开", "车窗通风" -> new Match(CarAction.WINDOW_VENT, "");
+            case "车窗全开" -> new Match(CarAction.WINDOW_OPEN, "");
             default -> null;
         };
+    }
+
+    static Match refineGeelyWindow(Match iconMatch, String label) {
+        if (iconMatch != null && iconMatch.action() != CarAction.WINDOW_VENT
+                && iconMatch.action() != CarAction.WINDOW_OPEN) {
+            return iconMatch;
+        }
+        Match textMatch = geelyWindow(label);
+        if (textMatch == null) return iconMatch;
+        if (iconMatch == null) return textMatch;
+        ControlDirection direction = textMatch.direction() != null
+                ? textMatch.direction() : iconMatch.direction();
+        CarAction action = textMatch.direction() == ControlDirection.CLOSE
+                ? iconMatch.action() : textMatch.action();
+        return new Match(action, iconMatch.lockState(), direction);
+    }
+
+    static Map<String, Match> geelyIcons() {
+        Map<String, Match> map = new LinkedHashMap<>();
+        for (String locked : List.of("black_lock", "white_lock")) {
+            map.put(locked, new Match(CarAction.LOCK, WidgetTree.LOCKED));
+        }
+        for (String unlocked : List.of("black_unlock", "white_unlock")) {
+            map.put(unlocked, new Match(CarAction.LOCK, WidgetTree.UNLOCKED));
+        }
+        for (String airOff : List.of("black_air", "white_air")) {
+            map.put(airOff, new Match(CarAction.CLIMATE, "", ControlDirection.OPEN));
+        }
+        for (String airOn : List.of("black_air_opened", "white_air_opened")) {
+            map.put(airOn, new Match(CarAction.CLIMATE, "", ControlDirection.CLOSE));
+        }
+        for (String find : List.of("black_findcar", "white_findcar",
+                "black_findcar_opened", "white_findcar_opened")) {
+            map.put(find, new Match(CarAction.FIND, ""));
+        }
+        for (String ventOff : List.of("black_ventilate", "white_ventilate")) {
+            map.put(ventOff, new Match(CarAction.WINDOW_VENT, "", ControlDirection.OPEN));
+        }
+        for (String ventOn : List.of("black_ventilate_opened", "white_ventilate_opened")) {
+            map.put(ventOn, new Match(CarAction.WINDOW_VENT, "", ControlDirection.CLOSE));
+        }
+        for (String windOff : List.of("black_wind", "white_wind")) {
+            map.put(windOff, new Match(CarAction.WINDOW_OPEN, "", ControlDirection.OPEN));
+        }
+        for (String windOn : List.of("black_wind_opened", "white_wind_opened")) {
+            map.put(windOn, new Match(CarAction.WINDOW_OPEN, "", ControlDirection.CLOSE));
+        }
+        return Collections.unmodifiableMap(map);
     }
 
     static Map<String, Match> zeekrIcons() {
@@ -569,15 +702,9 @@ final class WidgetIcons {
             return icons;
         }
         if (config == BrandConfig.GEELY) {
-            add(icons, resources, new Match(CarAction.LOCK, WidgetTree.LOCKED), "black_lock", "white_lock");
-            add(icons, resources, new Match(CarAction.LOCK, WidgetTree.UNLOCKED), "black_unlock", "white_unlock");
-            add(icons, resources, new Match(CarAction.CLIMATE, "", ControlDirection.OPEN), "black_air", "white_air");
-            add(icons, resources, new Match(CarAction.CLIMATE, "", ControlDirection.CLOSE),
-                    "black_air_opened", "white_air_opened");
-            add(icons, resources, new Match(CarAction.FIND, ""),
-                    "black_findcar", "white_findcar", "black_findcar_opened", "white_findcar_opened");
-            add(icons, resources, new Match(CarAction.WINDOW_VENT, ""),
-                    "black_ventilate", "white_ventilate", "black_ventilate_opened", "white_ventilate_opened");
+            for (var entry : geelyIcons().entrySet()) {
+                add(icons, resources, entry.getValue(), entry.getKey());
+            }
             return icons;
         }
         add(icons, resources, new Match(CarAction.LOCK, WidgetTree.LOCKED),

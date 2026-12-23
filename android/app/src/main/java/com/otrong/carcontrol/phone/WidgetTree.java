@@ -289,6 +289,9 @@ final class WidgetTree {
         if (root == null || model == null) return null;
         if (!model.isCollectionItem()) {
             View slot = named(root, model.container());
+            if (slot == null && "CHANGAN".equals(config.id) && !model.icon().isEmpty()) {
+                slot = named(root, model.icon());
+            }
             return slot == null ? null : new ResolvedSlot(model, slot, slot, null);
         }
         View col = named(root, model.collection());
@@ -685,9 +688,11 @@ final class WidgetTree {
                 if (click == null) continue;
                 String label = description(click);
                 if (label.isEmpty()) label = description(icon);
-                if (config == BrandConfig.GEELY && (match == null || match.action() == CarAction.WINDOW_VENT)) {
-                    WidgetIcons.Match window = WidgetIcons.geelyWindow(label);
-                    if (window != null) match = window;
+                if (config == BrandConfig.GEELY
+                        && (match == null
+                                || match.action() == CarAction.WINDOW_VENT
+                                || match.action() == CarAction.WINDOW_OPEN)) {
+                    match = WidgetIcons.refineGeelyWindow(match, label);
                 }
                 String identity = providerVersion + "|" + slotName + "|" + resource(click) + "|" + label;
                 String signature = config.ownerButtons != null && match != null

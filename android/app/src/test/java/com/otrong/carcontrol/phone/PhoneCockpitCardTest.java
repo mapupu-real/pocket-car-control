@@ -316,6 +316,78 @@ public final class PhoneCockpitCardTest {
                 PhoneCockpitCard.resolveCockpitTitle(BrandConfig.GALAXY, GarageApp.DEFAULT_VEHICLE_NAME, "我的爱车"));
         assertEquals("12-23 13:20", PhoneCockpitCard.formatUpdatedText("更新于： 12-23 13:20", true));
         assertEquals("更新于 08.04 12:00", PhoneCockpitCard.formatUpdatedText("更新于 08.04 12:00", false));
+        assertEquals("更新于 12-23 07:33", PhoneCockpitCard.formatUpdatedText("更新于12-23 07:33", false));
+        assertEquals("更新于 12-23 07:33", PhoneCockpitCard.formatUpdatedText("更新于 更新于12-23 07:33", false));
+        assertEquals("更新于 14:45", PhoneCockpitCard.formatUpdatedText("车况更新于： 14:45", false));
+    }
+
+    @Test
+    public void geelyCockpitWindowVentAndFullWindowTilesStayReadyWithSwitchStateCheckEnabled() {
+        Map<CarAction, BrandAdapter.Control> closedVentControls = new LinkedHashMap<>();
+        closedVentControls.put(CarAction.LOCK, readyControl(BrandConfig.GEELY, "wgFun1Container",
+                "解锁车门", WidgetTree.LOCKED, ControlDirection.UNLOCK));
+        closedVentControls.put(CarAction.CLIMATE, readyControl(BrandConfig.GEELY, "wgFun3Container",
+                "开启空调", "", ControlDirection.OPEN));
+        closedVentControls.put(CarAction.WINDOW_VENT, readyControl(BrandConfig.GEELY, "wgFun4Container",
+                "车窗微开", "", ControlDirection.OPEN));
+        closedVentControls.put(CarAction.FIND, readyControl(BrandConfig.GEELY, "wgFun2Container",
+                "寻车", "", null));
+
+        PhoneCockpitCard.Model closedModel = PhoneCockpitCard.compileModel(
+                BrandConfig.GEELY,
+                GarageApp.DEFAULT_VEHICLE_NAME,
+                "",
+                new VehicleStatus(508, null, null, null, 87, "已驻车", 1_735_000_000_000L, "更新于12-23 07:33"),
+                WearDialConfig.Snapshot.DEFAULT,
+                closedVentControls,
+                true,
+                false,
+                true);
+
+        assertEquals("更新于 12-23 07:33", closedModel.updatedText());
+        PhoneCockpitCard.TileModel ventClosedTile = closedModel.tiles().stream()
+                .filter(t -> t.slotAction() == CarAction.WINDOW_VENT)
+                .findFirst()
+                .orElseThrow();
+        assertTrue(ventClosedTile.ready());
+        assertFalse(ventClosedTile.active());
+        assertEquals("窗微开", ventClosedTile.label());
+        assertEquals("", ventClosedTile.subtitle());
+        assertEquals("", ventClosedTile.blockedReason());
+
+        Map<CarAction, BrandAdapter.Control> openVentControls = new LinkedHashMap<>(closedVentControls);
+        openVentControls.put(CarAction.WINDOW_VENT, readyControl(BrandConfig.GEELY, "wgFun4Container",
+                "关闭车窗", "", ControlDirection.CLOSE));
+
+        PhoneCockpitCard.Model openModel = PhoneCockpitCard.compileModel(
+                BrandConfig.GEELY,
+                GarageApp.DEFAULT_VEHICLE_NAME,
+                "",
+                new VehicleStatus(508, null, null, null, 87, "已驻车", 1_735_000_000_000L, "更新于12-23 07:33"),
+                WearDialConfig.Snapshot.DEFAULT,
+                openVentControls,
+                true,
+                false,
+                true);
+        PhoneCockpitCard.TileModel ventOpenTile = openModel.tiles().stream()
+                .filter(t -> t.slotAction() == CarAction.WINDOW_VENT)
+                .findFirst()
+                .orElseThrow();
+        assertTrue(ventOpenTile.ready());
+        assertTrue(ventOpenTile.active());
+        assertEquals("关窗", ventOpenTile.label());
+        assertEquals("车窗已开", ventOpenTile.subtitle());
+    }
+
+    private static BrandAdapter.Control readyControl(
+            BrandConfig brand,
+            String slot,
+            String title,
+            String lockState,
+            ControlDirection direction) {
+        BrandAdapter.Target target = new BrandAdapter.Target(
+                brand.brand, 7, 1L, slot, "fp-" + slot, title, lockState, direction, null, 0L);
+        return new BrandAdapter.Control(target, "", "", "", direction, false);
     }
 
     @Test

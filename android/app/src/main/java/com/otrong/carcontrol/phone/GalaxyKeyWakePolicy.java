@@ -17,7 +17,7 @@ final class GalaxyKeyWakePolicy {
     enum Result { STARTED, UNAVAILABLE, BLOCKED }
 
     static final class Backoff {
-        private long retryAt;
+        private volatile long retryAt;
 
         boolean ready(long now) { return now >= retryAt; }
         boolean canAttempt(boolean packageAvailable, long now) { return packageAvailable && ready(now); }

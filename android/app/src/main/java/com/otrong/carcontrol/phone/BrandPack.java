@@ -687,7 +687,7 @@ record BrandPack(String id, String name, int version, String packageName, String
     }
 
     private static WidgetReadings.Distance units(String text, String unit) {
-        String safe = text == null ? "" : text;
+        String safe = text == null ? "" : text.replace('\u00a0', ' ').trim();
         return new WidgetReadings.Distance(safe, safe.matches("[0-9]+") ? unit : "");
     }
 }
