@@ -381,10 +381,28 @@ final class MiHomeVoice implements VoiceAdapter {
         return directionBlock(brand == null ? null : brand.namespace, command, direction);
     }
 
+    static boolean usesStaticDirectionalButtons(String namespace) {
+        return BrandConfig.BYD_NAMESPACE.equals(namespace);
+    }
+
+    static boolean usesStaticDirectionalButtons(BrandConfig brand) {
+        return brand != null && usesStaticDirectionalButtons(brand.namespace);
+    }
+
+    static String formatDirectionBlockMessage(String namespace, CarAction action,
+                                              ControlDirection required, String label) {
+        if (usesStaticDirectionalButtons(namespace)) {
+            String extra = action == CarAction.CLIMATE && required == ControlDirection.CLOSE
+                    ? "（或「一键熄火」）" : "";
+            return "当前小组件未添加「" + label + "」按钮" + extra + "，官方小组件按钮不会自动翻转，请在官方 App 小组件配置中添加";
+        }
+        return "当前卡片没有「" + label + "」方向的按钮";
+    }
+
     static String directionBlock(String namespace, Command command, ControlDirection direction) {
         ControlDirection required = requiredDirection(namespace, command);
         return required == null || required == direction
-                ? "" : "当前卡片没有「" + commandLabel(namespace, command) + "」方向的按钮";
+                ? "" : formatDirectionBlockMessage(namespace, command.action, required, commandLabel(namespace, command));
     }
 
     record Match(Command command, String field) {}

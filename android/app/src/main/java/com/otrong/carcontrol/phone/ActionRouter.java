@@ -477,15 +477,9 @@ final class ActionRouter {
             control = selected.getValue();
         } else {
             Map<CarAction, BrandAdapter.Control> controls = app.activeBrand().resolve();
-            action = proposal.action();
-            if (action == CarAction.WINDOW_OPEN) {
-                if (proposal.direction() == ControlDirection.CLOSE) {
-                    action = WindowControl.preferredCloseAction(controls);
-                } else if (proposal.direction() == null) {
-                    action = WindowControl.preferredToggleAction(controls);
-                }
-            }
-            control = controls.get(action);
+            ResolvedVoiceControl resolved = resolveVoiceControl(controls, proposal.action(), proposal.direction());
+            action = resolved.action();
+            control = resolved.control();
         }
         String blocked = voiceBlockedReason(action, control);
         if (blocked.isEmpty()) {
@@ -536,11 +530,46 @@ final class ActionRouter {
         }
     }
 
+    record ResolvedVoiceControl(CarAction action, BrandAdapter.Control control) {}
+
+    static ResolvedVoiceControl resolveVoiceControl(
+            Map<CarAction, BrandAdapter.Control> controls,
+            CarAction requestedAction,
+            ControlDirection requiredDirection) {
+        if (controls == null || requestedAction == null) {
+            return new ResolvedVoiceControl(requestedAction, null);
+        }
+        CarAction action = requestedAction;
+        if (action == CarAction.WINDOW_OPEN) {
+            if (requiredDirection == ControlDirection.CLOSE) {
+                action = WindowControl.preferredCloseAction(controls);
+            } else if (requiredDirection == null) {
+                action = WindowControl.preferredToggleAction(controls);
+            }
+        }
+        BrandAdapter.Control primary = controls.get(action);
+        if (requiredDirection != null) {
+            if (primary != null && primary.wearDirection() == requiredDirection) {
+                return new ResolvedVoiceControl(action, primary);
+            }
+            CarAction companion = GalaxyWidgets.companionDirectionalAction(requestedAction);
+            if (companion != null) {
+                BrandAdapter.Control secondary = controls.get(companion);
+                if (secondary != null && (secondary.wearDirection() == requiredDirection || primary == null)) {
+                    return new ResolvedVoiceControl(companion, secondary);
+                }
+            }
+        }
+        return new ResolvedVoiceControl(action, primary);
+    }
+
     boolean hasVoiceCommand(CarAction action, BrandAdapter.Target target) {
+        CarAction canonical = app.brand.canonicalControlAction(action);
         for (MiHomeVoice.Command command : MiHomeVoice.commands(app.brand.namespace)) {
             if (command == MiHomeVoice.Command.TEST) continue;
             LynkConfirmation toggle = MiHomeVoice.toggle(app.brand.namespace, command);
-            if (toggle == null ? action == MiHomeVoice.action(app.brand, command) : matchesLynkToggle(target, toggle)) {
+            CarAction cmdAction = MiHomeVoice.action(app.brand, command);
+            if (toggle == null ? (action == cmdAction || canonical == cmdAction) : matchesLynkToggle(target, toggle)) {
                 return true;
             }
         }

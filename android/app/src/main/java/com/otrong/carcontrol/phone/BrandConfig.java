@@ -261,6 +261,18 @@ final class BrandConfig {
 
     boolean hasCollectionSlots() { return slotModels.stream().anyMatch(Slot::isCollectionItem); }
 
+    CarAction canonicalControlAction(CarAction action) {
+        if (action == null || controls == null || controls.actionLabels().containsKey(action)) {
+            return action;
+        }
+        return switch (action) {
+            case CLIMATE_TOGGLE -> CarAction.CLIMATE;
+            case LI_FRUNK -> CarAction.TRUNK;
+            case WINDOW_TOGGLE -> CarAction.WINDOW_OPEN;
+            default -> action;
+        };
+    }
+
     Slot slot(String container) {
         return slotModels.stream()
                 .filter(slot -> slot.slotKey().equals(container)

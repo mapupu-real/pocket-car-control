@@ -1052,9 +1052,12 @@ public final class MainActivity extends Activity {
                     for (var entry : controls.entrySet()) {
                         var target = entry.getValue().target();
                         if (target != null && slot.equals(target.slot())) {
-                            String actionLabel = app.brand.controls != null && app.brand.controls.isIconButtons()
-                                    ? app.brand.controls.actionLabels().getOrDefault(entry.getKey(), entry.getKey().label)
-                                    : entry.getKey().label;
+                            String slotLabel = entry.getValue().slotLabel();
+                            String actionLabel = !slotLabel.isEmpty()
+                                    ? slotLabel
+                                    : (app.brand.controls != null && app.brand.controls.isIconButtons()
+                                            ? app.brand.controls.actionLabels().getOrDefault(entry.getKey(), entry.getKey().label)
+                                            : entry.getKey().label);
                             label = actionLabel + (entry.getValue().ready() ? "" : "（待确认）");
                             break;
                         }
@@ -1180,7 +1183,7 @@ public final class MainActivity extends Activity {
         for (var entry : controls) {
             CarAction action = entry.getKey();
             BrandAdapter.Target target = entry.getValue().target();
-            String label = confirmationLabel(action, target);
+            String label = confirmationLabel(action, entry.getValue());
             ConfirmationCoordinator.Settings initial = app.actions.confirmations.confirmationSettings(action, target);
             LinearLayout line = row();
             line.addView(text(label, 15, INK, false), new LinearLayout.LayoutParams(0, -2, 1));
@@ -1278,8 +1281,11 @@ public final class MainActivity extends Activity {
                         drafts, finalStrictRefresh, finalSwitchStateCheck, finalForegroundLaunch)).show();
     }
 
-    private String confirmationLabel(CarAction action, BrandAdapter.Target target) {
-        if (app.brand != BrandConfig.LYNKCO) return action.label;
+    private String confirmationLabel(CarAction action, BrandAdapter.Control control) {
+        BrandAdapter.Target target = control.target();
+        if (app.brand != BrandConfig.LYNKCO) {
+            return !control.slotLabel().isEmpty() ? control.slotLabel() : action.label;
+        }
         if (target.isLynkLock()) return "车锁";
         if (target.isLynkWindow()) return "车窗";
         String label = target.lynkShortLabel();
