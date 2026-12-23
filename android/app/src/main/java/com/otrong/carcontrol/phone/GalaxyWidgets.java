@@ -168,6 +168,7 @@ class GalaxyWidgets implements BrandAdapter {
         boolean receivedSameTime;
         boolean sawLoading;
         boolean waitingForButton;
+        boolean setupBroadcastFallback;
         boolean observedPassively;
         boolean wearRetryScheduled;
         PowerManager.WakeLock wearWake;
@@ -198,6 +199,8 @@ class GalaxyWidgets implements BrandAdapter {
     private final WidgetConfigurationPolicy.ConfigureSession configureSession =
             new WidgetConfigurationPolicy.ConfigureSession();
     private boolean listening;
+    private boolean hostPausedSinceResume;
+    private long lastSetupProviderNudgeElapsed = -1L;
     private Refresh refresh;
 
     GalaxyWidgets(Context context, SharedPreferences prefs, Handler main, IntConsumer onChange, BrandConfig config) {
@@ -461,6 +464,11 @@ class GalaxyWidgets implements BrandAdapter {
         // On first bind the system may have dropped the previously empty host.
         // Register again now that createView has populated its widget ID list.
         if (listening) host.startListening();
+        Card bound = cards.get(id);
+        if (bound != null && !needsConfiguration(bound) && !showsUnavailable(bound)
+                && (isLayoutPending(bound) || showsSetup(bound))) {
+            requestProviderWidgetUpdate(bound);
+        }
         persist();
         onChange.accept(id);
         return true;
@@ -509,6 +517,7 @@ class GalaxyWidgets implements BrandAdapter {
     }
 
     void onHostPaused() {
+        hostPausedSinceResume = true;
         configureSession.onHostPaused();
     }
 
@@ -520,10 +529,31 @@ class GalaxyWidgets implements BrandAdapter {
     }
 
     boolean onHostResumed() {
-        int completedId = configureSession.onHostResumed(SystemClock.elapsedRealtime());
-        if (completedId == AppWidgetManager.INVALID_APPWIDGET_ID) return false;
-        completeConfiguration(completedId);
-        return true;
+        boolean wasPaused = hostPausedSinceResume;
+        hostPausedSinceResume = false;
+        long nowElapsed = SystemClock.elapsedRealtime();
+        int completedId = configureSession.onHostResumed(nowElapsed);
+        if (completedId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            completeConfiguration(completedId);
+            return true;
+        }
+        Card current = primary();
+        if (current != null && WidgetConfigurationPolicy.shouldRefreshSetupCardOnResume(
+                wasPaused, true, needsConfiguration(current), showsUnavailable(current),
+                showsSetup(current), isLayoutPending(current),
+                lastSetupProviderNudgeElapsed, nowElapsed)) {
+            AppWidgetProviderInfo info = manager.getAppWidgetInfo(current.id);
+            if (info != null && providerName.equals(info.provider)) {
+                reloadCardView(current, info);
+                Card reloaded = primary();
+                if (reloaded != null && !needsConfiguration(reloaded) && !showsUnavailable(reloaded)
+                        && (isLayoutPending(reloaded) || showsSetup(reloaded))) {
+                    requestProviderWidgetUpdate(reloaded);
+                }
+                return true;
+            }
+        }
+        return false;
     }
 
     boolean hasSystemConfigure(int id) {
@@ -940,7 +970,10 @@ class GalaxyWidgets implements BrandAdapter {
             card.overlaySettleUntilElapsed = 0L;
             for (LynkWidgets.SlotHistory slot : card.lynkSlots.values()) slot.label = "";
             card.clearImages();
-            if (refresh != null && refresh.card == card) finishRefresh("blocked", "当前卡片没有可读取的车辆");
+            if (refresh != null && refresh.card == card
+                    && (showsUnavailable(card) || !refresh.setupBroadcastFallback)) {
+                finishRefresh("blocked", "当前卡片没有可读取的车辆");
+            }
             return null;
         }
         boolean normal = hasNormalLayout(card);
@@ -951,7 +984,9 @@ class GalaxyWidgets implements BrandAdapter {
             card.plug.observe(null, SystemClock.elapsedRealtime());
             if (responding) {
                 refresh.sawLoading = tree.refreshLoading(card.view);
-                if (refresh.waitingForButton && refresh.sawLoading) waitForRefreshResult();
+                if ((refresh.waitingForButton && refresh.sawLoading) || refresh.setupBroadcastFallback) {
+                    waitForRefreshResult();
+                }
             }
             if (primaryKeyCard) {
                 card.validReading = false;
@@ -2180,7 +2215,19 @@ class GalaxyWidgets implements BrandAdapter {
                 result.accept("blocked", "请先点击「配置小组件」选择车辆与车控按钮");
                 return;
             }
-            result.accept("cached", hasNormalLayout(card) && tree.loading(card.view)
+            boolean loading = hasNormalLayout(card) && tree.loading(card.view);
+            if (WidgetConfigurationPolicy.canFallbackToProviderBroadcastRefresh(
+                    config.readOnly(), false, false, loading,
+                    showsUnavailable(card), showsSetup(card), isLayoutPending(card))) {
+                Refresh fallback = startRefresh(card, WidgetConfigurationPolicy.SETUP_BROADCAST_REFRESH_TIMEOUT_MS);
+                fallback.setupBroadcastFallback = true;
+                fallback.waiters.add(result);
+                if (!requestProviderWidgetUpdate(card)) {
+                    finishRefresh("blocked", WidgetConfigurationPolicy.setupRefreshBlockedNote(config.appName));
+                }
+                return;
+            }
+            result.accept("cached", loading
                     ? config.name + "卡片正在获取车况" : "当前卡片没有可用的刷新按钮");
             return;
         }
@@ -2224,8 +2271,48 @@ class GalaxyWidgets implements BrandAdapter {
 
     private void waitForRefreshResult() {
         refresh.waitingForButton = false;
+        refresh.setupBroadcastFallback = false;
         main.removeCallbacks(refreshTimeout);
         main.postDelayed(refreshTimeout, REFRESH_TIMEOUT_MS);
+    }
+
+    private static boolean isLayoutPending(Card card) {
+        return card != null && (card.view.layout == null || card.view.layout.isEmpty());
+    }
+
+    private boolean requestProviderWidgetUpdate(Card card) {
+        if (card == null) return false;
+        lastSetupProviderNudgeElapsed = SystemClock.elapsedRealtime();
+        boolean dispatched = false;
+        try {
+            manager.updateAppWidgetOptions(card.id, widgetOptions());
+            dispatched = true;
+        } catch (RuntimeException ignored) {
+        }
+        int[] ids = new int[]{card.id};
+        Intent appWidgetUpdate = new Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                .setComponent(providerName)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, card.id)
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
+        try {
+            context.sendBroadcast(appWidgetUpdate);
+            dispatched = true;
+        } catch (RuntimeException ignored) {
+        }
+        for (String customAction : WidgetConfigurationPolicy.providerCustomRefreshActions(packageName)) {
+            Intent custom = new Intent(customAction)
+                    .setComponent(providerName)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, card.id)
+                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
+            try {
+                context.sendBroadcast(custom);
+                dispatched = true;
+            } catch (RuntimeException ignored) {
+            }
+        }
+        return dispatched;
     }
 
     private void clickRefresh(View button) {
@@ -2262,6 +2349,14 @@ class GalaxyWidgets implements BrandAdapter {
 
     private void finishTimedOutRefresh() {
         if (refresh == null) return;
+        if (refresh.setupBroadcastFallback) {
+            boolean stillSetup = showsSetup(refresh.card);
+            String note = stillSetup
+                    ? WidgetConfigurationPolicy.setupRefreshBlockedNote(config.appName)
+                    : "已请求" + config.appName + "刷新小组件，请稍候或打开" + config.appName + "核对";
+            finishRefresh(stillSetup ? "blocked" : "cached", note);
+            return;
+        }
         refresh.card.refreshTimedOut = true;
         String note = "刷新超时，尚未取得真实车况";
         if (refresh.waitingForButton) {

@@ -3,13 +3,19 @@ package com.otrong.carcontrol.phone;
 import android.app.Activity;
 import android.appwidget.AppWidgetManager;
 
+import java.util.List;
+
 /**
  * Pure-Java policy and lifecycle state machine for official widgets that declare an
  * {@code AppWidgetProviderInfo.configure} setup activity (such as BYD's {@code WidgetSetActivity},
- * which uses {@code launchMode="singleTask"}) or expose an in-card settings action.
+ * which uses {@code launchMode="singleTask"}), expose an in-card settings action, or run in an
+ * isolated widget sub-process requiring explicit host exposure/refresh broadcasts (such as Chery's
+ * {@code :widgetProvider} with {@code miuiWidgetRefresh="exposure"}).
  */
 final class WidgetConfigurationPolicy {
     static final long CONFIGURE_LISTEN_TIMEOUT_MS = 5 * 60_000L;
+    static final long SETUP_BROADCAST_REFRESH_TIMEOUT_MS = 3_500L;
+    static final long SETUP_RESUME_BROADCAST_COOLDOWN_MS = 3_000L;
 
     private WidgetConfigurationPolicy() {}
 
@@ -42,10 +48,55 @@ final class WidgetConfigurationPolicy {
     }
 
     static String setupHint(boolean needsConfiguration, String appName) {
+        return setupHint(needsConfiguration, false, appName);
+    }
+
+    static String setupHint(boolean needsConfiguration, boolean showsSetup, String appName) {
         if (needsConfiguration) {
             return "请点击下方「配置小组件」，在" + appName + "选择车辆与车控按钮";
         }
+        if (showsSetup) {
+            return "请点击上方卡片打开" + appName + "，进入车控页刷新一次车况后切回";
+        }
         return "请刷新车况或在" + appName + " App 核对小组件按钮";
+    }
+
+    static String setupRefreshBlockedNote(String appName) {
+        return "仍未同步登录态，请点击上方卡片打开" + appName + "进入车控页刷新一次后切回";
+    }
+
+    static boolean canFallbackToProviderBroadcastRefresh(boolean readOnly,
+                                                         boolean hasRefreshButton,
+                                                         boolean needsConfiguration,
+                                                         boolean loading,
+                                                         boolean showsUnavailable,
+                                                         boolean showsSetup,
+                                                         boolean layoutPending) {
+        return !readOnly && !hasRefreshButton && !needsConfiguration && !loading
+                && !showsUnavailable && (showsSetup || layoutPending);
+    }
+
+    static boolean shouldRefreshSetupCardOnResume(boolean pausedSinceResume,
+                                                  boolean hasCard,
+                                                  boolean needsConfiguration,
+                                                  boolean showsUnavailable,
+                                                  boolean showsSetup,
+                                                  boolean layoutPending,
+                                                  long lastNudgeElapsedMs,
+                                                  long nowElapsedMs) {
+        if (!pausedSinceResume || !hasCard || needsConfiguration || showsUnavailable) return false;
+        if (!showsSetup && !layoutPending) return false;
+        return lastNudgeElapsedMs < 0L
+                || (nowElapsedMs - lastNudgeElapsedMs) >= SETUP_RESUME_BROADCAST_COOLDOWN_MS;
+    }
+
+    static List<String> providerCustomRefreshActions(String packageName) {
+        if (packageName == null || packageName.isEmpty()) return List.of();
+        return switch (packageName) {
+            case "com.digitalmall.chery" -> List.of("com.digitalmall.chery.ACTION_UPDATE_MYWIDGET");
+            case "com.chery.icar" -> List.of("com.ldk.vehicle_control.WIDGET_REFRESH");
+            default -> List.of();
+        };
     }
 
     /**
