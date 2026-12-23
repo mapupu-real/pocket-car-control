@@ -229,34 +229,42 @@ final class BluetoothKeyPanelController {
             case LYNK -> app.lynkKey.status();
             case GENERIC -> app.genericKey.status();
         };
+        String brandLabel = app.brand == null ? "官方" : app.brand.name;
         String detail = switch (step) {
+            case CARD -> KeySetupAdvisor.onboardingStepBanner(step, missingOfficialApp, brandLabel);
             case READY -> !unlockOn && !lockOn && !quickNoticeOn
-                    ? "开启要使用的自动动作或近距离车锁通知后即可启用监测。"
+                    ? "点击下方「启用监测」或右上角开关，将自动开启靠近解锁与离开上锁。"
                     : "监测已暂停".equals(currentStatus) ? "" : currentStatus;
             case MONITORING -> backend == Backend.GALAXY ? proximity.monitoringSummary() : currentStatus;
             case UNSUPPORTED -> "自动监测需要支持低功耗蓝牙的 Android 12 或更新版本手机。";
-            case LOADING -> "等待顶部小组件加载车辆信息";
+            case LOADING -> KeySetupAdvisor.onboardingStepBanner(step, false, brandLabel);
             case AUTHORIZATION -> {
                 boolean hasSavedKey = switch (backend) {
                     case GALAXY -> proximity.binding() != null;
                     case LYNK -> app.lynkKey.addressReviewed();
                     case GENERIC -> app.genericKey.profileConfigured();
                 };
-                if (!hasSavedKey) yield "";
+                if (!hasSavedKey) yield KeySetupAdvisor.onboardingStepBanner(step, false, brandLabel);
                 String savedLabel = switch (backend) {
                     case GALAXY -> proximity.savedKeyLabel();
                     case LYNK -> app.lynkKey.savedKeyLabel();
                     case GENERIC -> app.genericKey.savedKeyLabel();
                 };
                 yield "已保留蓝牙钥匙配置" + (savedLabel.isEmpty() ? "" : "（" + savedLabel + "）")
-                        + "，当前默认未启用；请先开启「允许车控」，再手动启用监测。";
+                        + "，请先点击下方「允许车控」，即可开启无感解闭锁。";
             }
             case KEY -> switch (backend) {
-                case LYNK -> !app.lynkKey.address().isEmpty() ? "请核对本车与首页顶部小组件" : "";
+                case LYNK -> !app.lynkKey.address().isEmpty()
+                        ? "车卡或车辆已变化，请站在车旁重新核对绑定"
+                        : KeySetupAdvisor.onboardingStepBanner(step, false, brandLabel);
                 case GENERIC -> app.genericKey.blockedByForegroundLaunch()
-                        ? GenericKeyAutomation.CardState.FOREGROUND_BLOCKED.hint
-                        : (app.genericKey.profileConfigured() ? "小组件或车辆已变化，请重新核对保存蓝牙钥匙" : "支持扫描选择或手动输入蓝牙钥匙名称/前缀/MAC，并可选关联车载蓝牙。");
-                case GALAXY -> "";
+                        ? (canSwitchToBackgroundSilentControl()
+                                ? "当前已开启「前台拉起官方 App」，点击下方按钮切回后台静默控车即可使用无感蓝牙钥匙。"
+                                : GenericKeyAutomation.CardState.FOREGROUND_BLOCKED.hint)
+                        : (app.genericKey.profileConfigured()
+                                ? "小组件或车辆已变化，请重新完成钥匙核对"
+                                : KeySetupAdvisor.onboardingStepBanner(step, false, brandLabel));
+                case GALAXY -> KeySetupAdvisor.onboardingStepBanner(step, false, brandLabel);
             };
             default -> "";
         };
@@ -331,7 +339,17 @@ final class BluetoothKeyPanelController {
             information.scrollTo(0, 0);
             renderKeyPanel.run();
         });
+        Switch masterSwitch = ui.styledSwitch("启用蓝牙钥匙监测");
+        masterSwitch.setMinimumHeight(ui.dp(48));
+        LinearLayout.LayoutParams masterLp = new LinearLayout.LayoutParams(-2, ui.dp(48));
+        masterLp.setMarginStart(ui.dp(4));
+        header.addView(masterSwitch, masterLp);
         ui.add(card, header, 0);
+
+        Button keepAliveHint = ui.button(VendorKeepAlive.BATTERY_RESTRICTED_HINT_LABEL,
+                () -> VendorKeepAlive.requestIgnoreBatteryOptimizations(activity, host::toast), true);
+        keepAliveHint.setVisibility(View.GONE);
+        ui.add(card, keepAliveHint, 6);
 
         TextView signal = ui.text("", 13, PhoneUiKit.MUTED, true);
         signal.setSingleLine(true);
@@ -356,12 +374,12 @@ final class BluetoothKeyPanelController {
         switches.setPadding(ui.dp(12), ui.dp(2), ui.dp(12), ui.dp(2));
         ui.bindSurface(switches, PhoneUiKit.CONTROL, 14);
         if (backend == Backend.GENERIC) {
-            ui.addSettingsRow(switches, "钥匙规则与关联车机", "修改蓝牙名称/前缀/MAC 或车载音频", this::configureGenericKey);
+            ui.addSettingsRow(switches, "钥匙规则与关联车机", "车旁 3 步向导、更换钥匙或车载音响防误锁", this::configureGenericKey);
         } else if (backend == Backend.GALAXY) {
-            ui.addSettingsRow(switches, "钥匙规则与关联车机", "扫描选择蓝牙钥匙或关联车载音频",
+            ui.addSettingsRow(switches, "钥匙规则与关联车机", "车旁 3 步向导、更换钥匙或车载音响防误锁",
                     () -> configureGalaxyKey(proximity));
         } else if (backend == Backend.LYNK) {
-            ui.addSettingsRow(switches, "钥匙规则与关联车机", "扫描选择蓝牙钥匙或关联车载音频",
+            ui.addSettingsRow(switches, "钥匙规则与关联车机", "车旁 3 步向导、更换钥匙或车载音响防误锁",
                     this::configureLynkKey);
         }
         ui.addSettingsRow(switches, "自动车锁方案", "地点、时段和控锁设置", () -> showUnlockProfiles(backend, proximity));
@@ -381,8 +399,28 @@ final class BluetoothKeyPanelController {
 
         Button next = ui.button("", () -> runKeyAction(backend, proximity));
         ui.add(card, next, 10);
+        Button washQuickBtn = ui.button("", () -> toggleQuickWashPause(backend, proximity), true);
+        washQuickBtn.setVisibility(View.GONE);
+        ui.add(card, washQuickBtn, 6);
         Button configure = ui.button("自动车锁方案", () -> showUnlockProfiles(backend, proximity), true);
+        configure.setVisibility(View.GONE);
         ui.add(card, configure, 4);
+
+        masterSwitch.setOnCheckedChangeListener((button, checked) -> {
+            if (renderingKeySwitches) return;
+            MainActivity.KeyStep currentStep = source.get().step();
+            if (checked && currentStep == MainActivity.KeyStep.READY) {
+                renderingKeySwitches = true;
+                button.setChecked(false);
+                renderingKeySwitches = false;
+                ensureDefaultActionsAndStartMonitoring(backend, proximity);
+            } else if (!checked && currentStep == MainActivity.KeyStep.MONITORING) {
+                renderingKeySwitches = true;
+                button.setChecked(true);
+                renderingKeySwitches = false;
+                confirmStopKeyMonitoring(backend, proximity);
+            }
+        });
 
         renderKeyPanel = () -> {
             if (!visitingKeyFromNotification && !host.showsKeyFeature()) {
@@ -423,22 +461,42 @@ final class BluetoothKeyPanelController {
             if (bound) updateKeyText(keyIdentity, content.identity());
             updateKeyText(status, detail);
             status.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
+            masterSwitch.setVisibility(bound ? View.VISIBLE : View.GONE);
+            boolean showBatteryHint = monitoring && !VendorKeepAlive.isIgnoringBatteryOptimizations(activity);
+            keepAliveHint.setVisibility(showBatteryHint ? View.VISIBLE : View.GONE);
+
             String officialBtnLabel = switch (backend) {
                 case LYNK -> "打开领克 App";
                 case GALAXY -> "打开银河 App";
                 case GENERIC -> "打开" + app.brand.name + " App";
             };
-            updateKeyText(next, missingOfficialApp ? officialBtnLabel : step.action);
-            next.setActivated(step != MainActivity.KeyStep.MONITORING);
-            boolean showAction = missingOfficialApp || step == MainActivity.KeyStep.KEY || bound;
-            next.setVisibility(showAction ? View.VISIBLE : View.GONE);
             boolean genericFgBlocked = backend == Backend.GENERIC
                     && step == MainActivity.KeyStep.KEY
                     && app.genericKey.blockedByForegroundLaunch();
-            next.setEnabled(!genericFgBlocked
-                    && (step != MainActivity.KeyStep.READY || unlockOn || lockOn || quickNoticeOn)
+            boolean canSwitchSilent = genericFgBlocked && canSwitchToBackgroundSilentControl();
+            String actionLabel = missingOfficialApp
+                    ? officialBtnLabel
+                    : (canSwitchSilent ? "切换为后台静默控车" : step.action);
+            updateKeyText(next, actionLabel);
+            next.setActivated(step != MainActivity.KeyStep.MONITORING);
+            boolean showAction = missingOfficialApp
+                    || step == MainActivity.KeyStep.CARD
+                    || step == MainActivity.KeyStep.AUTHORIZATION
+                    || step == MainActivity.KeyStep.KEY
+                    || bound;
+            next.setVisibility(showAction ? View.VISIBLE : View.GONE);
+            next.setEnabled((!genericFgBlocked || canSwitchSilent)
                     && (step != MainActivity.KeyStep.CARD || !host.isWidgetBindPending()));
-            configure.setVisibility(!bound && step != MainActivity.KeyStep.UNSUPPORTED ? View.VISIBLE : View.GONE);
+
+            long washState = app.washMode == null ? 0L : app.washMode.state();
+            boolean showWashQuick = bound && (monitoring || washState != 0L);
+            washQuickBtn.setVisibility(showWashQuick ? View.VISIBLE : View.GONE);
+            if (showWashQuick) {
+                int washMins = app.washMode == null ? GalaxyWashMode.DEFAULT_MINUTES : app.washMode.minutes();
+                updateKeyText(washQuickBtn,
+                        KeySetupAdvisor.washQuickButtonLabel(washState, washMins, System.currentTimeMillis()));
+            }
+            configure.setVisibility(View.GONE);
             switches.setVisibility(bound ? View.VISIBLE : View.GONE);
             int switchesTopMargin = ui.dp(collapsed ? 6 : 10);
             if (switchesBounds.topMargin != switchesTopMargin) {
@@ -447,6 +505,7 @@ final class BluetoothKeyPanelController {
             }
             renderingKeySwitches = true;
             try {
+                masterSwitch.setChecked(monitoring);
                 unlock.setChecked(bound && unlockOn);
                 lock.setChecked(bound && lockOn);
                 if (finalQuickNotice != null) finalQuickNotice.setChecked(bound && quickNoticeOn);
@@ -535,13 +594,148 @@ final class BluetoothKeyPanelController {
             }
             case AUTHORIZATION -> host.toggleControl();
             case KEY -> {
+                if (backend == Backend.GENERIC
+                        && app.genericKey.blockedByForegroundLaunch()
+                        && canSwitchToBackgroundSilentControl()) {
+                    app.actions.confirmations.setForegroundLaunchEnabled(false);
+                    app.changed();
+                    renderIfReady();
+                    host.toast("已切换为后台静默控车，请点击「绑定蓝牙钥匙」继续");
+                    return;
+                }
                 if (backend == Backend.LYNK) configureLynkKey();
                 else if (backend == Backend.GALAXY) configureGalaxyKey(galaxy);
                 else configureGenericKey();
             }
-            case READY -> startKeyMonitoring(backend, galaxy);
+            case READY -> ensureDefaultActionsAndStartMonitoring(backend, galaxy);
             case MONITORING -> confirmStopKeyMonitoring(backend, galaxy);
             case INACTIVE, UNSUPPORTED, LOADING -> { }
+        }
+    }
+
+    private boolean canSwitchToBackgroundSilentControl() {
+        return app.brand != null
+                && app.brand.controls != null
+                && !app.brand.controls.foregroundLaunch()
+                && app.actions != null
+                && app.actions.confirmations != null
+                && app.actions.confirmations.foregroundLaunchEnabled();
+    }
+
+    private void ensureDefaultActionsAndStartMonitoring(Backend backend, GalaxyProximity galaxy) {
+        switch (backend) {
+            case GALAXY -> {
+                if (galaxy != null && !galaxy.hasEnabledAction()) {
+                    galaxy.setEnabled(ControlDirection.UNLOCK, true);
+                    galaxy.setEnabled(ControlDirection.LOCK, true);
+                }
+            }
+            case LYNK -> {
+                if (!app.lynkKey.hasEnabledAction()) {
+                    app.lynkKey.setEnabled(ControlDirection.UNLOCK, true);
+                    app.lynkKey.setEnabled(ControlDirection.LOCK, true);
+                }
+            }
+            case GENERIC -> {
+                if (!app.genericKey.hasEnabledAction()) {
+                    app.genericKey.setEnabled(ControlDirection.UNLOCK, true);
+                    app.genericKey.setEnabled(ControlDirection.LOCK, true);
+                }
+            }
+        }
+        renderIfReady();
+        startKeyMonitoring(backend, galaxy);
+    }
+
+    private void toggleQuickWashPause(Backend backend, GalaxyProximity galaxy) {
+        if (app.washMode == null) return;
+        long current = app.washMode.state();
+        if (current > 0L) {
+            app.washMode.resume();
+            host.toast("已结束洗车暂停（远离车辆一次后恢复自动解锁）");
+        } else if (current == GalaxyWashMode.WAIT_FOR_EXIT) {
+            app.washMode.clear();
+            host.toast("已立即恢复自动解闭锁判断");
+        } else {
+            app.washMode.start();
+            int mins = app.washMode.minutes();
+            host.toast(mins == 0 ? "已开启洗车暂停（手动恢复前不自动解闭锁）"
+                    : "已开启洗车暂停 " + mins + " 分钟，期间不自动解闭锁");
+        }
+        switch (backend) {
+            case GALAXY -> {
+                if (galaxy != null) galaxy.recheckMonitoring();
+                app.galaxyProximityChanged();
+            }
+            case LYNK -> app.lynkKey.recheckMonitoring();
+            case GENERIC -> app.genericKey.recheckMonitoring();
+        }
+        renderIfReady();
+    }
+
+    private void openKeySetupWizard(Backend backend, GalaxyProximity proximity,
+                                    GenericKeyBindDialog.BindingAdapter adapter) {
+        boolean curUnlock = switch (backend) {
+            case GALAXY -> proximity != null && proximity.enabled(ControlDirection.UNLOCK);
+            case LYNK -> app.lynkKey.unlock();
+            case GENERIC -> app.genericKey.unlock();
+        };
+        boolean curLock = switch (backend) {
+            case GALAXY -> proximity != null && proximity.enabled(ControlDirection.LOCK);
+            case LYNK -> app.lynkKey.lock();
+            case GENERIC -> app.genericKey.lock();
+        };
+        boolean curNotice = switch (backend) {
+            case GALAXY -> proximity != null && proximity.nearQuickNoticeEnabled();
+            case LYNK -> app.lynkKey.nearQuickNoticeEnabled();
+            case GENERIC -> app.genericKey.nearQuickNoticeEnabled();
+        };
+        new KeySetupWizardDialog(activity, app, dialogs, adapter, curUnlock, curLock, curNotice,
+                new KeySetupWizardDialog.CompletionHandler() {
+                    @Override
+                    public String completeWizard(GenericKeyProfile profile, KeySetupAdvisor.ActionPreset preset) {
+                        GenericKeyProfile existing = adapter.existingProfile();
+                        boolean keepExisting = existing != null && existing.isValid();
+                        String err = adapter.saveAndBind(profile, keepExisting);
+                        if (err != null) return err;
+                        applyActionPreset(backend, proximity, preset);
+                        renderIfReady();
+                        startKeyMonitoring(backend, proximity);
+                        return null;
+                    }
+
+                    @Override
+                    public void openAdvancedManualDialog() {
+                        new GenericKeyBindDialog(activity, app, dialogs,
+                                BluetoothKeyPanelController.this::renderIfReady, adapter).show();
+                    }
+                }).show();
+    }
+
+    private void applyActionPreset(Backend backend, GalaxyProximity proximity, KeySetupAdvisor.ActionPreset preset) {
+        if (preset == null) return;
+        switch (backend) {
+            case GALAXY -> {
+                if (proximity != null && app.loadedCarKey() == proximity) {
+                    proximity.setEnabled(ControlDirection.UNLOCK, preset.unlock);
+                    proximity.setEnabled(ControlDirection.LOCK, preset.lock);
+                    proximity.setNearQuickNoticeEnabled(preset.quickNotice);
+                }
+            }
+            case LYNK -> {
+                if (app.brand == BrandConfig.LYNKCO) {
+                    app.lynkKey.setEnabled(ControlDirection.UNLOCK, preset.unlock);
+                    app.lynkKey.setEnabled(ControlDirection.LOCK, preset.lock);
+                    app.lynkKey.setNearQuickNoticeEnabled(preset.quickNotice);
+                }
+            }
+            case GENERIC -> {
+                if (app.genericKey.supportedForCurrentBrand()) {
+                    app.genericKey.setEnabled(ControlDirection.UNLOCK, preset.unlock);
+                    app.genericKey.setEnabled(ControlDirection.LOCK, preset.lock);
+                    app.genericKey.setNearQuickNoticeEnabled(preset.quickNotice);
+                }
+            }
         }
     }
 
@@ -550,15 +744,21 @@ final class BluetoothKeyPanelController {
             return;
         }
         if (app.genericKey.blockedByForegroundLaunch()) {
-            host.toast(GenericKeyAutomation.CardState.FOREGROUND_BLOCKED.hint);
-            return;
+            if (canSwitchToBackgroundSilentControl()) {
+                app.actions.confirmations.setForegroundLaunchEnabled(false);
+                app.changed();
+                renderIfReady();
+            } else {
+                host.toast(GenericKeyAutomation.CardState.FOREGROUND_BLOCKED.hint);
+                return;
+            }
         }
         if (!app.isArmed()) {
             host.toast("请先核对官方小组件并开启「允许车控」");
             return;
         }
         if (!hasGalaxyProximityPermissions(this::configureGenericKey)) return;
-        new GenericKeyBindDialog(activity, app, dialogs, this::renderIfReady).show();
+        openKeySetupWizard(Backend.GENERIC, null, GenericKeyBindDialog.genericAdapter(app));
     }
 
     private void configureGalaxyKey(GalaxyProximity proximity) {
@@ -592,10 +792,10 @@ final class BluetoothKeyPanelController {
             @Override public String nameHint() { return "如 GeelyVehicleXXX 或 Geely_Auto"; }
             @Override public boolean requiresMacAddress() { return true; }
             @Override public String ruleNote() {
-                return "说明：银河专有测距引擎继续以 MAC + 车机名称（deviceName）工作，匹配模式与 UUID/厂商 ID 不改变现有底层广播解析与测距状态机。";
+                return "提示：点选上方扫描到的爱车即可自动填入 MAC 地址与车机名称。";
             }
             @Override public String audioSectionSummary() {
-                return "手机连上车载蓝牙音乐/通话时自动抑制车内误锁与断连误补锁（保留银河现有专有测距与断连补锁逻辑）。";
+                return "手机连上车载蓝牙音乐/通话时自动抑制车内误锁，下车熄火断连后辅助离车上锁。";
             }
             @Override public boolean hasScreenOffHardwareNote() { return false; }
             @Override public String saveAndBind(GenericKeyProfile draft, boolean keepExisting) {
@@ -604,7 +804,7 @@ final class BluetoothKeyPanelController {
                 return message.contains("已保存") ? null : message;
             }
         };
-        new GenericKeyBindDialog(activity, app, dialogs, this::renderIfReady, adapter).show();
+        openKeySetupWizard(Backend.GALAXY, proximity, adapter);
     }
 
     private void configureLynkKey() {
@@ -634,10 +834,10 @@ final class BluetoothKeyPanelController {
             @Override public String nameHint() { return "如 Lynk&CoVehicle12345 或 GeelyVehicle951"; }
             @Override public boolean requiresMacAddress() { return true; }
             @Override public String ruleNote() {
-                return "说明：领克专有测距引擎继续以 MAC + 车机名称（lynkReviewedPeerName）工作，匹配模式与 UUID/厂商 ID 不改变现有底层广播解析与测距状态机。";
+                return "提示：点选上方扫描到的爱车即可自动填入 MAC 地址与车机名称。";
             }
             @Override public String audioSectionSummary() {
-                return "手机连上车载蓝牙音乐/通话时自动抑制车内误锁与断连误补锁（保留领克现有专有测距与断连补锁逻辑）。";
+                return "手机连上车载蓝牙音乐/通话时自动抑制车内误锁，下车熄火断连后辅助离车上锁。";
             }
             @Override public boolean hasScreenOffHardwareNote() { return false; }
             @Override public String saveAndBind(GenericKeyProfile draft, boolean keepExisting) {
@@ -646,7 +846,7 @@ final class BluetoothKeyPanelController {
                 return (message.startsWith("已更新") || message.startsWith("已核对")) ? null : message;
             }
         };
-        new GenericKeyBindDialog(activity, app, dialogs, this::renderIfReady, adapter).show();
+        openKeySetupWizard(Backend.LYNK, null, adapter);
     }
 
     private boolean openCurrentBrandApp() {
@@ -668,7 +868,14 @@ final class BluetoothKeyPanelController {
             return;
         }
         if (backend == Backend.GALAXY && galaxy != null) {
-            if (galaxy.hasEnabledAction() && hasGalaxyProximityPermissions(() -> startKeyMonitoring(backend, galaxy))) {
+            if (!galaxy.hasEnabledAction()) return;
+            List<String> missing = new ArrayList<>(Arrays.asList(GalaxyKeyScan.missingPermissions(activity)));
+            if (Build.VERSION.SDK_INT >= 33
+                    && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                missing.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+            if (requestKeyPermissions(missing.toArray(new String[0]), () -> startKeyMonitoring(backend, galaxy))) {
                 Toast.makeText(activity, galaxy.start(activity), Toast.LENGTH_SHORT).show();
             }
             return;

@@ -32,6 +32,7 @@ final class ProximityMonitorRuntime {
     static final long DISCONNECT_LOCK_GRACE_MS = 12_000L;
     static final long DISCONNECT_NEAR_MAX_AGE_MS = 20_000L;
     static final String CHARGING_PAUSED_STATUS = "充电中 · 自动解闭锁已暂停";
+    static final String ACTION_TOGGLE_WASH = "com.otrong.carcontrol.phone.MONITOR_TOGGLE_WASH";
 
     enum GateOutcome { ACTIVE, PAUSED_CHARGING, PAUSED_NETWORK }
 
@@ -251,6 +252,15 @@ final class ProximityMonitorRuntime {
     static Notification buildMonitorNotification(Context context, String channelId, String channelName,
                                                  boolean createChannel, int noticeId, String title,
                                                  String contentText, Intent stopIntent, boolean quietOnce) {
+        return buildMonitorNotification(context, channelId, channelName, createChannel, noticeId,
+                title, contentText, stopIntent, null, "", quietOnce);
+    }
+
+    static Notification buildMonitorNotification(Context context, String channelId, String channelName,
+                                                 boolean createChannel, int noticeId, String title,
+                                                 String contentText, Intent stopIntent,
+                                                 Intent washIntent, String washActionLabel,
+                                                 boolean quietOnce) {
         if (createChannel) {
             NotificationManager manager = context.getSystemService(NotificationManager.class);
             if (manager != null) {
@@ -267,9 +277,14 @@ final class ProximityMonitorRuntime {
                 .setContentText(contentText)
                 .setContentIntent(open)
                 .setOngoing(true)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .addAction(new Notification.Action.Builder(
-                        Icon.createWithResource(context, R.drawable.ic_garage), "停止监测", stop).build());
+                .setVisibility(Notification.VISIBILITY_PRIVATE);
+        if (washIntent != null && washActionLabel != null && !washActionLabel.isEmpty()) {
+            PendingIntent wash = PendingIntent.getService(context, noticeId + 50, washIntent, flags);
+            builder.addAction(new Notification.Action.Builder(
+                    Icon.createWithResource(context, R.drawable.ic_garage), washActionLabel, wash).build());
+        }
+        builder.addAction(new Notification.Action.Builder(
+                Icon.createWithResource(context, R.drawable.ic_garage), "停止监测", stop).build());
         if (quietOnce) {
             builder.setShowWhen(false).setOnlyAlertOnce(true);
         }
