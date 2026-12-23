@@ -336,6 +336,8 @@ test('readRepoReleaseState and CLI plan dry-run work on real repo without side e
         MAIN_CI_OK: 'true',
         HAS_BRANDPACK_KEY: 'false',
         HAS_VIVO_CREDS: 'false',
+        GITHUB_OUTPUT: '',
+        GITHUB_STEP_SUMMARY: '',
       },
     },
   );
