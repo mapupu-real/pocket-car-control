@@ -136,6 +136,7 @@ public final class GarageApp extends Application {
         loadExternalBrands();
         miHomeVoiceStatus = new MiHomeVoiceStatus(prefs);
         miHomeCustomCommands = new MiHomeCustomCommands(prefs);
+        smartAlerts = new SmartVehicleAlerts(this, prefs, main);
         vehicleName = normalizeVehicleName(prefs.getString(VEHICLE_NAME_KEY, DEFAULT_VEHICLE_NAME));
         ThemeConfig savedWearableTheme = ThemeConfig.parse(prefs.getString(WEARABLE_THEME_KEY, ""));
         if (savedWearableTheme != null) wearableTheme = savedWearableTheme;
@@ -480,6 +481,7 @@ public final class GarageApp extends Application {
         widgets = createWidgets();
         widgets.restore();
         actions.onBrandChanged();
+        if (smartAlerts != null) smartAlerts.onBrandChanged();
         loggedMissingCarImage = false;
         lastLoggedCarImageKey = "";
         lastResult = BrandProfileStore.switchResultBanner(previous, brand, switchOutcome);
@@ -509,6 +511,8 @@ public final class GarageApp extends Application {
     boolean voiceListenerConnected() { return voiceListenerConnected; }
     String oppoTestResult() { return oppoTestResult; }
     String vehicleName() { return vehicleName; }
+    private SmartVehicleAlerts smartAlerts;
+    SmartVehicleAlerts smartAlerts() { return smartAlerts; }
 
     ThemeConfig phoneTheme() { return phoneTheme; }
 
@@ -1552,6 +1556,7 @@ public final class GarageApp extends Application {
             observedWindowBlock = recordObservedBlock("车窗暂不可用", windowBlock, observedWindowBlock);
         }
         QuickTiles.refreshListening();
+        if (smartAlerts != null) smartAlerts.onAppStateChanged();
         if (observer != null) observer.run();
     }
 

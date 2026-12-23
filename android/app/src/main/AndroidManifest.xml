@@ -128,6 +128,13 @@
                 <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
             </intent-filter>
         </receiver>
+        <receiver android:name=".SmartVehicleAlertReceiver" android:enabled="false" android:exported="false">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
+                <action android:name="com.otrong.carcontrol.phone.ACTION_SMART_VEHICLE_ALERT_CHECK" />
+            </intent-filter>
+        </receiver>
         <service
             android:name="com.garage.bandcontrol.MiHomeNotificationListener"
             android:exported="true"

@@ -1,0 +1,873 @@
+package com.otrong.carcontrol.phone;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.AlarmManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothClass;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.SystemClock;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.otrong.carcontrol.appearance.ThemeDialogs;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Pure-local, event-driven post-departure vehicle alert manager.
+ *
+ * <p>Operates with zero background polling: triggers strictly on car Bluetooth audio
+ * {@code ACTION_ACL_DISCONNECTED} followed by a single delayed widget check, plus passive
+ * auto-dismissal whenever the hosted widget reports the issue resolved.
+ */
+final class SmartVehicleAlerts {
+    static final String CHANNEL_ID = "smart_vehicle_alerts";
+    static final int UNLOCK_ALERT_NOTIFICATION_ID = 4101;
+    static final int LOW_BATTERY_ALERT_NOTIFICATION_ID = 4102;
+    private static final int DEPARTURE_ALARM_REQUEST_CODE = 4103;
+    private static final int PERMISSION_REQUEST_CODE = 4104;
+
+    static final int DEFAULT_DELAY_MINUTES = 3;
+    static final int DEFAULT_LOW_BATTERY_THRESHOLD = 20;
+    static final int[] ALLOWED_DELAY_MINUTES = {2, 3, 5};
+    static final int[] ALLOWED_BATTERY_THRESHOLDS = {15, 20, 25, 30};
+
+    /** Readings older than 30 minutes prior to car audio disconnect are ignored to prevent stale false alarms. */
+    static final long MAX_PRE_DEPARTURE_STALE_MS = 30L * 60_000L;
+    /** Active departure evaluation window after car audio disconnect (15 minutes). */
+    static final long ACTIVE_DEPARTURE_WINDOW_MS = 15L * 60_000L;
+    private static final long TEMP_LISTEN_RELEASE_MS = 15_000L;
+
+    private static final String PREFIX = "smartAlerts.";
+    private static final List<String> LOCKED_SAFE_TOKENS = List.of(
+            "已上锁", "已锁车", "已闭锁", "已落锁", "车门已锁", "设防中");
+    private static final List<String> UNLOCKED_TOKENS = List.of(
+            "未上锁", "未锁车", "未闭锁", "未落锁", "已解锁", "车锁未关");
+    private static final List<String> AJAR_TOKENS = List.of(
+            "车门未关", "车窗未关", "天窗未关", "后备箱未关", "后备厢未关", "尾门未关",
+            "前备箱未关", "前备厢未关", "引擎盖未关", "机盖未关",
+            "车门开启", "车窗开启", "尾门开启", "后备箱开启", "后备厢开启", "天窗开启");
+
+    record Config(boolean unlockedEnabled,
+                  int delayMinutes,
+                  boolean lowBatteryEnabled,
+                  int lowBatteryThreshold,
+                  String carAudioAddress,
+                  String carAudioName) {
+        Config {
+            delayMinutes = sanitizeDelayMinutes(delayMinutes);
+            lowBatteryThreshold = sanitizeBatteryThreshold(lowBatteryThreshold);
+            carAudioAddress = normalizeMac(carAudioAddress);
+            carAudioName = carAudioName == null ? "" : carAudioName.trim();
+        }
+
+        boolean anyEnabled() {
+            return unlockedEnabled || lowBatteryEnabled;
+        }
+    }
+
+    record AlertNotice(String title, String body, String dedupStamp) {}
+
+    record Evaluation(AlertNotice unlockedAlert,
+                      AlertNotice lowBatteryAlert,
+                      boolean resolvedUnlocked,
+                      boolean resolvedLowBattery) {}
+
+    private final GarageApp app;
+    private final SharedPreferences prefs;
+    private final Handler main;
+    private final Runnable inProcessDepartureCheck = this::runScheduledDepartureCheck;
+    private final Runnable releaseTempWidgetListen = this::finishTempWidgetListen;
+    private boolean tempWidgetListening;
+    private boolean unlockedNoticePosted;
+    private boolean lowBatteryNoticePosted;
+
+    SmartVehicleAlerts(GarageApp app, SharedPreferences prefs, Handler main) {
+        this.app = app;
+        this.prefs = prefs;
+        this.main = main;
+        syncManifestReceiver();
+    }
+
+    static String normalizeMac(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        return GenericKeyProfile.normalizeMac(raw.trim().replace('-', ':'));
+    }
+
+    static int sanitizeDelayMinutes(int minutes) {
+        for (int candidate : ALLOWED_DELAY_MINUTES) {
+            if (candidate == minutes) return candidate;
+        }
+        return DEFAULT_DELAY_MINUTES;
+    }
+
+    static int sanitizeBatteryThreshold(int threshold) {
+        for (int candidate : ALLOWED_BATTERY_THRESHOLDS) {
+            if (candidate == threshold) return candidate;
+        }
+        return DEFAULT_LOW_BATTERY_THRESHOLD;
+    }
+
+    private static String key(String brandId, String suffix) {
+        String cleanBrand = (brandId == null || brandId.isBlank()) ? "default" : brandId.trim();
+        return PREFIX + cleanBrand + "." + suffix;
+    }
+
+    static Config readConfig(SharedPreferences prefs, String brandId) {
+        if (prefs == null) {
+            return new Config(false, DEFAULT_DELAY_MINUTES, false, DEFAULT_LOW_BATTERY_THRESHOLD, "", "");
+        }
+        return new Config(
+                prefs.getBoolean(key(brandId, "unlockedEnabled"), false),
+                prefs.getInt(key(brandId, "delayMinutes"), DEFAULT_DELAY_MINUTES),
+                prefs.getBoolean(key(brandId, "lowBatteryEnabled"), false),
+                prefs.getInt(key(brandId, "lowBatteryThreshold"), DEFAULT_LOW_BATTERY_THRESHOLD),
+                prefs.getString(key(brandId, "carAudioAddress"), ""),
+                prefs.getString(key(brandId, "carAudioName"), ""));
+    }
+
+    static void writeConfig(SharedPreferences prefs, String brandId, Config config) {
+        if (prefs == null || config == null) return;
+        prefs.edit()
+                .putBoolean(key(brandId, "unlockedEnabled"), config.unlockedEnabled())
+                .putInt(key(brandId, "delayMinutes"), config.delayMinutes())
+                .putBoolean(key(brandId, "lowBatteryEnabled"), config.lowBatteryEnabled())
+                .putInt(key(brandId, "lowBatteryThreshold"), config.lowBatteryThreshold())
+                .putString(key(brandId, "carAudioAddress"), config.carAudioAddress())
+                .putString(key(brandId, "carAudioName"), config.carAudioName())
+                .apply();
+    }
+
+    static boolean anyBrandEnabled(SharedPreferences prefs) {
+        if (prefs == null) return false;
+        for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
+            String k = entry.getKey();
+            if (k != null && k.startsWith(PREFIX)
+                    && (k.endsWith(".unlockedEnabled") || k.endsWith(".lowBatteryEnabled"))
+                    && Boolean.TRUE.equals(entry.getValue())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Resolves the effective car audio MAC address to match on {@code ACTION_ACL_DISCONNECTED}:
+     * explicit Smart Alerts choice takes precedence, then active brand's Bluetooth Key car audio MAC,
+     * or empty string for automatic car-audio class/brand matching.
+     */
+    static String resolveEffectiveCarAudioAddress(SharedPreferences prefs, BrandConfig brand, Config config) {
+        if (config != null && !config.carAudioAddress().isEmpty()) {
+            return config.carAudioAddress();
+        }
+        if (prefs == null || brand == null) return "";
+        if (brand == BrandConfig.GALAXY) {
+            return normalizeMac(prefs.getString(GalaxyProximity.CAR_AUDIO_ADDRESS, ""));
+        }
+        if (brand == BrandConfig.LYNKCO) {
+            return normalizeMac(prefs.getString(LynkKeyAutomation.CAR_AUDIO_ADDRESS, ""));
+        }
+        return normalizeMac(prefs.getString(GenericKeyAutomation.KEY_CAR_AUDIO_ADDRESS, ""));
+    }
+
+    static String resolveInheritedCarAudioName(SharedPreferences prefs, BrandConfig brand) {
+        if (prefs == null || brand == null) return "";
+        String raw;
+        if (brand == BrandConfig.GALAXY) {
+            raw = prefs.getString(GalaxyProximity.CAR_AUDIO_NAME, "");
+        } else if (brand == BrandConfig.LYNKCO) {
+            raw = prefs.getString(LynkKeyAutomation.CAR_AUDIO_NAME, "");
+        } else {
+            raw = prefs.getString(GenericKeyAutomation.KEY_CAR_AUDIO_NAME, "");
+        }
+        return raw == null ? "" : raw.trim();
+    }
+
+    static boolean matchesTargetCarAudio(String configuredMac,
+                                         String deviceAddress,
+                                         String deviceName,
+                                         int deviceType,
+                                         boolean wearableOrPeripheral,
+                                         boolean carAudioBluetoothClass,
+                                         String activeBrandName) {
+        String addr = normalizeMac(deviceAddress);
+        if (addr.isEmpty()) return false;
+        String target = normalizeMac(configuredMac);
+        if (!target.isEmpty()) {
+            return target.equals(addr);
+        }
+        if (deviceType == BluetoothDevice.DEVICE_TYPE_LE || wearableOrPeripheral) {
+            return false;
+        }
+        if (carAudioBluetoothClass) return true;
+        return matchesLikelyCarAudioName(deviceName, activeBrandName);
+    }
+
+    static boolean matchesLikelyCarAudioName(String deviceName, String activeBrandName) {
+        if (deviceName == null || deviceName.isBlank()) return false;
+        String upper = deviceName.trim().toUpperCase(Locale.ROOT);
+        if (activeBrandName != null && !activeBrandName.isBlank()) {
+            String brandTrimmed = activeBrandName.trim().toUpperCase(Locale.ROOT);
+            if (brandTrimmed.length() >= 2 && upper.contains(brandTrimmed)) {
+                return true;
+            }
+        }
+        return upper.contains("CAR") || upper.contains("AUTO") || upper.contains("VEHICLE")
+                || upper.contains("ZEEKR") || upper.contains("GEELY") || upper.contains("BYD")
+                || upper.contains("NIO") || upper.contains("XIAOMI") || upper.contains("XPENG")
+                || upper.contains("DEEPAL") || upper.contains("LIXIANG") || upper.contains("VOLVO")
+                || upper.contains("CHANGAN") || upper.contains("HONGQI") || upper.contains("AVATR")
+                || upper.contains("VOYAH") || upper.contains("LYNK") || upper.contains("GALAXY")
+                || upper.contains("TESLA") || upper.contains("AITO") || upper.contains("LEAPMOTOR")
+                || upper.contains("领克") || upper.contains("银河") || upper.contains("极氪")
+                || upper.contains("比亚迪") || upper.contains("深蓝") || upper.contains("理想")
+                || upper.contains("蔚来") || upper.contains("小鹏") || upper.contains("问界")
+                || upper.contains("零跑") || upper.contains("腾势") || upper.contains("方程豹")
+                || upper.contains("阿维塔") || upper.contains("岚图") || upper.contains("车载");
+    }
+
+    static String detectAjarWarning(String motion) {
+        if (motion == null || motion.isBlank()) return "";
+        String text = motion.trim();
+        if (text.contains("全部关闭") || text.contains("均已关闭")) return "";
+        for (String token : AJAR_TOKENS) {
+            if (text.contains(token)) return token;
+        }
+        return "";
+    }
+
+    static boolean motionExplicitlyUnlocked(String motion) {
+        if (motion == null || motion.isBlank()) return false;
+        String text = motion.trim();
+        for (String token : UNLOCKED_TOKENS) {
+            if (text.contains(token)) return true;
+        }
+        return false;
+    }
+
+    static boolean motionExplicitlyLocked(String motion) {
+        if (motion == null || motion.isBlank()) return false;
+        String text = motion.trim();
+        if (motionExplicitlyUnlocked(text)) return false;
+        for (String token : LOCKED_SAFE_TOKENS) {
+            if (text.contains(token)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Pure JVM evaluator for departure unlocked/ajar and low-battery unplugged conditions.
+     *
+     * @param lockControlDirection {@link ControlDirection#LOCK} means tapping the widget button will
+     *                             perform LOCK (i.e. vehicle is currently UNLOCKED);
+     *                             {@link ControlDirection#UNLOCK} means vehicle is currently LOCKED.
+     */
+    static Evaluation evaluate(Config config,
+                               String vehicleTitle,
+                               VehicleStatus status,
+                               ControlDirection lockControlDirection,
+                               boolean pluggedIn,
+                               long departureAtMs) {
+        if (config == null || !config.anyEnabled() || status == null) {
+            return new Evaluation(null, null, false, false);
+        }
+        boolean hasAnyReading = status.updatedAt() > 0
+                || status.electricPercent() != null
+                || (status.motion() != null && !status.motion().isBlank())
+                || lockControlDirection != null;
+        if (!hasAnyReading) {
+            return new Evaluation(null, null, false, false);
+        }
+        boolean staleBeforeDeparture = departureAtMs > 0L
+                && status.updatedAt() > 0L
+                && status.updatedAt() < (departureAtMs - MAX_PRE_DEPARTURE_STALE_MS);
+
+        String displayTitle = (vehicleTitle == null || vehicleTitle.isBlank()) ? "爱车" : vehicleTitle.trim();
+        String motion = status.motion() == null ? "" : status.motion().trim();
+        boolean effectivePlugged = pluggedIn || VehiclePlugState.indicatesPlug(motion);
+        String stampBase = departureAtMs > 0L
+                ? ("dep:" + departureAtMs)
+                : ("upd:" + (status.updatedAt() > 0L ? status.updatedAt() : motion.hashCode()));
+
+        String ajarToken = detectAjarWarning(motion);
+        boolean explicitUnlocked = motionExplicitlyUnlocked(motion);
+        boolean explicitLocked = motionExplicitlyLocked(motion);
+        boolean statefulUnlocked = lockControlDirection == ControlDirection.LOCK && !explicitLocked;
+        boolean statefulLocked = lockControlDirection == ControlDirection.UNLOCK && !explicitUnlocked;
+
+        boolean isUnlockedOrAjar = !ajarToken.isEmpty() || explicitUnlocked || statefulUnlocked;
+        boolean resolvedUnlocked = ajarToken.isEmpty() && (explicitLocked || statefulLocked);
+
+        AlertNotice unlockedAlert = null;
+        if (config.unlockedEnabled() && departureAtMs > 0L && !staleBeforeDeparture && isUnlockedOrAjar) {
+            String title;
+            String body;
+            if (!ajarToken.isEmpty()) {
+                title = displayTitle + "门窗未关提醒";
+                body = "车载蓝牙已断开 " + config.delayMinutes() + " 分钟，小组件显示「"
+                        + ajarToken + "」，请及时核对车况。";
+            } else {
+                title = displayTitle + "离车未落锁提醒";
+                body = "车载蓝牙已断开 " + config.delayMinutes()
+                        + " 分钟，小组件显示车辆仍处于未上锁状态，请点击核对或锁车。";
+            }
+            unlockedAlert = new AlertNotice(title, body, stampBase + ":unlock:" + ajarToken);
+        }
+
+        Integer soc = status.electricPercent();
+        boolean isLowBatteryUnplugged = soc != null
+                && soc > 0
+                && soc <= config.lowBatteryThreshold()
+                && !effectivePlugged;
+        boolean resolvedLowBattery = effectivePlugged
+                || (soc != null && soc > config.lowBatteryThreshold());
+
+        AlertNotice lowBatteryAlert = null;
+        if (config.lowBatteryEnabled() && departureAtMs > 0L && !staleBeforeDeparture && isLowBatteryUnplugged) {
+            String rangeSuffix = (status.electricKm() != null && status.electricKm() > 0)
+                    ? "（纯电续航约 " + status.electricKm() + " km）"
+                    : "";
+            String title = displayTitle + "低电量未插枪提醒";
+            String body = "离车后剩余电量 " + soc + "%" + rangeSuffix
+                    + "，低于设定阈值 " + config.lowBatteryThreshold() + "% 且未插枪充电，请留意补能。";
+            lowBatteryAlert = new AlertNotice(title, body, stampBase + ":soc:" + soc);
+        }
+
+        return new Evaluation(unlockedAlert, lowBatteryAlert, resolvedUnlocked, resolvedLowBattery);
+    }
+
+    Config currentConfig() {
+        return readConfig(prefs, app.brand.id);
+    }
+
+    String settingsSubtitle() {
+        if (app.needsBrandSelection()) return "请先选择车辆品牌";
+        Config cfg = currentConfig();
+        if (!cfg.anyEnabled()) return "已关闭（零后台耗电，按需开启）";
+        List<String> parts = new ArrayList<>();
+        if (cfg.unlockedEnabled()) parts.add("离车 " + cfg.delayMinutes() + " 分钟未锁");
+        if (cfg.lowBatteryEnabled()) parts.add("≤" + cfg.lowBatteryThreshold() + "% 未插枪");
+        return "已开启：" + String.join(" · ", parts);
+    }
+
+    void syncManifestReceiver() {
+        SmartVehicleAlertReceiver.syncEnabled(app, anyBrandEnabled(prefs));
+    }
+
+    void onBrandChanged() {
+        cancelPendingCheck(false);
+        syncManifestReceiver();
+    }
+
+    @SuppressLint("MissingPermission")
+    void onBluetoothAclDisconnected(BluetoothDevice device) {
+        if (app.needsBrandSelection()) return;
+        Config cfg = currentConfig();
+        if (!cfg.anyEnabled() || !matchesDevice(device, cfg)) return;
+
+        long nowWall = System.currentTimeMillis();
+        prefs.edit().putLong(key(app.brand.id, "pendingDepartureAtMs"), nowWall).apply();
+        long delayMs = cfg.delayMinutes() * 60_000L;
+        scheduleAlarm(delayMs);
+        main.removeCallbacks(inProcessDepartureCheck);
+        main.postDelayed(inProcessDepartureCheck, delayMs);
+    }
+
+    @SuppressLint("MissingPermission")
+    void onBluetoothAclConnected(BluetoothDevice device) {
+        if (app.needsBrandSelection()) return;
+        Config cfg = currentConfig();
+        if (!matchesDevice(device, cfg)) return;
+        cancelPendingCheck(true);
+        dismissNotifications(true, true);
+    }
+
+    void onDepartureAlarmFired() {
+        main.removeCallbacks(inProcessDepartureCheck);
+        main.post(this::runScheduledDepartureCheck);
+    }
+
+    void onAppStateChanged() {
+        if (app.needsBrandSelection() || app.widgets == null || app.widgets.primary() == null) return;
+        Config cfg = currentConfig();
+        long pendingDep = prefs.getLong(key(app.brand.id, "pendingDepartureAtMs"), 0L);
+        long nowWall = System.currentTimeMillis();
+        boolean withinActiveWindow = pendingDep > 0L
+                && nowWall >= pendingDep + (cfg.delayMinutes() * 60_000L - 5_000L)
+                && (nowWall - pendingDep) <= ACTIVE_DEPARTURE_WINDOW_MS;
+
+        if (!unlockedNoticePosted && !lowBatteryNoticePosted && !withinActiveWindow) {
+            return;
+        }
+        Evaluation eval = evaluateLiveWidget(cfg, withinActiveWindow ? pendingDep : 0L);
+        if (eval.resolvedUnlocked() && unlockedNoticePosted) {
+            dismissNotifications(true, false);
+        }
+        if (eval.resolvedLowBattery() && lowBatteryNoticePosted) {
+            dismissNotifications(false, true);
+        }
+        if (withinActiveWindow) {
+            dispatchNoticesIfNeeded(app.brand.id, eval, false);
+        }
+    }
+
+    private void runScheduledDepartureCheck() {
+        if (app.needsBrandSelection() || app.widgets == null || app.widgets.primary() == null) {
+            clearPendingDepartureTimestamp();
+            return;
+        }
+        Config cfg = currentConfig();
+        if (!cfg.anyEnabled()) {
+            clearPendingDepartureTimestamp();
+            return;
+        }
+        long departureAt = prefs.getLong(key(app.brand.id, "pendingDepartureAtMs"), 0L);
+        if (departureAt <= 0L) return;
+        if (isConfiguredCarAudioConnectedNow(cfg)) {
+            cancelPendingCheck(true);
+            return;
+        }
+
+        boolean canSilentRefresh = !app.brand.readOnly()
+                && !GenericKeyEligibility.blockedByForegroundLaunch(
+                        app.brand, app.actions == null ? null : app.actions.confirmations)
+                && app.widgets.hasRefreshButton()
+                && app.actions != null;
+
+        if (canSilentRefresh) {
+            beginTempWidgetListen();
+            app.actions.refresh((state, note) -> {
+                Evaluation eval = evaluateLiveWidget(cfg, departureAt);
+                dispatchNoticesIfNeeded(app.brand.id, eval, true);
+                finishTempWidgetListen();
+            });
+        } else {
+            Evaluation eval = evaluateLiveWidget(cfg, departureAt);
+            dispatchNoticesIfNeeded(app.brand.id, eval, true);
+        }
+    }
+
+    private Evaluation evaluateLiveWidget(Config cfg, long departureAtMs) {
+        VehicleStatus status = app.widgets.read();
+        Map<CarAction, BrandAdapter.Control> controls = app.widgets.resolve();
+        BrandAdapter.Control lock = controls.get(CarAction.LOCK);
+        ControlDirection lockDir = (lock != null && lock.target() != null) ? lock.target().direction() : null;
+        return evaluate(cfg, app.vehicleName(), status, lockDir, app.vehiclePluggedIn(), departureAtMs);
+    }
+
+    private void dispatchNoticesIfNeeded(String brandId, Evaluation eval, boolean logToRunEvents) {
+        if (eval == null) return;
+        if (eval.unlockedAlert() != null) {
+            String lastStamp = prefs.getString(key(brandId, "lastUnlockAlertStamp"), "");
+            if (!eval.unlockedAlert().dedupStamp().equals(lastStamp)) {
+                prefs.edit().putString(key(brandId, "lastUnlockAlertStamp"), eval.unlockedAlert().dedupStamp()).apply();
+                if (postSystemNotification(UNLOCK_ALERT_NOTIFICATION_ID, eval.unlockedAlert())) {
+                    unlockedNoticePosted = true;
+                }
+                if (logToRunEvents) {
+                    app.note(eval.unlockedAlert().title(), eval.unlockedAlert().body(), true);
+                } else {
+                    app.appendEvent(eval.unlockedAlert().title(), eval.unlockedAlert().body(), true);
+                }
+            }
+        }
+        if (eval.lowBatteryAlert() != null) {
+            String lastStamp = prefs.getString(key(brandId, "lastLowBatteryAlertStamp"), "");
+            if (!eval.lowBatteryAlert().dedupStamp().equals(lastStamp)) {
+                prefs.edit().putString(key(brandId, "lastLowBatteryAlertStamp"), eval.lowBatteryAlert().dedupStamp()).apply();
+                if (postSystemNotification(LOW_BATTERY_ALERT_NOTIFICATION_ID, eval.lowBatteryAlert())) {
+                    lowBatteryNoticePosted = true;
+                }
+                if (logToRunEvents) {
+                    app.note(eval.lowBatteryAlert().title(), eval.lowBatteryAlert().body(), true);
+                } else {
+                    app.appendEvent(eval.lowBatteryAlert().title(), eval.lowBatteryAlert().body(), true);
+                }
+            }
+        }
+    }
+
+    private boolean postSystemNotification(int notificationId, AlertNotice alert) {
+        if (Build.VERSION.SDK_INT >= 33
+                && app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        NotificationManager manager = app.getSystemService(NotificationManager.class);
+        if (manager == null || !manager.areNotificationsEnabled()) return false;
+        manager.createNotificationChannel(new NotificationChannel(
+                CHANNEL_ID, "离车与电量主动提醒", NotificationManager.IMPORTANCE_HIGH));
+
+        int flags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
+        Intent openAppIntent = new Intent(app, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent openApp = PendingIntent.getActivity(app, notificationId, openAppIntent, flags);
+
+        Notification.Builder builder = new Notification.Builder(app, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_garage)
+                .setContentTitle(alert.title())
+                .setContentText(alert.body())
+                .setStyle(new Notification.BigTextStyle().bigText(alert.body()))
+                .setContentIntent(openApp)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setAutoCancel(true)
+                .addAction(new Notification.Action.Builder(null, "打开口袋车控", openApp).build());
+
+        Intent officialLaunch = app.brand.packageName.isEmpty() ? null
+                : app.getPackageManager().getLaunchIntentForPackage(app.brand.packageName);
+        if (officialLaunch != null) {
+            officialLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            PendingIntent openOfficial = PendingIntent.getActivity(
+                    app, notificationId + 100, officialLaunch, flags);
+            String officialTitle = "打开" + (app.brand.appName.isEmpty() ? app.brand.name : app.brand.appName);
+            builder.addAction(new Notification.Action.Builder(null, officialTitle, openOfficial).build());
+        }
+        manager.notify(notificationId, builder.build());
+        return true;
+    }
+
+    private void dismissNotifications(boolean unlock, boolean lowBattery) {
+        NotificationManager manager = app.getSystemService(NotificationManager.class);
+        if (manager != null) {
+            if (unlock) manager.cancel(UNLOCK_ALERT_NOTIFICATION_ID);
+            if (lowBattery) manager.cancel(LOW_BATTERY_ALERT_NOTIFICATION_ID);
+        }
+        if (unlock) unlockedNoticePosted = false;
+        if (lowBattery) lowBatteryNoticePosted = false;
+    }
+
+    private void beginTempWidgetListen() {
+        if (app.widgets == null) return;
+        tempWidgetListening = true;
+        app.widgets.setListening(true);
+        main.removeCallbacks(releaseTempWidgetListen);
+        main.postDelayed(releaseTempWidgetListen, TEMP_LISTEN_RELEASE_MS);
+    }
+
+    private void finishTempWidgetListen() {
+        main.removeCallbacks(releaseTempWidgetListen);
+        if (!tempWidgetListening) return;
+        tempWidgetListening = false;
+        app.updateWidgetListening();
+    }
+
+    private void scheduleAlarm(long delayMs) {
+        AlarmManager alarm = app.getSystemService(AlarmManager.class);
+        if (alarm == null) return;
+        PendingIntent pi = departureAlarmPendingIntent(PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        if (pi == null) return;
+        long triggerAtElapsed = SystemClock.elapsedRealtime() + Math.max(5_000L, delayMs);
+        try {
+            alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAtElapsed, pi);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void cancelPendingCheck(boolean clearStoredTimestamp) {
+        main.removeCallbacks(inProcessDepartureCheck);
+        finishTempWidgetListen();
+        AlarmManager alarm = app.getSystemService(AlarmManager.class);
+        PendingIntent pi = departureAlarmPendingIntent(PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_NO_CREATE);
+        if (alarm != null && pi != null) {
+            try {
+                alarm.cancel(pi);
+                pi.cancel();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        if (clearStoredTimestamp) clearPendingDepartureTimestamp();
+    }
+
+    private void clearPendingDepartureTimestamp() {
+        if (!app.needsBrandSelection()) {
+            prefs.edit().remove(key(app.brand.id, "pendingDepartureAtMs")).apply();
+        }
+    }
+
+    private PendingIntent departureAlarmPendingIntent(int flags) {
+        Intent intent = new Intent(app, SmartVehicleAlertReceiver.class)
+                .setAction(SmartVehicleAlertReceiver.ACTION_CHECK_DEPARTURE);
+        return PendingIntent.getBroadcast(app, DEPARTURE_ALARM_REQUEST_CODE, intent, flags);
+    }
+
+    @SuppressLint("MissingPermission")
+    private boolean matchesDevice(BluetoothDevice device, Config cfg) {
+        if (device == null || !GenericKeyCarAudioMonitor.canConnectBluetooth(app)) return false;
+        try {
+            String addr = device.getAddress();
+            String name = device.getName();
+            int type = device.getType();
+            BluetoothClass btClass = device.getBluetoothClass();
+            boolean wearableOrPeripheral = GenericKeyCarAudioMonitor.isLikelyWearableOrPeripheral(btClass);
+            boolean carClass = btClass != null
+                    && (btClass.getDeviceClass() == BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO
+                    || btClass.getDeviceClass() == BluetoothClass.Device.AUDIO_VIDEO_HANDSFREE);
+            String targetMac = resolveEffectiveCarAudioAddress(prefs, app.brand, cfg);
+            return matchesTargetCarAudio(targetMac, addr, name, type, wearableOrPeripheral, carClass, app.brand.name);
+        } catch (RuntimeException denied) {
+            return false;
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private boolean isConfiguredCarAudioConnectedNow(Config cfg) {
+        if (!GenericKeyCarAudioMonitor.canConnectBluetooth(app)) return false;
+        BluetoothManager manager = app.getSystemService(BluetoothManager.class);
+        BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
+        if (adapter == null || !adapter.isEnabled()) return false;
+        String targetMac = resolveEffectiveCarAudioAddress(prefs, app.brand, cfg);
+        try {
+            if (!targetMac.isEmpty()) {
+                BluetoothDevice device = adapter.getRemoteDevice(targetMac);
+                return GenericKeyCarAudioMonitor.queryDeviceConnectedFallback(manager, device);
+            }
+            for (GenericKeyCarAudioMonitor.BondedCandidate candidate
+                    : GenericKeyCarAudioMonitor.listBondedCarAudioCandidates(app)) {
+                if (candidate.connected()
+                        && (candidate.likelyCarAudio()
+                        || matchesLikelyCarAudioName(candidate.name(), app.brand.name))) {
+                    return true;
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return false;
+    }
+
+    void showSettingsDialog(Activity activity, ThemeDialogs dialogs, PhoneUiKit ui, Runnable onSaved) {
+        if (app.needsBrandSelection()) {
+            Toast.makeText(activity, "请先选择车辆品牌", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Config initial = currentConfig();
+        final boolean[] unlockedEnabled = {initial.unlockedEnabled()};
+        final int[] delayMinutes = {initial.delayMinutes()};
+        final boolean[] lowBatteryEnabled = {initial.lowBatteryEnabled()};
+        final int[] batteryThreshold = {initial.lowBatteryThreshold()};
+        final String[] carAudioAddress = {initial.carAudioAddress()};
+        final String[] carAudioName = {initial.carAudioName()};
+
+        ScrollView scroll = new ScrollView(dialogs.context());
+        LinearLayout container = ui.column();
+        container.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), ui.dp(6));
+        scroll.addView(container, new ScrollView.LayoutParams(-1, -2));
+
+        ui.add(container, ui.text(
+                "仅在车载蓝牙音频断开后延迟单次复核小组件读数，纯本地运行、零后台轮询耗电、零云端上传。",
+                13, PhoneUiKit.MUTED, false), 0);
+
+        LinearLayout unlockRow = ui.row();
+        LinearLayout unlockLabels = ui.column();
+        ui.add(unlockLabels, ui.text("离车未锁与门窗未关提醒", 15, PhoneUiKit.INK, true), 0);
+        ui.add(unlockLabels, ui.text("车载蓝牙断开后若仍显示未上锁或门窗/尾门未关则推送通知", 12, PhoneUiKit.MUTED, false), 2);
+        unlockRow.addView(unlockLabels, new LinearLayout.LayoutParams(0, -2, 1));
+        Switch unlockSwitch = ui.styledSwitch("离车未锁与门窗未关提醒");
+        unlockSwitch.setMinimumHeight(ui.dp(48));
+        unlockSwitch.setChecked(unlockedEnabled[0]);
+        unlockRow.addView(unlockSwitch, new LinearLayout.LayoutParams(-2, -2));
+        ui.add(container, unlockRow, 12);
+
+        TextView delaySummary = ui.text("", 13, PhoneUiKit.INK, false);
+        Button delayPickerBtn = ui.button("切换延迟", null);
+        Runnable refreshDelayCopy = () -> delaySummary.setText("离车复核延迟：断开后 " + delayMinutes[0] + " 分钟复核");
+        refreshDelayCopy.run();
+        delayPickerBtn.setOnClickListener(v -> {
+            String[] labels = new String[ALLOWED_DELAY_MINUTES.length];
+            int checked = 1;
+            for (int i = 0; i < ALLOWED_DELAY_MINUTES.length; i++) {
+                labels[i] = ALLOWED_DELAY_MINUTES[i] + " 分钟" + (ALLOWED_DELAY_MINUTES[i] == DEFAULT_DELAY_MINUTES ? "（推荐）" : "");
+                if (ALLOWED_DELAY_MINUTES[i] == delayMinutes[0]) checked = i;
+            }
+            dialogs.builder()
+                    .setTitle("选择离车复核延迟")
+                    .setSingleChoiceItems(labels, checked, (d, which) -> {
+                        delayMinutes[0] = ALLOWED_DELAY_MINUTES[which];
+                        refreshDelayCopy.run();
+                        d.dismiss();
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+        });
+        LinearLayout delayRow = ui.row();
+        delayRow.addView(delaySummary, new LinearLayout.LayoutParams(0, -2, 1));
+        delayRow.addView(delayPickerBtn, new LinearLayout.LayoutParams(-2, -2));
+        ui.add(container, delayRow, 6);
+
+        LinearLayout batteryRow = ui.row();
+        LinearLayout batteryLabels = ui.column();
+        ui.add(batteryLabels, ui.text("停车低电量未插枪提醒", 15, PhoneUiKit.INK, true), 0);
+        ui.add(batteryLabels, ui.text("离车后电量低于设定阈值且未检测到插枪充电时提醒补能", 12, PhoneUiKit.MUTED, false), 2);
+        batteryRow.addView(batteryLabels, new LinearLayout.LayoutParams(0, -2, 1));
+        Switch batterySwitch = ui.styledSwitch("停车低电量未插枪提醒");
+        batterySwitch.setMinimumHeight(ui.dp(48));
+        batterySwitch.setChecked(lowBatteryEnabled[0]);
+        batteryRow.addView(batterySwitch, new LinearLayout.LayoutParams(-2, -2));
+        ui.add(container, batteryRow, 14);
+
+        TextView thresholdSummary = ui.text("", 13, PhoneUiKit.INK, false);
+        Button thresholdPickerBtn = ui.button("切换阈值", null);
+        Runnable refreshThresholdCopy = () -> thresholdSummary.setText("低电量提醒阈值：≤ " + batteryThreshold[0] + "%");
+        refreshThresholdCopy.run();
+        thresholdPickerBtn.setOnClickListener(v -> {
+            String[] labels = new String[ALLOWED_BATTERY_THRESHOLDS.length];
+            int checked = 1;
+            for (int i = 0; i < ALLOWED_BATTERY_THRESHOLDS.length; i++) {
+                labels[i] = "≤ " + ALLOWED_BATTERY_THRESHOLDS[i] + "%"
+                        + (ALLOWED_BATTERY_THRESHOLDS[i] == DEFAULT_LOW_BATTERY_THRESHOLD ? "（推荐）" : "");
+                if (ALLOWED_BATTERY_THRESHOLDS[i] == batteryThreshold[0]) checked = i;
+            }
+            dialogs.builder()
+                    .setTitle("选择低电量提醒阈值")
+                    .setSingleChoiceItems(labels, checked, (d, which) -> {
+                        batteryThreshold[0] = ALLOWED_BATTERY_THRESHOLDS[which];
+                        refreshThresholdCopy.run();
+                        d.dismiss();
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+        });
+        LinearLayout thresholdRow = ui.row();
+        thresholdRow.addView(thresholdSummary, new LinearLayout.LayoutParams(0, -2, 1));
+        thresholdRow.addView(thresholdPickerBtn, new LinearLayout.LayoutParams(-2, -2));
+        ui.add(container, thresholdRow, 6);
+
+        TextView audioSummary = ui.text("", 13, PhoneUiKit.MUTED, false);
+        Runnable refreshAudioCopy = () -> audioSummary.setText("触发车载蓝牙：" + formatCarAudioLabel(carAudioAddress[0], carAudioName[0]));
+        refreshAudioCopy.run();
+        ui.add(container, audioSummary, 14);
+
+        Button pickAudioBtn = ui.button("选择触发车载蓝牙音频（可选）", () -> {
+            if (!ensureRuntimePermissions(activity, true, false)) return;
+            showCarAudioPicker(activity, dialogs, carAudioAddress, carAudioName, refreshAudioCopy);
+        });
+        ui.add(container, pickAudioBtn, 6);
+
+        unlockSwitch.setOnCheckedChangeListener((btn, checked) -> {
+            unlockedEnabled[0] = checked;
+            if (checked) ensureRuntimePermissions(activity, true, true);
+        });
+        batterySwitch.setOnCheckedChangeListener((btn, checked) -> {
+            lowBatteryEnabled[0] = checked;
+            if (checked) ensureRuntimePermissions(activity, true, true);
+        });
+
+        dialogs.builder()
+                .setTitle(app.brand.name + " · 离车主动提醒")
+                .setView(scroll)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", (dialog, which) -> {
+                    Config updated = new Config(
+                            unlockedEnabled[0],
+                            delayMinutes[0],
+                            lowBatteryEnabled[0],
+                            batteryThreshold[0],
+                            carAudioAddress[0],
+                            carAudioName[0]);
+                    writeConfig(prefs, app.brand.id, updated);
+                    if (!updated.anyEnabled()) {
+                        cancelPendingCheck(true);
+                        dismissNotifications(true, true);
+                    }
+                    syncManifestReceiver();
+                    app.note("离车主动提醒设置已保存", settingsSubtitle(), false);
+                    if (onSaved != null) onSaved.run();
+                })
+                .show();
+    }
+
+    private String formatCarAudioLabel(String explicitAddress, String explicitName) {
+        if (explicitAddress != null && !explicitAddress.isBlank()) {
+            String tail = explicitAddress.length() >= 5
+                    ? explicitAddress.substring(explicitAddress.length() - 5) : explicitAddress;
+            String title = (explicitName == null || explicitName.isBlank()) ? "已指定蓝牙设备" : explicitName;
+            return title + "（尾号 " + tail + "）";
+        }
+        String inheritedAddr = resolveEffectiveCarAudioAddress(prefs, app.brand, null);
+        if (!inheritedAddr.isEmpty()) {
+            String inheritedName = resolveInheritedCarAudioName(prefs, app.brand);
+            String tail = inheritedAddr.length() >= 5
+                    ? inheritedAddr.substring(inheritedAddr.length() - 5) : inheritedAddr;
+            String title = inheritedName.isEmpty() ? "跟随蓝牙钥匙车载音频" : inheritedName;
+            return title + "（跟随蓝牙钥匙 · 尾号 " + tail + "）";
+        }
+        return "自动识别车载蓝牙音频（无需手动指定）";
+    }
+
+    private void showCarAudioPicker(Activity activity,
+                                    ThemeDialogs dialogs,
+                                    String[] selectedAddr,
+                                    String[] selectedName,
+                                    Runnable onPicked) {
+        List<GenericKeyCarAudioMonitor.BondedCandidate> candidates =
+                GenericKeyCarAudioMonitor.listBondedCarAudioCandidates(activity);
+        List<String> labels = new ArrayList<>();
+        labels.add("自动跟随蓝牙钥匙 / 自动识别车载蓝牙（推荐）");
+        int checked = 0;
+        for (int i = 0; i < candidates.size(); i++) {
+            GenericKeyCarAudioMonitor.BondedCandidate item = candidates.get(i);
+            labels.add(item.displayLabel());
+            if (!selectedAddr[0].isEmpty() && selectedAddr[0].equals(item.address())) {
+                checked = i + 1;
+            }
+        }
+        dialogs.builder()
+                .setTitle("选择车载蓝牙音频设备")
+                .setSingleChoiceItems(labels.toArray(new String[0]), checked, (d, which) -> {
+                    if (which == 0) {
+                        selectedAddr[0] = "";
+                        selectedName[0] = "";
+                    } else {
+                        GenericKeyCarAudioMonitor.BondedCandidate picked = candidates.get(which - 1);
+                        selectedAddr[0] = picked.address();
+                        selectedName[0] = picked.name();
+                    }
+                    onPicked.run();
+                    d.dismiss();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private static boolean ensureRuntimePermissions(Activity activity,
+                                                    boolean needBluetoothConnect,
+                                                    boolean needNotifications) {
+        if (activity == null) return false;
+        List<String> missing = new ArrayList<>();
+        if (needBluetoothConnect
+                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                && activity.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                != PackageManager.PERMISSION_GRANTED) {
+            missing.add(Manifest.permission.BLUETOOTH_CONNECT);
+        }
+        if (needNotifications
+                && Build.VERSION.SDK_INT >= 33
+                && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            missing.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (missing.isEmpty()) return true;
+        activity.requestPermissions(missing.toArray(new String[0]), PERMISSION_REQUEST_CODE);
+        return false;
+    }
+}
