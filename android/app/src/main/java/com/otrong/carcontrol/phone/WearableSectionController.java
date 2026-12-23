@@ -3,6 +3,7 @@ package com.otrong.carcontrol.phone;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -977,10 +978,9 @@ final class WearableSectionController {
                 channelTitle.setText("蓝河手表直连（vivo / iQOO）");
                 boolean bound = app.link.hasBlueOsTarget();
                 String status = app.link.blueOsStatus();
-                channelDesc.setText(bound
-                        ? "已绑定：" + app.link.blueOsTargetSummary() + (status.isEmpty() ? "" : "\n" + status)
-                        : "请先在系统蓝牙或 vivo 运动健康配对手表，再点击下方绑定");
-                channelPrimaryBtn.setText(bound ? "管理蓝河手表（重连 / 换绑 / 解绑）" : "选择要连接的蓝河手表");
+                channelDesc.setText(WearableCardModel.blueOsChannelDescription(
+                        bound, app.link.blueOsTargetSummary(), status));
+                channelPrimaryBtn.setText(WearableCardModel.blueOsPrimaryButtonLabel(bound));
                 channelPrimaryBtn.setActivated(!bound);
             } else if (mode.showsZeppControls()) {
                 channelCard.setVisibility(View.VISIBLE);
@@ -1273,6 +1273,7 @@ final class WearableSectionController {
         }
         String[] actions = {
                 app.hasService() ? "立即重连手表（请先在表端打开腕上车控）" : "启动通信并连接手表",
+                "下载蓝河手表安装包（标准版 / Lite）与安装说明",
                 "更换绑定的手表",
                 "解除绑定"
         };
@@ -1290,14 +1291,33 @@ final class WearableSectionController {
                             requestWearCommunication();
                         }
                     } else if (which == 1) {
-                        showBlueOsWatchPicker();
+                        showBlueOsInstallGuide();
                     } else if (which == 2) {
+                        showBlueOsWatchPicker();
+                    } else if (which == 3) {
                         app.link.clearBlueOsWatch();
                         toast.accept("已解除蓝河手表绑定");
                     }
                 })
                 .setNegativeButton("关闭", null)
                 .show();
+    }
+
+    private void showBlueOsInstallGuide() {
+        dialogs.builder()
+                .setTitle("vivo / iQOO 蓝河手表安装说明")
+                .setMessage(WearableCardModel.BLUEOS_INSTALL_GUIDE_MESSAGE)
+                .setPositiveButton("前往官网下载", (d, w) -> openBlueOsDownloadPage())
+                .setNegativeButton("知道了", null)
+                .show();
+    }
+
+    private void openBlueOsDownloadPage() {
+        try {
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(AppUpdater.wearDownloadUrl(true))));
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            toast.accept("无法打开浏览器，请访问 otrong.com 下载蓝河手表 RPK");
+        }
     }
 
     private void requestBlueOsBluetoothPermissions() {
@@ -1327,8 +1347,9 @@ final class WearableSectionController {
         if (candidates.isEmpty()) {
             dialogs.builder()
                     .setTitle("蓝河手表直连（vivo / iQOO）")
-                    .setMessage("未检测到已配对的蓝牙设备。请先在系统蓝牙或「vivo 运动健康」中完成手表配对，并用 OrbitV 将蓝河版「腕上车控」RPK 安装到手表后再回来选择。")
-                    .setPositiveButton("知道了", null)
+                    .setMessage("未检测到已配对的蓝牙设备。请先在系统蓝牙或「vivo 运动健康」中完成手表配对，并用 OrbitV 将蓝河版「腕上车控」RPK（标准版 / Lite）安装到手表后再回来选择。")
+                    .setPositiveButton("安装说明 / 下载 RPK", (d, w) -> showBlueOsInstallGuide())
+                    .setNegativeButton("知道了", null)
                     .show();
             return;
         }
@@ -1345,6 +1366,7 @@ final class WearableSectionController {
                     toast.accept("已绑定 " + chosen.displayLabel() + "，请先在手表打开「腕上车控」");
                     if (!app.hasService()) requestWearCommunication();
                 })
+                .setNeutralButton("安装说明 / 下载 RPK", (d, w) -> showBlueOsInstallGuide())
                 .setNegativeButton("取消", null)
                 .show();
     }
