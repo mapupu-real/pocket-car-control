@@ -28,9 +28,23 @@ final class BandMessages {
     private static final int GET_DEVICE_INFO = 2;
     private static final int APP_PAYLOAD = 22;
     private static final int MASS_PAYLOAD = 24;
-    // Vela V2 uses 114514 in PREPARE_APP; Xiaomi SPP V1 (Band 8 Pro / REDMI Watch 4) uses 3.
-    private static final int INSTALL_VERSION_MARKER = 114514;
-    static final int V1_INSTALL_VERSION_MARKER = 3;
+
+    // Xiaomi wear_common.proto PrepareStatus values shared by ThirdpartyApp.PREPARE_INSTALL_APP & Mass.PREPARE.
+    static final int PREPARE_READY = 0;
+    static final int PREPARE_BUSY = 1;
+    static final int PREPARE_DUPLICATED = 2;
+    static final int PREPARE_LOW_STORAGE = 3;
+    static final int PREPARE_LOW_BATTERY = 4;
+    static final int PREPARE_DOWNGRADE = 5;
+    static final int PREPARE_OP_NOT_SUPPORT = 6;
+    static final int PREPARE_EXCEED_QUANTITY_LIMIT = 7;
+    static final int PREPARE_NETWORK_ERROR = 8;
+    static final int PREPARE_FAILED = 255;
+
+    // Both Vela SPP V2 and Xiaomi SPP V1 interpret AppInstaller.Request field 2 as target version_code
+    // and compare it against the installed rpk_info.json versionCode. Using >= 114514 prevents
+    // PREPARE_DOWNGRADE (5) when overwriting previously installed releases on Band 8 Pro / REDMI Watch 4.
+    static final int INSTALL_VERSION_MARKER = 114514;
     private static final byte[] EMPTY = new byte[0];
 
     record Response(int type, int action, int status, int sliceLength) {}
@@ -40,6 +54,26 @@ final class BandMessages {
     record InstalledApp(boolean present, int versionCode) {}
 
     private BandMessages() {}
+
+    static String describePrepareStatus(int status) {
+        return switch (status) {
+            case PREPARE_READY -> "就绪";
+            case PREPARE_BUSY -> "设备正忙";
+            case PREPARE_DUPLICATED -> "存在未结束的重复传输会话";
+            case PREPARE_LOW_STORAGE -> "穿戴设备存储空间不足";
+            case PREPARE_LOW_BATTERY -> "穿戴设备电量过低";
+            case PREPARE_DOWNGRADE -> "设备已安装更高构建号";
+            case PREPARE_OP_NOT_SUPPORT -> "设备固件不支持第三方快应用直装";
+            case PREPARE_EXCEED_QUANTITY_LIMIT -> "快应用或表盘数量已达上限";
+            case PREPARE_NETWORK_ERROR -> "设备端状态异常";
+            case PREPARE_FAILED -> "设备固件拒绝";
+            default -> "固件未放行";
+        };
+    }
+
+    static int effectiveInstallVersionMarker(int packageVersionCode) {
+        return Math.max(INSTALL_VERSION_MARKER, packageVersionCode);
+    }
 
     static byte[] phoneNonce(byte[] nonce) {
         return command(AUTH_VERIFY, bytes(30, bytes(1, nonce)));
@@ -103,12 +137,16 @@ final class BandMessages {
     }
 
     static byte[] prepareApp(String packageName, int size) {
-        return prepareApp(packageName, size, false);
+        return prepareAppWithVersion(packageName, size, INSTALL_VERSION_MARKER);
     }
 
     static byte[] prepareApp(String packageName, int size, boolean v1) {
-        int marker = v1 ? V1_INSTALL_VERSION_MARKER : INSTALL_VERSION_MARKER;
-        byte[] request = join(bytes(1, utf8(packageName)), number(2, marker), number(3, size));
+        return prepareAppWithVersion(packageName, size, INSTALL_VERSION_MARKER);
+    }
+
+    static byte[] prepareAppWithVersion(String packageName, int size, int versionMarker) {
+        int safeMarker = versionMarker > 0 ? versionMarker : INSTALL_VERSION_MARKER;
+        byte[] request = join(bytes(1, utf8(packageName)), number(2, safeMarker), number(3, size));
         return join(number(1, APP), number(2, PREPARE_APP), bytes(APP_PAYLOAD, bytes(2, request)));
     }
 

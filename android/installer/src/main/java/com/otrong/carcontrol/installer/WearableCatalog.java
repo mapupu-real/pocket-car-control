@@ -109,7 +109,8 @@ final class WearableCatalog {
                 new ModelChoice(WearableProfile.WATCH_S4, R.string.catalog_watch_s4_full, R.string.catalog_badge_full_bt),
                 new ModelChoice(WearableProfile.WATCH_S5, R.string.catalog_watch_s5_full, R.string.catalog_badge_full_bt_unverified),
                 new ModelChoice(WearableProfile.VELA_WATCH, R.string.catalog_redmi_watch_5_6, R.string.catalog_badge_full_bt_esim_note),
-                new ModelChoice(WearableProfile.REDMI_WATCH_4, R.string.redmi_watch_4, R.string.catalog_badge_full_v1_note)
+                new ModelChoice(WearableProfile.REDMI_WATCH_4, R.string.redmi_watch_4, R.string.catalog_badge_full_v1_note),
+                new ModelChoice(WearableProfile.WATCH_H1, R.string.watch_h1, R.string.catalog_badge_full_v1_note)
         );
     }
 
@@ -139,6 +140,7 @@ final class WearableCatalog {
                 new ModelChoice(WearableProfile.WATCH_S4, R.string.catalog_watch_s4_full, R.string.catalog_badge_full_bt),
                 new ModelChoice(WearableProfile.WATCH_S5, R.string.catalog_watch_s5_full, R.string.catalog_badge_full_bt_unverified),
                 new ModelChoice(WearableProfile.REDMI_WATCH_4, R.string.redmi_watch_4, R.string.catalog_badge_full_v1_note),
+                new ModelChoice(WearableProfile.WATCH_H1, R.string.watch_h1, R.string.catalog_badge_full_v1_note),
                 new ModelChoice(WearableProfile.VELA_WATCH, R.string.vela_watch, R.string.catalog_badge_full_bt_esim_note)
         );
     }
@@ -153,6 +155,7 @@ final class WearableCatalog {
                 new ModelChoice(WearableProfile.WATCH_S4, R.string.watch_s4, R.string.choose_full_help),
                 new ModelChoice(WearableProfile.WATCH_S5, R.string.watch_s5, R.string.choose_full_help),
                 new ModelChoice(WearableProfile.REDMI_WATCH_4, R.string.redmi_watch_4, R.string.choose_full_help),
+                new ModelChoice(WearableProfile.WATCH_H1, R.string.watch_h1, R.string.choose_full_help),
                 new ModelChoice(WearableProfile.VELA_WATCH, R.string.vela_watch, R.string.choose_full_help),
                 new ModelChoice(WearableProfile.WATCH_5, R.string.manual_watch, R.string.choose_watch_help),
                 new ModelChoice(WearableProfile.HUAWEI_WATCH_3_4, R.string.huawei_watch_3_4, R.string.choose_huawei_watch_help),
