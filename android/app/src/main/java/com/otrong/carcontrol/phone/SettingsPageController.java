@@ -226,6 +226,15 @@ final class SettingsPageController {
                 this::showSupportDialog);
         ui.addSettingsRow(about, "意见反馈与日志上报", "反馈控车异常（自动带当前组件快照）或申请新车适配",
                 this::showFeedbackDialog);
+        ui.addSettingsRow(about, LegalDocuments.Document.TERMS.title,
+                LegalDocuments.Document.TERMS.subtitle,
+                () -> LegalDocuments.show(activity, dialogs, LegalDocuments.Document.TERMS));
+        ui.addSettingsRow(about, LegalDocuments.Document.PRIVACY.title,
+                LegalDocuments.Document.PRIVACY.subtitle,
+                () -> LegalDocuments.show(activity, dialogs, LegalDocuments.Document.PRIVACY));
+        ui.addSettingsRow(about, LegalDocuments.Document.SDK.title,
+                LegalDocuments.Document.SDK.subtitle,
+                () -> LegalDocuments.show(activity, dialogs, LegalDocuments.Document.SDK));
         return page;
     }
 

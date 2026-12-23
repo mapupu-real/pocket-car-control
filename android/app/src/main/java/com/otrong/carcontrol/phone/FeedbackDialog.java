@@ -163,6 +163,7 @@ final class FeedbackDialog {
         LinearLayout snapshotContainer = new LinearLayout(dialogs.context());
         snapshotContainer.setOrientation(LinearLayout.VERTICAL);
         addWithTopMargin(body, snapshotContainer, dp(activity, 6));
+        addWithTopMargin(body, LegalDocuments.buildCompactPrivacyLink(activity, dialogs), dp(activity, 10));
 
         scroll.addView(body, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

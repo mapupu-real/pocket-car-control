@@ -1696,7 +1696,7 @@ public final class MainActivity extends Activity {
         }
         freeNoticeDialog = dialogs.builder()
                 .setTitle(AppNotices.FREE_NOTICE_TITLE)
-                .setMessage(AppNotices.FREE_NOTICE_MESSAGE)
+                .setView(LegalDocuments.buildMergedFreeNoticeView(this, dialogs))
                 .setPositiveButton(AppNotices.FREE_NOTICE_CONFIRM,
                         (dialog, which) -> AppNotices.markFreeNoticeShown(noticePrefs))
                 .setOnCancelListener(dialog -> AppNotices.markFreeNoticeShown(noticePrefs))
