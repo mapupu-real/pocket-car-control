@@ -230,7 +230,6 @@ enum WearableProfile {
                     "可替代方向：A 类（Watch 5/6）或 B 类（Watch S3/S4/S5、REDMI Watch 4/5/6）。");
         }
         String normalized = normalizeWithoutBtHexSuffix(text);
-        String normalized = normalizeBluetoothName(text);
         if (EMBEDDED_HUAWEI_NEXT_UNSUPPORTED.matcher(normalized).matches()) {
             return new UnsupportedInfo(
                     "搭载纯血鸿蒙 HarmonyOS NEXT（5.0+ 单框架），已移除安卓兼容层，无法侧载手表 APK（纯血鸿蒙手机亦暂无法安装安卓版口袋车控）。",
