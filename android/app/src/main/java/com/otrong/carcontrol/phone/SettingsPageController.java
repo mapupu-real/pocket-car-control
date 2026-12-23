@@ -440,19 +440,22 @@ final class SettingsPageController {
         box.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(8));
         scroll.addView(box, new ScrollView.LayoutParams(-1, -2));
         ui.add(box, ui.text("当前状态：" + app.mqtt.subtitle(), 14, PhoneUiKit.MUTED, false), 0);
-        ui.add(box, ui.text("手机主动连接 NAS Mosquitto（局域网 1883），订阅 galaxy_e5/cmd，"
+        ui.add(box, ui.text("手机主动连接 MQTT 服务器，订阅 galaxy_e5/cmd，"
                 + "发布 result / state / availability。", 13, PhoneUiKit.MUTED, false), 4);
 
         Switch enabled = ui.styledSwitch("启用 MQTT 网关");
         enabled.setChecked(current.enabled());
         ui.add(box, enabled, 10);
+        Switch tls = ui.styledSwitch("启用 TLS（请填写证书匹配的域名）");
+        tls.setChecked(current.tls());
+        ui.add(box, tls, 8);
         Switch highRisk = ui.styledSwitch("允许高风险动作（解锁/后备箱）");
         highRisk.setChecked(current.highRisk());
         ui.add(box, highRisk, 8);
-        EditText host = mqttInput(box, "NAS 地址（如 192.168.1.228）", current.host(), false);
-        EditText port = mqttInput(box, "端口（默认 1883）", String.valueOf(current.port()), false);
+        EditText host = mqttInput(box, "服务器域名或 IP", current.host(), false);
+        EditText port = mqttInput(box, "端口（TLS 通常为 8883）", String.valueOf(current.port()), false);
         port.setInputType(InputType.TYPE_CLASS_NUMBER);
-        EditText username = mqttInput(box, "MQTT 用户名", current.username(), false);
+        EditText username = mqttInput(box, "MQTT 用户名（留空保留）", "", true);
         EditText password = mqttInput(box, "MQTT 密码（留空保留）", "", true);
         EditText secret = mqttInput(box, "共享密钥（留空保留）", "", true);
         ui.add(box, ui.text("保存后立即按新配置连接；总开关「允许车控」关闭时所有 MQTT 指令都会被拒绝。",
@@ -473,8 +476,10 @@ final class SettingsPageController {
             }
             MqttGatewayConfig.Values next = new MqttGatewayConfig.Values(
                     enabled.isChecked(), host.getText().toString(), parsedPort,
-                    username.getText().toString(), password.length() == 0 ? current.password() : password.getText().toString(),
-                    secret.length() == 0 ? current.sharedSecret() : secret.getText().toString(), highRisk.isChecked());
+                    username.getText().toString().trim().isEmpty() ? current.username() : username.getText().toString(),
+                    password.getText().toString().trim().isEmpty() ? current.password() : password.getText().toString(),
+                    secret.getText().toString().trim().isEmpty() ? current.sharedSecret() : secret.getText().toString(),
+                    highRisk.isChecked(), tls.isChecked());
             String error = app.mqtt.saveConfig(next);
             if (!error.isEmpty()) {
                 Toast.makeText(activity, error, Toast.LENGTH_SHORT).show();

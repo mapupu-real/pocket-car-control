@@ -13,15 +13,28 @@ final class MqttGatewayConfig {
     private static final String KEY_SECRET = "mqtt.secret";
     private static final String KEY_CLIENT_ID = "mqtt.clientId";
 
-    record Values(boolean enabled, String host, int port, String username, String password, String sharedSecret, boolean highRisk) {
+    record Values(boolean enabled, String host, int port, String username, String password, String sharedSecret, boolean highRisk, boolean tls) {
         Values { host = clean(host); username = clean(username); password = clean(password); sharedSecret = clean(sharedSecret); }
         private static String clean(String s) { return s == null ? "" : s.trim(); }
         Values withEnabled(boolean value) {
-            return new Values(value, host, port, username, password, sharedSecret, highRisk);
+            return new Values(value, host, port, username, password, sharedSecret, highRisk, tls);
+        }
+
+        String brokerUri() {
+            return (tls ? "ssl://" : "tcp://") + host + ":" + port;
+        }
+
+        boolean validHost() {
+            try {
+                java.net.URI uri = java.net.URI.create(brokerUri());
+                return host.equals(uri.getHost()) && uri.getPort() == port;
+            } catch (IllegalArgumentException invalid) {
+                return false;
+            }
         }
 
         boolean complete() {
-            return host != null && !host.trim().isEmpty()
+            return validHost()
                     && port >= 1 && port <= 65535
                     && username != null && !username.trim().isEmpty()
                     && password != null && !password.isEmpty()
@@ -70,10 +83,10 @@ final class MqttGatewayConfig {
                 prefs.getString(KEY_HOST, ""),
                 prefs.getInt(KEY_PORT, 1883),
                 prefs.getString(KEY_USERNAME, ""),
-                password,secret,highRiskEnabled());
+                password, secret, highRiskEnabled(), prefs.getBoolean("mqtt.tls", false));
             if(legacy) save(result); else cached=result;
             return result;
-        } catch(Exception failed){ return new Values(false,"",1883,"","","",false); }
+        } catch(Exception failed){ return new Values(false,"",1883,"","","",false,false); }
     }
 
     synchronized void save(Values values) {
@@ -82,6 +95,7 @@ final class MqttGatewayConfig {
             if(!values.password().equals(open(k,KEY_PASSWORD,pw)) || !values.sharedSecret().equals(open(k,KEY_SECRET,sec))) throw new IllegalStateException();
             boolean saved=prefs.edit()
                 .putBoolean("mqtt.highRisk", values.highRisk())
+                .putBoolean("mqtt.tls", values.tls())
                 .putBoolean(KEY_ENABLED, values.enabled())
                 .putString(KEY_HOST, values.host() == null ? "" : values.host().trim())
                 .putInt(KEY_PORT, values.port())
@@ -95,6 +109,7 @@ final class MqttGatewayConfig {
     /** Returns an empty string when the values may be saved, otherwise a user-facing reason. */
     static String validate(Values values) {
         if (values.port() < 1 || values.port() > 65535) return "端口必须在 1–65535 之间";
+        if (!values.host().isEmpty() && !values.validHost()) return "请只填写域名或 IP 地址";
         if (!values.enabled()) return "";
         if (values.host() == null || values.host().trim().isEmpty()) return "请填写 NAS 地址";
         if (!values.complete()) {

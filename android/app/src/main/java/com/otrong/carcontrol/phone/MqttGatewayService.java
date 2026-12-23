@@ -106,9 +106,13 @@ public class MqttGatewayService extends Service {
         super.onDestroy();
     }
 
-    static MqttConnectOptions commandSessionOptions() {
+    static MqttConnectOptions commandSessionOptions(boolean tls) {
         MqttConnectOptions options = new MqttConnectOptions();
         options.setCleanSession(true);
+        if (tls) {
+            options.setSocketFactory(javax.net.ssl.SSLSocketFactory.getDefault());
+            options.setHttpsHostnameVerificationEnabled(true);
+        }
         return options;
     }
 
@@ -131,11 +135,11 @@ public class MqttGatewayService extends Service {
             }
             return; // Connecting or waiting for automatic reconnect.
         }
-        String uri = "tcp://" + values.host() + ":" + values.port();
+        String uri = values.brokerUri();
         connectFailureReported = false;
         try {
             MqttAsyncClient created = new MqttAsyncClient(uri, gateway.clientId(), new MemoryPersistence());
-            MqttConnectOptions options = commandSessionOptions();
+            MqttConnectOptions options = commandSessionOptions(values.tls());
             options.setAutomaticReconnect(true);
             options.setMaxReconnectDelay((int) RETRY_MAX_MS);
             options.setConnectionTimeout(8);
