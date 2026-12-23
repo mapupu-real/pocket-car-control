@@ -36,9 +36,7 @@ final class MqttReadback {
         if (!active || !MqttCommandProcessor.STATUS_DISPATCHED.equals(outcome.status())) return;
         int generation = session;
         if (outcome.test()) {
-            refresh.accept(() -> {
-                if (generation == session) publish.test(outcome.id());
-            });
+            publish.test(outcome.id());
             return;
         }
         int ticket = ++sequence;

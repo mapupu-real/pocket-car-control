@@ -209,6 +209,17 @@ final class MqttGateway {
         });
     }
 
+    // Same main-thread admission and persistent replay guard, even if MQTT is down.
+    void receiveBle(String json, java.util.function.Consumer<String> reply) {
+        if (!isEnabled()) return;
+        processor.handle(json, config().sharedSecret(), System.currentTimeMillis(), outcome -> {
+            reply.accept(MqttProtocol.resultJson(outcome.id(), outcome.status(), outcome.reason()));
+            app.appendEvent("BLE " + outcome.action(), outcome.status(),
+                    !MqttCommandProcessor.STATUS_DISPATCHED.equals(outcome.status()));
+            if (!outcome.test()) reads.result(outcome);
+        });
+    }
+
     void publishStateIfActive() { snapshot(null); }
 
     private void refreshWidget(Runnable done) {

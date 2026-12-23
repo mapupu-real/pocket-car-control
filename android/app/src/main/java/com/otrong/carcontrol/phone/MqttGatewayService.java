@@ -42,6 +42,7 @@ public class MqttGatewayService extends Service {
     private static final long RETRY_MAX_MS = 30_000L;
 
     private final Handler main = new Handler(Looper.getMainLooper());
+    private BleGateway ble;
     private MqttGateway gateway;
     private MqttAsyncClient client;
     private boolean stopping;
@@ -78,6 +79,8 @@ public class MqttGatewayService extends Service {
             return START_NOT_STICKY;
         }
         stopping = false;
+        if (ble == null) ble = new BleGateway(this, gateway);
+        ble.start();
         // Give the old client a moment to leave the broker before the same client id reconnects.
         if (intent != null && intent.getBooleanExtra(EXTRA_RECONNECT, false) && client != null) {
             shutdownClientAsync();
@@ -95,6 +98,7 @@ public class MqttGatewayService extends Service {
     }
 
     @Override public void onDestroy() {
+        if (ble != null) ble.stop();
         stopping = true;
         main.removeCallbacks(retry);
         retryScheduled = false;
@@ -265,6 +269,7 @@ public class MqttGatewayService extends Service {
     }
 
     private void stopGateway() {
+        if (ble != null) ble.stop();
         stopping = true;
         main.removeCallbacks(retry);
         retryScheduled = false;
