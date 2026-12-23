@@ -108,7 +108,7 @@ final class LockedActionQueue {
     static String queuedDispatchNote(String appName, CarAction action) {
         String safeName = (appName == null || appName.isBlank()) ? "官方 App" : appName.trim();
         String label = action == null ? "车控" : action.label;
-        return "已在锁屏预发「" + label + "」，60 秒内解锁手机将自动拉起" + safeName + "完成执行";
+        return "等待手机解锁 · 请在 60 秒内解锁手机，将自动执行「" + label + "」并转交" + safeName;
     }
 
     static String notificationTitle(String appName, CarAction action) {
