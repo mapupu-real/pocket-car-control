@@ -133,6 +133,42 @@ public class WearThemeSyncStatusTest {
         assertEquals(SELECTION, parsedPush.getJSONObject("theme").getString(ThemeConfig.FOLLOW_TOKEN));
     }
 
+
+    @Test public void blueOsLiteStripsThemeWirePacketsAndExposesLiteHint() throws Exception {
+        var skyTheme = new ThemeConfig(
+                ThemeConfig.Scene.SKY, ThemeConfig.Mode.FIXED, ThemeConfig.Variant.DAY, 360, 1080);
+        var onlinePending = new WearThemeSyncStatus.Summary("待连接", false);
+
+        assertEquals("", WearThemeSyncStatus.resolveWearableThemeStatus(
+                WearDeviceMode.BLUEOS, ThemeConfig.CLASSIC_SYSTEM, false, true, onlinePending).text());
+        assertEquals(WearThemeSyncStatus.BLUEOS_LITE_WALLPAPER_HINT,
+                WearThemeSyncStatus.resolveWearableThemeStatus(
+                        WearDeviceMode.BLUEOS, skyTheme, false, true, onlinePending).text());
+
+        JSONObject hello = BandMessage.helloReply("h1", "0.8.2").put("theme", skyTheme.json());
+        JSONObject bandDisplay = new JSONObject().put("twoPage", true).put("revision", 2);
+        GarageApp.applyBlueOsHelloFields(hello, skyTheme.json(), bandDisplay, true);
+        assertFalse("BlueOS Lite hello-reply must strip theme object", hello.has("theme"));
+        JSONArray features = hello.getJSONArray("features");
+        for (int i = 0; i < features.length(); i++) {
+            assertFalse("BlueOS Lite features must omit theme_v1",
+                    ThemeConfig.FEATURE.equals(features.getString(i)));
+        }
+
+        JSONObject stateReply = new JSONObject().put("status", "ready").put("message", "已读取手机车况")
+                .put("theme", skyTheme.json());
+        GarageApp.applyBlueOsStateFields(stateReply, null, bandDisplay);
+        assertFalse("BlueOS Lite state reply must strip theme object", stateReply.has("theme"));
+        assertTrue(stateReply.getJSONObject("bandDisplay").getBoolean("twoPage"));
+
+        String liteConfig = BandMessage.configPush(
+                BandMessage.TRIGGER_LONG_PRESS, true, new JSONObject().put("rev", 2),
+                "BYD", "比亚迪", null, bandDisplay);
+        JSONObject parsedLiteConfig = new JSONObject(liteConfig);
+        assertFalse(parsedLiteConfig.has("theme"));
+        assertTrue(parsedLiteConfig.getJSONObject("bandDisplay").getBoolean("twoPage"));
+    }
+
     private static BandMessage decode(JSONObject status) throws Exception {
         return BandMessage.decode(status.toString().getBytes(StandardCharsets.UTF_8));
     }

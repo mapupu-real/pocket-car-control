@@ -150,4 +150,26 @@ public class WearVersionTrackerTest {
         assertTrue(WearVersionTracker.markVelaLite(store, false));
         assertFalse(WearVersionTracker.isVelaLiteActive(store, WearDeviceMode.XIAOMI_VELA, Set.of(), false));
     }
+
+    @Test
+    public void tracksAndClearsBlueOsLiteAcrossUpgradeAndTargetRebind() {
+        Map<String, String> backing = new HashMap<>();
+        WearVersionTracker.Store store = WearVersionTracker.mapStore(backing);
+
+        assertFalse(WearVersionTracker.isBlueOsLiteActive(store, WearDeviceMode.BLUEOS, true));
+        assertTrue(WearVersionTracker.recordHello(store, ModuleRegistry.Wear.BLUEOS_BLE, "0.7.6", true));
+        assertTrue(WearVersionTracker.isBlueOsLiteActive(store, WearDeviceMode.BLUEOS, true));
+        assertFalse(WearVersionTracker.isBlueOsLiteActive(store, WearDeviceMode.BLUEOS, false));
+        assertFalse(WearVersionTracker.isBlueOsLiteActive(store, WearDeviceMode.XIAOMI_VELA, true));
+
+        // Reinstalling Standard BlueOS RPK clears Lite flag on next hello
+        assertTrue(WearVersionTracker.recordHello(store, ModuleRegistry.Wear.BLUEOS_BLE, "0.7.6", false));
+        assertFalse(WearVersionTracker.isBlueOsLiteActive(store, WearDeviceMode.BLUEOS, true));
+
+        // Target MAC rebind also clears Lite flag
+        assertTrue(WearVersionTracker.recordHello(store, ModuleRegistry.Wear.BLUEOS_BLE, "0.7.6", true));
+        assertTrue(WearVersionTracker.clearBlueOsIfTargetChanged(
+                store, "AA:BB:CC:DD:EE:11", "AA:BB:CC:DD:EE:22"));
+        assertFalse(WearVersionTracker.isBlueOsLiteActive(store, WearDeviceMode.BLUEOS, true));
+    }
 }

@@ -51,6 +51,7 @@ final class AppUpdater {
     static final String WEAR_BAND_ASSET_NAME = "wrist-car-control.rpk";
     static final String WEAR_LITE_ASSET_NAME = "wrist-car-control-lite.rpk";
     static final String WEAR_VIVO_ASSET_NAME = "wrist-car-control-vivo.rpk";
+    static final String WEAR_VIVO_LITE_ASSET_NAME = "wrist-car-control-vivo-lite.rpk";
 
     static final String PHONE_TAG_PREFIX = "phone-v";
     static final String WEAR_TAG_PREFIX = "wear-v";
@@ -496,6 +497,10 @@ final class AppUpdater {
     }
 
     static UpdatesManifest parseUpdatesManifest(String json) throws IOException {
+        return parseUpdatesManifest(json, false);
+    }
+
+    static UpdatesManifest parseUpdatesManifest(String json, boolean preferVivoLite) throws IOException {
         if (json == null || json.isBlank()) throw new IOException("更新清单为空");
         try {
             JSONObject root = new JSONObject(json);
@@ -529,13 +534,15 @@ final class AppUpdater {
                     if (candidate != null) {
                         wearCandidates.add(candidate);
                     }
-                    ReleaseInfo vivoCandidate = findAsset(item, tag, version, assets, true, WEAR_VIVO_ASSET_NAME);
+                    ReleaseInfo vivoCandidate = preferVivoLite
+                            ? findAsset(item, tag, version, assets, true, WEAR_VIVO_LITE_ASSET_NAME, WEAR_VIVO_ASSET_NAME)
+                            : findAsset(item, tag, version, assets, true, WEAR_VIVO_ASSET_NAME);
                     if (vivoCandidate != null && (vivo == null || compareVersions(vivoCandidate.version(), vivo.version()) > 0)) {
                         vivo = vivoCandidate;
                     }
                 }
                 if (isVivoChannel) {
-                    ReleaseInfo vivoCandidate = findVivoRpkAsset(item, tag, version, assets);
+                    ReleaseInfo vivoCandidate = findVivoRpkAsset(item, tag, version, assets, preferVivoLite);
                     if (vivoCandidate != null && (vivo == null || compareVersions(vivoCandidate.version(), vivo.version()) > 0)) {
                         vivo = vivoCandidate;
                     }
@@ -574,6 +581,10 @@ final class AppUpdater {
     }
 
     static ReleaseInfo parseVivoManifest(String json) throws IOException {
+        return parseVivoManifest(json, false);
+    }
+
+    static ReleaseInfo parseVivoManifest(String json, boolean preferLite) throws IOException {
         if (json == null || json.isBlank()) throw new IOException("蓝河手表更新清单为空");
         try {
             JSONObject item = new JSONObject(json);
@@ -584,7 +595,7 @@ final class AppUpdater {
             if (!isVersion(version)) throw new IOException("蓝河手表版本号无效");
             JSONArray assets = item.optJSONArray("assets");
             if (assets == null) throw new IOException("蓝河手表清单缺少安装包");
-            ReleaseInfo candidate = findVivoRpkAsset(item, tag, version, assets);
+            ReleaseInfo candidate = findVivoRpkAsset(item, tag, version, assets, preferLite);
             if (candidate != null) return candidate;
             throw new IOException("蓝河手表清单未包含有效 RPK 安装包");
         } catch (JSONException invalid) {
@@ -642,9 +653,17 @@ final class AppUpdater {
     private static ReleaseInfo findVivoRpkAsset(JSONObject item,
                                                 String tag,
                                                 String version,
-                                                JSONArray assets) {
-        ReleaseInfo unversioned = findAsset(item, tag, version, assets, true, WEAR_VIVO_ASSET_NAME);
-        if (unversioned != null) return unversioned;
+                                                JSONArray assets,
+                                                boolean preferLite) {
+        String versionedStandard = "wrist-car-control-vivo-" + version + ".rpk";
+        String versionedLite = "wrist-car-control-vivo-lite-" + version + ".rpk";
+        ReleaseInfo exact = preferLite
+                ? findAsset(item, tag, version, assets, true,
+                        WEAR_VIVO_LITE_ASSET_NAME, versionedLite, WEAR_VIVO_ASSET_NAME, versionedStandard)
+                : findAsset(item, tag, version, assets, true,
+                        WEAR_VIVO_ASSET_NAME, versionedStandard);
+        if (exact != null) return exact;
+        ReleaseInfo fallback = null;
         for (int i = 0; i < assets.length(); i++) {
             JSONObject asset = assets.optJSONObject(i);
             if (asset == null) continue;
@@ -654,10 +673,13 @@ final class AppUpdater {
             String digest = normalizeDigest(asset.optString("digest", ""));
             String url = asset.optString("browser_download_url", "").trim();
             if (size <= 0 || size > MAX_APK_BYTES || digest.isEmpty() || !isAllowedAssetUrl(tag, name, url)) continue;
-            return new ReleaseInfo(tag, version, item.optString("name", "").trim(),
+            boolean isLiteAsset = name.contains("-lite");
+            ReleaseInfo candidate = new ReleaseInfo(tag, version, item.optString("name", "").trim(),
                     formatNotes(item.optString("body", "")), name, size, digest, url, true);
+            if (isLiteAsset == preferLite) return candidate;
+            if (fallback == null) fallback = candidate;
         }
-        return null;
+        return fallback;
     }
 
     private static ReleaseInfo findAsset(JSONObject release,
@@ -893,6 +915,10 @@ final class AppUpdater {
     }
 
     static CheckResult fetchLatest(boolean blueOsMode) {
+        return fetchLatest(blueOsMode, false);
+    }
+
+    static CheckResult fetchLatest(boolean blueOsMode, boolean preferVivoLite) {
         ReleaseInfo phone = null;
         ReleaseInfo wear = null;
         ReleaseInfo vivo = null;
@@ -904,7 +930,7 @@ final class AppUpdater {
             String mainJson = new String(
                     httpGetBytes(UPDATES_MANIFEST_URL, MAX_MANIFEST_BYTES, METADATA_TIMEOUT_SECONDS),
                     StandardCharsets.UTF_8);
-            UpdatesManifest manifest = parseUpdatesManifest(mainJson);
+            UpdatesManifest manifest = parseUpdatesManifest(mainJson, preferVivoLite);
             phone = manifest.phone();
             wear = manifest.wear();
             vivo = manifest.vivo();
@@ -919,7 +945,7 @@ final class AppUpdater {
                 String vivoJson = new String(
                         httpGetBytes(VIVO_MANIFEST_URL, MAX_MANIFEST_BYTES, METADATA_TIMEOUT_SECONDS),
                         StandardCharsets.UTF_8);
-                vivo = parseVivoManifest(vivoJson);
+                vivo = parseVivoManifest(vivoJson, preferVivoLite);
             } catch (IOException failed) {
                 if (error == null) error = "蓝河手表更新信息暂不可用：" + safeReason(failed);
             }

@@ -1,0 +1,1446 @@
+<template>
+  <stack class="page">
+    <!-- 1. Square / Rectangular Single-Screen Lite Shell (iQOO WATCH GT / vivo WATCH GT) -->
+    <div class="square-shell" if="{{!useTwoPage && !isRound}}">
+      <div class="square-header">
+        <div class="square-identity">
+          <text class="{{'square-model' + (textScale === 'S' ? ' scale-sq-model-s' : (textScale === 'L' ? ' scale-sq-model-l' : ''))}}" if="{{showTitle}}">{{vehicleName}}</text>
+          <div class="square-refresh" onclick="onTapRefresh">
+            <image class="square-sm-icon" src="/common/images/refresh.png"></image>
+            <text class="square-refresh-text">{{refreshing ? '正在同步车况…' : updatedText}}</text>
+          </div>
+        </div>
+        <div class="square-states">
+          <div class="square-state-row" onclick="onTapRefresh">
+            <div class="{{connectionOnline ? 'status-dot dot-online' : 'status-dot'}}"></div>
+            <text class="square-state-text">{{connectionText}}</text>
+          </div>
+          <div class="square-state-row" if="{{motion}}">
+            <div class="status-dot" style="background-color: {{motionDotColor}};"></div>
+            <text class="square-motion-text">{{motion}}</text>
+          </div>
+        </div>
+      </div>
+
+      <div class="square-summary">
+        <div class="square-total">
+          <text class="{{(heroCompact ? 'square-range-compact' : 'square-range') + (textScale === 'S' ? (heroCompact ? ' scale-sq-range-compact-s' : ' scale-sq-range-s') : (textScale === 'L' ? (heroCompact ? ' scale-sq-range-compact-l' : ' scale-sq-range-l') : ''))}}">{{heroValue}}</text>
+          <text class="square-unit" if="{{heroUnit}}">{{heroUnit}}</text>
+        </div>
+        <div class="square-energy" if="{{energyItems.length > 0}}">
+          <div
+            class="{{energyItems.length > 1 ? 'square-energy-item square-energy-half' : 'square-energy-item square-energy-full'}}"
+            for="{{item in energyItems}}"
+          >
+            <div class="square-energy-reading">
+              <image class="square-sm-icon" src="{{'/common/images/energy-' + item.id + '.png'}}"></image>
+              <text class="{{'square-energy-val' + (textScale === 'S' ? ' scale-sq-energy-s' : (textScale === 'L' ? ' scale-sq-energy-l' : ''))}}">{{item.compactValue}}</text>
+            </div>
+            <div class="square-track" if="{{item.hasBar}}">
+              <div
+                class="{{item.id === 'electric' ? 'square-fill fill-elec' : 'square-fill fill-fuel'}}"
+                style="width: {{item.percent}}%;"
+              ></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="square-divider"></div>
+
+      <div class="square-grid" if="{{slotRows.length > 0}}">
+        <div
+          class="{{row.isLower ? 'square-row square-row-lower' : 'square-row'}}"
+          for="{{row in slotRows}}"
+        >
+          <div
+            for="{{tile in row.tiles}}"
+            class="{{(row.isTrio ? (row.isSingleRow ? 'square-tile-trio' : 'square-tile-compact') : (row.isSingleTile ? 'square-tile-full' : (row.isSingleRow ? 'square-tile-pair' : 'square-tile'))) + (tile.active ? ' tile-key' : ' tile-surface') + (holdingAction === tile.id ? ' tile-holding' : '')}}"
+            onclick="onTapSlot(tile.id)"
+            ontouchstart="onHoldStart(tile.id)"
+            ontouchend="onHoldEnd"
+            ontouchcancel="onHoldEnd"
+          >
+            <image
+              class="{{tile.ready ? 'square-tile-icon' : 'square-tile-icon icon-muted'}}"
+              src="{{tile.icon}}"
+            ></image>
+            <div class="{{row.isTrio && row.isSingleRow ? 'square-tile-copy-col' : 'square-tile-copy'}}">
+              <text
+                class="{{(row.isTrio && !row.isSingleRow ? 'square-tile-label-sm' : 'square-tile-label') + (textScale === 'S' ? ' scale-sq-tile-s' : (textScale === 'L' ? ' scale-sq-tile-l' : '')) + (tile.ready ? '' : ' label-muted')}}"
+              >{{tile.label}}</text>
+              <text class="square-tile-hint" if="{{tile.hint && holdingAction !== tile.id}}">{{tile.hint}}</text>
+              <div class="hold-track" if="{{holdingAction === tile.id}}">
+                <div class="hold-fill" style="width: {{holdProgress}}%;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="square-empty" if="{{slotRows.length === 0}}" onclick="onTapRefresh">
+        <text class="square-empty-text">{{emptyText}}</text>
+        <text class="square-empty-sub">{{connectionOnline ? '点此重新同步手机车况' : '打开手机「口袋车控」后点此刷新'}}</text>
+      </div>
+    </div>
+
+    <!-- 2. Round Watch Single-Screen Lite Shell (vivo WATCH 3 / 5 / 6 / iQOO WATCH) -->
+    <div class="round-shell" if="{{!useTwoPage && isRound}}">
+      <text class="{{'round-name' + (textScale === 'S' ? ' scale-rd-name-s' : (textScale === 'L' ? ' scale-rd-name-l' : ''))}}" if="{{showTitle}}">{{vehicleName}}</text>
+
+      <div class="round-summary">
+        <text class="{{'round-total' + (textScale === 'S' ? ' scale-rd-total-s' : (textScale === 'L' ? ' scale-rd-total-l' : ''))}}">续航 {{heroValue}}{{heroUnit ? ' ' + heroUnit : ''}}</text>
+        <div class="round-motion-group" if="{{motion}}">
+          <div class="status-dot" style="background-color: {{motionDotColor}};"></div>
+          <text class="round-motion">{{motion}}</text>
+        </div>
+      </div>
+
+      <div class="round-energy" if="{{energyItems.length > 0}}">
+        <div class="round-energy-item" for="{{item in energyItems}}">
+          <div class="round-energy-reading">
+            <image class="round-sm-icon" src="{{'/common/images/energy-' + item.id + '.png'}}"></image>
+            <text class="{{'round-energy-val' + (textScale === 'S' ? ' scale-rd-energy-s' : (textScale === 'L' ? ' scale-rd-energy-l' : ''))}}">{{item.compactValue}}</text>
+          </div>
+          <div class="round-track" if="{{item.hasBar}}">
+            <div
+              class="{{item.id === 'electric' ? 'round-fill fill-elec' : 'round-fill fill-fuel'}}"
+              style="width: {{item.percent}}%;"
+            ></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="round-meta">
+        <div class="round-refresh" onclick="onTapRefresh">
+          <image class="round-sm-icon" src="/common/images/refresh.png"></image>
+          <text class="round-meta-text">{{refreshing ? '刷新中…' : updatedText}}</text>
+        </div>
+        <div class="round-conn-group" onclick="onTapRefresh">
+          <div class="{{connectionOnline ? 'status-dot dot-online' : 'status-dot'}}"></div>
+          <text class="round-conn-text">{{connectionText}}</text>
+        </div>
+      </div>
+
+      <div class="round-grid" if="{{slotRows.length > 0}}">
+        <div
+          class="{{row.isLower ? 'round-row round-row-lower' : 'round-row'}}"
+          for="{{row in slotRows}}"
+        >
+          <div
+            for="{{tile in row.tiles}}"
+            class="{{(row.isLower ? 'round-tile round-tile-lower' : (row.isTrio ? 'round-tile round-tile-trio' : 'round-tile')) + (tile.active ? ' tile-key' : ' tile-surface') + (holdingAction === tile.id ? ' tile-holding' : '')}}"
+            onclick="onTapSlot(tile.id)"
+            ontouchstart="onHoldStart(tile.id)"
+            ontouchend="onHoldEnd"
+            ontouchcancel="onHoldEnd"
+          >
+            <image class="{{tile.ready ? 'round-tile-icon' : 'round-tile-icon icon-muted'}}" src="{{tile.icon}}"></image>
+            <div class="round-tile-copy">
+              <text class="{{'round-tile-label' + (textScale === 'S' ? ' scale-rd-tile-s' : (textScale === 'L' ? ' scale-rd-tile-l' : '')) + (tile.ready ? '' : ' label-muted')}}">{{tile.label}}</text>
+              <text class="round-tile-hint" if="{{tile.hint && holdingAction !== tile.id}}">{{tile.hint}}</text>
+              <div class="hold-track-sm" if="{{holdingAction === tile.id}}">
+                <div class="hold-fill" style="width: {{holdProgress}}%;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="round-empty" if="{{slotRows.length === 0}}" onclick="onTapRefresh">
+        <text class="round-empty-text">{{emptyText}}</text>
+      </div>
+    </div>
+
+    <!-- 3. Two-Page Vertical Swiper Lite Shell (synced from phone "双屏显示") -->
+    <div class="twopage-shell" if="{{useTwoPage}}">
+      <swiper
+        class="watch-swiper"
+        vertical="true"
+        indicator="true"
+        enableswipe="{{!confirmVisible}}"
+        index="{{watchPage}}"
+        onchange="onWatchPageChange"
+      >
+        <div class="{{isRound ? 'tp-home tp-home-round' : 'tp-home'}}">
+          <div class="{{isRound ? 'tp-top-row tp-top-round' : 'tp-top-row'}}">
+            <text class="{{'tp-model-left' + (textScale === 'S' ? ' scale-tp-left-s' : (textScale === 'L' ? ' scale-tp-left-l' : ''))}}" if="{{showTitle && !isRound}}">{{vehicleName}}</text>
+            <div class="tp-conn-pill" onclick="onTapRefresh">
+              <div class="{{connectionOnline ? 'status-dot dot-online' : 'status-dot'}}"></div>
+              <text class="tp-conn-text">{{connectionText}}</text>
+            </div>
+          </div>
+
+          <div class="tp-hero-header">
+            <text class="{{'tp-model-center' + (textScale === 'S' ? ' scale-tp-center-s' : (textScale === 'L' ? ' scale-tp-center-l' : ''))}}" if="{{showTitle && isRound}}">{{vehicleName}}</text>
+            <div class="tp-num-row">
+              <text class="{{'tp-hero-num' + (textScale === 'S' ? ' scale-tp-hero-s' : (textScale === 'L' ? ' scale-tp-hero-l' : ''))}}">{{heroValue}}</text>
+              <text class="tp-hero-unit" if="{{heroUnit}}">{{heroUnit}}</text>
+            </div>
+            <div class="tp-energy-row" if="{{energyItems.length > 0}}">
+              <div class="tp-energy-item" for="{{item in energyItems}}">
+                <div class="round-energy-reading">
+                  <image class="square-sm-icon" src="{{'/common/images/energy-' + item.id + '.png'}}"></image>
+                  <text class="{{'square-energy-val' + (textScale === 'S' ? ' scale-sq-energy-s' : (textScale === 'L' ? ' scale-sq-energy-l' : ''))}}">{{item.compactValue}}</text>
+                </div>
+                <div class="tp-track" if="{{item.hasBar}}">
+                  <div
+                    class="{{item.id === 'electric' ? 'square-fill fill-elec' : 'square-fill fill-fuel'}}"
+                    style="width: {{item.percent}}%;"
+                  ></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tp-footer">
+            <div class="round-motion-group" if="{{motion}}">
+              <div class="status-dot" style="background-color: {{motionDotColor}};"></div>
+              <text class="tp-motion-text">{{motion}}</text>
+            </div>
+            <div class="tp-next-btn" onclick="onNextWatchPage">
+              <image class="tp-chevron" src="/common/images/chevron-down.png"></image>
+            </div>
+          </div>
+        </div>
+
+        <div class="{{isRound ? 'tp-controls tp-controls-round' : 'tp-controls'}}">
+          <div class="tp-refresh-pill" onclick="onTapRefresh">
+            <image class="square-sm-icon" src="/common/images/refresh.png"></image>
+            <text class="tp-refresh-text">{{refreshing ? '正在同步车况…' : updatedText}}</text>
+          </div>
+
+          <div class="tp-grid" if="{{slotRows.length > 0}}">
+            <div class="tp-grid-row" for="{{row in slotRows}}">
+              <div
+                for="{{tile in row.tiles}}"
+                class="{{(row.isTrio ? 'tp-cell tp-cell-trio' : (row.isSingleTile ? 'tp-cell tp-cell-full' : 'tp-cell')) + (tile.active ? ' tile-key' : ' tile-surface') + (holdingAction === tile.id ? ' tile-holding' : '')}}"
+                onclick="onTapSlot(tile.id)"
+                ontouchstart="onHoldStart(tile.id)"
+                ontouchend="onHoldEnd"
+                ontouchcancel="onHoldEnd"
+              >
+                <image class="{{tile.ready ? 'tp-cell-icon' : 'tp-cell-icon icon-muted'}}" src="{{tile.icon}}"></image>
+                <text class="{{'tp-cell-label' + (textScale === 'S' ? ' scale-tp-cell-s' : (textScale === 'L' ? ' scale-tp-cell-l' : '')) + (tile.ready ? '' : ' label-muted')}}">{{tile.label}}</text>
+                <text class="square-tile-hint" if="{{tile.hint && holdingAction !== tile.id}}">{{tile.hint}}</text>
+                <div class="hold-track" if="{{holdingAction === tile.id}}">
+                  <div class="hold-fill" style="width: {{holdProgress}}%;"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="square-empty" if="{{slotRows.length === 0}}" onclick="onTapRefresh">
+            <text class="square-empty-text">{{emptyText}}</text>
+          </div>
+        </div>
+      </swiper>
+    </div>
+
+    <!-- 4. Solid Opaque Confirmation Overlay (zero full-screen alpha blending) -->
+    <div class="confirm-overlay" if="{{confirmVisible}}">
+      <div class="{{isRound ? 'confirm-card confirm-card-round' : 'confirm-card'}}">
+        <div class="confirm-header">
+          <image class="confirm-icon" src="{{confirmIcon}}"></image>
+          <text class="confirm-title">{{confirmActionLabel || confirmTitle}}</text>
+        </div>
+        <text class="confirm-body" if="{{confirmBody}}">{{confirmBody}}</text>
+        <div class="{{isRound ? 'confirm-actions confirm-actions-row' : 'confirm-actions'}}">
+          <div class="{{isRound ? 'btn-confirm btn-half' : 'btn-confirm'}}" onclick="onConfirmExecute">
+            <text class="btn-confirm-text">{{executing ? '执行中…' : '确认'}}</text>
+          </div>
+          <div class="{{isRound ? 'btn-cancel btn-half' : 'btn-cancel'}}" onclick="onCancelConfirm">
+            <text class="btn-cancel-text">取消</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. Solid Opaque Toast Pill -->
+    <div class="toast-layer" if="{{toastText && !confirmVisible}}">
+      <div class="toast-box">
+        <text class="toast-text">{{toastText}}</text>
+      </div>
+    </div>
+  </stack>
+</template>
+
+<script>
+import { createWatchAppSession } from '../lib/runtime.js'
+
+export default {
+  data: {
+    isRound: false,
+    useTwoPage: false,
+    watchPage: 0,
+    showTitle: true,
+    textScale: 'M',
+    vehicleName: '我的座驾',
+    connectionText: '等待连接',
+    connectionOnline: false,
+    heroValue: '—',
+    heroUnit: '',
+    heroCompact: false,
+    motion: '',
+    motionDotColor: '#8999a6',
+    energyItems: [],
+    updatedText: '点此连接刷新',
+    refreshing: false,
+    slotRows: [],
+    emptyText: '请在手机「穿戴设备」连接蓝河手表',
+    holdingAction: '',
+    holdProgress: 0,
+    confirmVisible: false,
+    confirmActionLabel: '',
+    confirmIcon: '/common/images/lock.png',
+    confirmTitle: '',
+    confirmBody: '',
+    executing: false,
+    toastText: ''
+  },
+
+  detectWatchShape() {
+    const dev = this.$device
+    if (dev && typeof dev.deviceType === 'string') {
+      if (dev.deviceType === 'watch-round') return 'watch-round'
+      if (dev.deviceType === 'watch-square') return 'watch-square'
+    }
+    return 'watch-square'
+  },
+
+  onInit() {
+    const page = this
+    const initialShape = this.detectWatchShape()
+    this._session = createWatchAppSession(
+      function (state) {
+        const refCache = page._refCache || (page._refCache = {})
+        const arrCache = page._arrCache || (page._arrCache = {})
+        function syncArray(key, val) {
+          if (refCache[key] === val) return
+          refCache[key] = val
+          const sig = JSON.stringify(val)
+          if (arrCache[key] !== sig) {
+            arrCache[key] = sig
+            page[key] = val
+          }
+        }
+        if (page.isRound !== state.isRound) page.isRound = state.isRound
+        if (page.useTwoPage !== state.useTwoPage) page.useTwoPage = state.useTwoPage
+        if (page.watchPage !== state.watchPage) page.watchPage = state.watchPage
+        if (page.showTitle !== state.showTitle) page.showTitle = state.showTitle
+        if (page.textScale !== state.textScale) page.textScale = state.textScale
+        if (page.vehicleName !== state.vehicleName) page.vehicleName = state.vehicleName
+        if (page.connectionText !== state.connectionText) page.connectionText = state.connectionText
+        if (page.connectionOnline !== state.connectionOnline) page.connectionOnline = state.connectionOnline
+        if (page.heroValue !== state.heroValue) page.heroValue = state.heroValue
+        if (page.heroUnit !== state.heroUnit) page.heroUnit = state.heroUnit
+        if (page.heroCompact !== state.heroCompact) page.heroCompact = state.heroCompact
+        if (page.motion !== state.motion) page.motion = state.motion
+        if (page.motionDotColor !== state.motionDotColor) page.motionDotColor = state.motionDotColor
+        syncArray('energyItems', state.energyItems)
+        if (page.updatedText !== state.updatedText) page.updatedText = state.updatedText
+        if (page.refreshing !== state.refreshing) page.refreshing = state.refreshing
+        syncArray('slotRows', state.slotRows)
+        if (page.emptyText !== state.emptyText) page.emptyText = state.emptyText
+        if (page.holdingAction !== state.holdingAction) page.holdingAction = state.holdingAction
+        if (page.holdProgress !== state.holdProgress) page.holdProgress = state.holdProgress
+        if (page.confirmVisible !== state.confirmVisible) page.confirmVisible = state.confirmVisible
+        if (page.confirmActionLabel !== state.confirmActionLabel) page.confirmActionLabel = state.confirmActionLabel
+        if (page.confirmIcon !== state.confirmIcon) page.confirmIcon = state.confirmIcon
+        if (page.confirmTitle !== state.confirmTitle) page.confirmTitle = state.confirmTitle
+        if (page.confirmBody !== state.confirmBody) page.confirmBody = state.confirmBody
+        if (page.executing !== state.executing) page.executing = state.executing
+        if (page.toastText !== state.toastText) page.toastText = state.toastText
+      },
+      {
+        lite: true,
+        deviceType: initialShape,
+        exitApp: function () {
+          if (page.$app && typeof page.$app.exit === 'function') {
+            page.$app.exit()
+          }
+        }
+      }
+    )
+  },
+
+  onShow() {
+    if (this._session) {
+      this._session.setDeviceType(this.detectWatchShape())
+      this._session.onShow()
+    }
+  },
+
+  onHide() {
+    if (this._session) this._session.onHide()
+  },
+
+  onDestroy() {
+    if (this._session) {
+      this._session.onDestroy()
+      this._session = null
+    }
+  },
+
+  onTapRefresh() {
+    if (this._session) this._session.tapRefresh()
+  },
+
+  onTapSlot(actionId) {
+    if (this._session) this._session.tapSlot(actionId)
+  },
+
+  onHoldStart(actionId) {
+    if (this._session) this._session.holdStart(actionId)
+  },
+
+  onHoldEnd() {
+    if (this._session) this._session.holdCancel()
+  },
+
+  onConfirmExecute() {
+    if (this._session) this._session.confirmExecute()
+  },
+
+  onCancelConfirm() {
+    if (this._session) this._session.dismissConfirm()
+  },
+
+  onWatchPageChange(evt) {
+    if (this._session && evt && typeof evt.index === 'number') {
+      this._session.setWatchPage(evt.index)
+    }
+  },
+
+  onNextWatchPage() {
+    if (this._session) this._session.setWatchPage(1)
+  }
+}
+</script>
+
+<style>
+.page {
+  width: 100%;
+  height: 100%;
+  background-color: #0b141e;
+}
+
+.tile-surface {
+  border-width: 1px;
+  border-color: #263846;
+  background-color: #162430;
+}
+
+.tile-key {
+  border-width: 1px;
+  border-color: #3e7a8e;
+  background-color: #193746;
+}
+
+.tile-holding {
+  border-width: 2px;
+  border-color: #62cba0;
+}
+
+.icon-muted {
+  opacity: 0.56;
+}
+
+.label-muted {
+  color: #879cab;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 4px;
+  background-color: #f0b77a;
+}
+
+.dot-online {
+  background-color: #62cba0;
+}
+
+/* 1. Square / Rectangular Single-Screen Lite Shell (466px designWidth, opaque solid surfaces) */
+.square-shell {
+  width: 100%;
+  height: 100%;
+  padding: 18px 21px 18px;
+  background-color: #0b141e;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.square-header {
+  width: 424px;
+  height: 76px;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.square-identity {
+  width: 282px;
+  padding-left: 4px;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.square-model {
+  width: 278px;
+  color: #eef4fa;
+  font-size: 34px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.square-refresh {
+  height: 28px;
+  margin-top: 4px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.square-sm-icon {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.square-refresh-text {
+  width: 248px;
+  margin-left: 6px;
+  color: #a9bac8;
+  font-size: 19px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.square-states {
+  width: 132px;
+  padding-top: 6px;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.square-state-row {
+  height: 23px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.square-state-text {
+  color: #e4eef4;
+  font-size: 18px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.square-motion-text {
+  width: 112px;
+  color: #c2d3de;
+  font-size: 17px;
+  text-align: right;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.square-summary {
+  width: 424px;
+  height: 152px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.square-total {
+  height: 76px;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.square-range {
+  color: #f2f7fa;
+  font-size: 68px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.square-range-compact {
+  color: #f2f7fa;
+  font-size: 54px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.square-unit {
+  margin-left: 6px;
+  margin-bottom: 11px;
+  color: #a9bac8;
+  font-size: 22px;
+  lines: 1;
+}
+
+.square-energy {
+  width: 372px;
+  margin-top: 10px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.square-energy-item {
+  flex-direction: column;
+}
+
+.square-energy-half {
+  width: 156px;
+  margin: 0 8px;
+}
+
+.square-energy-full {
+  width: 224px;
+}
+
+.square-energy-reading {
+  height: 28px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.square-energy-val {
+  width: 126px;
+  margin-left: 5px;
+  color: #f2f7fa;
+  font-size: 21px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.square-track {
+  width: 100%;
+  height: 5px;
+  margin-top: 5px;
+  border-radius: 3px;
+  background-color: #29404d;
+}
+
+.square-fill {
+  height: 5px;
+  border-radius: 3px;
+}
+
+.fill-elec {
+  background-color: #86dced;
+}
+
+.fill-fuel {
+  background-color: #f4bd83;
+}
+
+.square-divider {
+  width: 424px;
+  height: 2px;
+  background-color: #243645;
+}
+
+.square-grid {
+  width: 424px;
+  height: 150px;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.square-row {
+  width: 424px;
+  flex-direction: row;
+  justify-content: space-between;
+}
+
+.square-row-lower {
+  margin-top: 10px;
+}
+
+.square-tile {
+  width: 207px;
+  height: 70px;
+  padding: 0 14px;
+  border-radius: 18px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.square-tile-pair {
+  width: 207px;
+  height: 114px;
+  padding: 0 16px;
+  border-radius: 20px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.square-tile-full {
+  width: 424px;
+  height: 108px;
+  padding: 0 24px;
+  border-radius: 20px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.square-tile-compact {
+  width: 136px;
+  height: 70px;
+  padding: 0 8px;
+  border-radius: 16px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.square-tile-trio {
+  width: 135px;
+  height: 138px;
+  padding: 8px 8px;
+  border-radius: 20px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.square-tile-icon {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
+.square-tile-copy {
+  width: 135px;
+  margin-left: 10px;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.square-tile-copy-col {
+  width: 118px;
+  margin-top: 8px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.square-tile-label {
+  color: #f2f7fa;
+  font-size: 22px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.square-tile-label-sm {
+  color: #f2f7fa;
+  font-size: 19px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.square-tile-hint {
+  margin-top: 2px;
+  color: #a4b7c5;
+  font-size: 15px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.hold-track {
+  width: 112px;
+  height: 5px;
+  margin-top: 5px;
+  border-radius: 3px;
+  background-color: #29404d;
+}
+
+.hold-track-sm {
+  width: 84px;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background-color: #29404d;
+}
+
+.hold-fill {
+  height: 100%;
+  border-radius: 3px;
+  background-color: #62cba0;
+}
+
+.square-empty {
+  width: 424px;
+  height: 136px;
+  padding: 14px 20px;
+  border-radius: 20px;
+  border-width: 1px;
+  border-color: #263846;
+  background-color: #15222d;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.square-empty-text {
+  width: 384px;
+  color: #e6f0f6;
+  font-size: 21px;
+  font-weight: bold;
+  text-align: center;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+
+.square-empty-sub {
+  width: 384px;
+  margin-top: 6px;
+  color: #9bb1bf;
+  font-size: 17px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+/* 2. Round Watch Single-Screen Lite Shell (466x466 circular safe chords) */
+.round-shell {
+  width: 100%;
+  height: 100%;
+  padding: 32px 0 38px;
+  background-color: #0b141e;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.round-name {
+  width: 224px;
+  height: 30px;
+  color: #eaf3fa;
+  font-size: 22px;
+  font-weight: bold;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.round-summary {
+  width: 332px;
+  height: 52px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.round-total {
+  color: #f2f7fa;
+  font-size: 38px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.round-motion-group {
+  margin-left: 12px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.round-motion {
+  width: 112px;
+  color: #c7d7e2;
+  font-size: 18px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.round-energy {
+  width: 340px;
+  height: 36px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.round-energy-item {
+  width: 148px;
+  margin: 0 8px;
+  flex-direction: column;
+  align-items: center;
+}
+
+.round-energy-reading {
+  height: 24px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.round-sm-icon {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.round-energy-val {
+  margin-left: 5px;
+  color: #eaf3fa;
+  font-size: 18px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.round-track {
+  width: 124px;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background-color: #29404d;
+}
+
+.round-fill {
+  height: 4px;
+  border-radius: 2px;
+}
+
+.round-meta {
+  width: 332px;
+  height: 36px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.round-refresh {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 18px;
+  border-width: 1px;
+  border-color: #263846;
+  background-color: #172733;
+  flex-direction: row;
+  align-items: center;
+}
+
+.round-meta-text {
+  width: 136px;
+  margin-left: 6px;
+  color: #b7c8d5;
+  font-size: 17px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.round-conn-group {
+  margin-left: 12px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.round-conn-text {
+  color: #e4eef4;
+  font-size: 17px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.round-grid {
+  width: 364px;
+  height: 132px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.round-row {
+  width: 364px;
+  flex-direction: row;
+  justify-content: space-between;
+}
+
+.round-row-lower {
+  width: 312px;
+  margin-top: 8px;
+}
+
+.round-tile {
+  width: 176px;
+  height: 60px;
+  padding: 0 12px;
+  border-radius: 18px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.round-tile-lower {
+  width: 151px;
+  height: 58px;
+  padding: 0 10px;
+}
+
+.round-tile-trio {
+  width: 116px;
+  padding: 0 6px;
+}
+
+.round-tile-icon {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+
+.round-tile-copy {
+  margin-left: 7px;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.round-tile-label {
+  color: #f2f7fa;
+  font-size: 19px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.round-tile-hint {
+  color: #9fb2c0;
+  font-size: 13px;
+  lines: 1;
+}
+
+.round-empty {
+  width: 316px;
+  height: 96px;
+  padding: 10px 16px;
+  border-radius: 18px;
+  border-width: 1px;
+  border-color: #263846;
+  background-color: #15222d;
+  align-items: center;
+  justify-content: center;
+}
+
+.round-empty-text {
+  width: 284px;
+  color: #dce8f1;
+  font-size: 18px;
+  text-align: center;
+  lines: 2;
+}
+
+/* 3. Two-Page Vertical Swiper Lite Shell */
+.twopage-shell {
+  width: 100%;
+  height: 100%;
+  background-color: #0b141e;
+}
+
+.watch-swiper {
+  width: 100%;
+  height: 100%;
+  indicator-color: #465a69;
+  indicator-selected-color: #62cba0;
+  indicator-size: 10px;
+  indicator-right: 8px;
+}
+
+.tp-home {
+  width: 100%;
+  height: 100%;
+  padding: 24px 24px 18px;
+  background-color: #0b141e;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tp-home-round {
+  padding: 32px 42px 22px;
+}
+
+.tp-top-row {
+  width: 100%;
+  height: 44px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tp-top-round {
+  justify-content: center;
+}
+
+.tp-model-left {
+  width: 268px;
+  color: #eef4ff;
+  font-size: 34px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.tp-conn-pill {
+  height: 32px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.tp-conn-text {
+  color: #e6f0f8;
+  font-size: 19px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.tp-hero-header {
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+}
+
+.tp-model-center {
+  width: 260px;
+  margin-bottom: 6px;
+  color: #eef4ff;
+  font-size: 24px;
+  font-weight: bold;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.tp-num-row {
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.tp-hero-num {
+  color: #f4f9ff;
+  font-size: 76px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.tp-hero-unit {
+  margin-left: 6px;
+  margin-bottom: 12px;
+  color: #b7c8db;
+  font-size: 22px;
+  lines: 1;
+}
+
+.tp-energy-row {
+  width: 376px;
+  margin-top: 10px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.tp-energy-item {
+  width: 160px;
+  margin: 0 8px;
+  flex-direction: column;
+  align-items: center;
+}
+
+.tp-track {
+  width: 148px;
+  height: 5px;
+  margin-top: 4px;
+  border-radius: 3px;
+  background-color: #29404d;
+}
+
+.tp-footer {
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+}
+
+.tp-motion-text {
+  color: #dbe8f3;
+  font-size: 19px;
+  lines: 1;
+}
+
+.tp-next-btn {
+  width: 72px;
+  height: 32px;
+  margin-top: 6px;
+  align-items: center;
+  justify-content: center;
+}
+
+.tp-chevron {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.tp-controls {
+  width: 100%;
+  height: 100%;
+  padding: 26px 26px 34px;
+  background-color: #0b141e;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-around;
+}
+
+.tp-controls-round {
+  padding: 32px 50px 38px;
+}
+
+.tp-refresh-pill {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 20px;
+  border-width: 1px;
+  border-color: #263846;
+  background-color: #172733;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.tp-refresh-text {
+  width: 210px;
+  margin-left: 8px;
+  color: #c2d4e0;
+  font-size: 18px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.tp-grid {
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+}
+
+.tp-grid-row {
+  width: 100%;
+  margin-top: 10px;
+  flex-direction: row;
+  justify-content: space-around;
+}
+
+.tp-cell {
+  width: 172px;
+  height: 112px;
+  padding: 8px 10px;
+  border-radius: 22px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.tp-cell-trio {
+  width: 112px;
+  height: 106px;
+}
+
+.tp-cell-full {
+  width: 348px;
+  height: 104px;
+}
+
+.tp-cell-icon {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+}
+
+.tp-cell-label {
+  margin-top: 6px;
+  color: #f2f7fa;
+  font-size: 21px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+/* 4. Opaque Confirmation Overlay */
+.confirm-overlay {
+  width: 100%;
+  height: 100%;
+  background-color: #091019;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.confirm-card {
+  width: 392px;
+  padding: 24px 22px;
+  border-radius: 30px;
+  border-width: 1px;
+  border-color: #405976;
+  background-color: #263950;
+  flex-direction: column;
+  align-items: center;
+}
+
+.confirm-card-round {
+  width: 344px;
+  padding: 20px 20px;
+}
+
+.confirm-header {
+  width: 100%;
+  height: 56px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.confirm-icon {
+  width: 44px;
+  height: 44px;
+  margin-right: 12px;
+  object-fit: contain;
+}
+
+.confirm-title {
+  color: #f4faf8;
+  font-size: 30px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.confirm-body {
+  width: 100%;
+  margin-top: 8px;
+  color: #c6d6e6;
+  font-size: 19px;
+  text-align: center;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+
+.confirm-actions {
+  width: 100%;
+  margin-top: 20px;
+  flex-direction: column;
+}
+
+.confirm-actions-row {
+  flex-direction: row;
+  justify-content: space-between;
+}
+
+.btn-confirm {
+  width: 100%;
+  height: 76px;
+  border-radius: 22px;
+  background-color: #c9ddf4;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn-confirm-text {
+  color: #142439;
+  font-size: 27px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.btn-cancel {
+  width: 100%;
+  height: 76px;
+  margin-top: 14px;
+  border-radius: 22px;
+  background-color: #394f69;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn-cancel-text {
+  color: #e7f3f2;
+  font-size: 26px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.btn-half {
+  width: 146px;
+  height: 68px;
+  margin-top: 0px;
+  border-radius: 20px;
+}
+
+/* 5. Opaque Floating Toast Pill */
+.toast-layer {
+  width: 100%;
+  padding-top: 164px;
+  flex-direction: row;
+  justify-content: center;
+}
+
+.toast-box {
+  width: 368px;
+  padding: 16px 20px;
+  border-radius: 22px;
+  border-width: 1px;
+  border-color: #48636d;
+  background-color: #273941;
+  align-items: center;
+  justify-content: center;
+}
+
+.toast-text {
+  width: 328px;
+  color: #f4faf8;
+  font-size: 22px;
+  text-align: center;
+  lines: 3;
+  text-overflow: ellipsis;
+}
+
+/* Dial S / L Typography Modifiers (BlueOS-safe font-size only) */
+.scale-sq-model-s { font-size: 30px; }
+.scale-sq-model-l { font-size: 38px; }
+.scale-sq-range-s { font-size: 58px; }
+.scale-sq-range-l { font-size: 74px; }
+.scale-sq-range-compact-s { font-size: 48px; }
+.scale-sq-range-compact-l { font-size: 60px; }
+.scale-sq-energy-s { font-size: 18px; }
+.scale-sq-energy-l { font-size: 24px; }
+.scale-sq-tile-s { font-size: 19px; }
+.scale-sq-tile-l { font-size: 25px; }
+.scale-rd-name-s { font-size: 19px; }
+.scale-rd-name-l { font-size: 25px; }
+.scale-rd-total-s { font-size: 34px; }
+.scale-rd-total-l { font-size: 42px; }
+.scale-rd-energy-s { font-size: 16px; }
+.scale-rd-energy-l { font-size: 20px; }
+.scale-rd-tile-s { font-size: 17px; }
+.scale-rd-tile-l { font-size: 21px; }
+.scale-tp-left-s { font-size: 30px; }
+.scale-tp-left-l { font-size: 38px; }
+.scale-tp-center-s { font-size: 21px; }
+.scale-tp-center-l { font-size: 27px; }
+.scale-tp-hero-s { font-size: 66px; }
+.scale-tp-hero-l { font-size: 84px; }
+.scale-tp-cell-s { font-size: 19px; }
+.scale-tp-cell-l { font-size: 25px; }
+</style>

@@ -294,7 +294,7 @@ export function buildReleasePlan({
     rows.push(`| wear | \`${currentVersions.wear.versionName}\` (${currentVersions.wear.versionCode}) | \`${targetVersion}\` (${wearCode}) | \`wear-v${targetVersion}\` | \`publish-release.yml\` |`);
   }
   if (runVivo) {
-    rows.push(`| vivo | \`${currentVersions.vivo.versionName}\` (${currentVersions.vivo.versionCode}) | \`${targetVersion}\` (${vivoCode}) | \`vivo-v${targetVersion}\` | \`scripts/build-vivo-watch.sh\` (\`--prerelease\` 隔离) |`);
+    rows.push(`| vivo | \`${currentVersions.vivo.versionName}\` (${currentVersions.vivo.versionCode}) | \`${targetVersion}\` (${vivoCode}) | \`vivo-v${targetVersion}\` | \`scripts/build-vivo-watch.sh\` (标准版 + Lite 双 RPK，\`--prerelease\` 隔离) |`);
   }
 
   const summaryMarkdown = [
@@ -461,11 +461,17 @@ export function verifyManifestIsolationAndFreshness({
       note = '零 vivo / zepp / .brandpack 泄漏';
     }
   } else if (name === 'vivo latest.json' && runVivo) {
-    const gotVer = String(parsed?.version || parsed?.versionName || '');
+    const rawTag = typeof parsed?.tag_name === 'string' ? parsed.tag_name.trim() : '';
+    const tagVer = rawTag.startsWith('vivo-v') ? rawTag.slice('vivo-v'.length) : '';
+    const gotVer = String(tagVer || parsed?.version || parsed?.versionName || '');
+    const assetNames = Array.isArray(parsed?.assets) ? parsed.assets.map((a) => String(a?.name ?? '')) : [];
+    const hasStd = gotVer ? assetNames.includes(`wrist-car-control-vivo-${gotVer}.rpk`) : false;
+    const hasLite = gotVer ? assetNames.includes(`wrist-car-control-vivo-lite-${gotVer}.rpk`) : false;
+    const pkgNote = hasStd && hasLite ? '含标准版 + Lite 双包' : (hasStd ? '仅标准版' : '未检出标准包');
     if (targetVersion && gotVer && gotVer !== targetVersion) {
-      note = `线上版本 \`${gotVer}\`（目标 \`${targetVersion}\`，可能存在 CDN 缓存）`;
+      note = `线上版本 \`${gotVer}\`（${pkgNote}；目标 \`${targetVersion}\`，可能存在 CDN 缓存）`;
     } else {
-      note = `version=${gotVer || 'n/a'}`;
+      note = `version=${gotVer || 'n/a'}（${pkgNote}）`;
     }
   }
 

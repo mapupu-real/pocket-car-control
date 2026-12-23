@@ -347,4 +347,41 @@ public class AppUpdaterTest {
                 "0.6.31", phone, WearVersionTracker.LABEL_BLUEOS, "", true, vivoWear, null);
         assertTrue(legacySummary.contains("已连接旧版蓝河表端"));
     }
+
+    @Test
+    public void parseVivoManifestSelectsStandardOrLiteAssetAccordingToWatchEdition() throws Exception {
+        String dualAssetsJson = "{"
+                + "\"tag_name\":\"vivo-v0.7.6\",\"name\":\"v0.7.6\",\"draft\":false,\"prerelease\":true,"
+                + "\"body\":\"### 蓝河双版本\\n- 新增 Lite 轻量流畅版\","
+                + "\"assets\":["
+                + "{\"name\":\"wrist-car-control-vivo-0.7.6.rpk\",\"size\":534202,\"state\":\"uploaded\","
+                + "\"digest\":\"sha256:" + VIVO_SHA + "\","
+                + "\"browser_download_url\":\"https://car.otrong.com/vivo-v0.7.6/wrist-car-control-vivo-0.7.6.rpk\"},"
+                + "{\"name\":\"wrist-car-control-vivo-lite-0.7.6.rpk\",\"size\":168420,\"state\":\"uploaded\","
+                + "\"digest\":\"sha256:" + WEAR_SHA + "\","
+                + "\"browser_download_url\":\"https://car.otrong.com/vivo-v0.7.6/wrist-car-control-vivo-lite-0.7.6.rpk\"}"
+                + "]}";
+
+        AppUpdater.ReleaseInfo standardPick = AppUpdater.parseVivoManifest(dualAssetsJson, false);
+        assertEquals("wrist-car-control-vivo-0.7.6.rpk", standardPick.assetName());
+        assertEquals(VIVO_SHA, standardPick.digestSha256());
+
+        AppUpdater.ReleaseInfo litePick = AppUpdater.parseVivoManifest(dualAssetsJson, true);
+        assertEquals("wrist-car-control-vivo-lite-0.7.6.rpk", litePick.assetName());
+        assertEquals(WEAR_SHA, litePick.digestSha256());
+
+        // Even if Lite asset appears first in JSON, Standard user still gets Standard RPK
+        String reversedJson = "{"
+                + "\"tag_name\":\"vivo-v0.7.6\",\"name\":\"v0.7.6\",\"draft\":false,\"prerelease\":true,"
+                + "\"assets\":["
+                + "{\"name\":\"wrist-car-control-vivo-lite-0.7.6.rpk\",\"size\":168420,\"state\":\"uploaded\","
+                + "\"digest\":\"sha256:" + WEAR_SHA + "\","
+                + "\"browser_download_url\":\"https://car.otrong.com/vivo-v0.7.6/wrist-car-control-vivo-lite-0.7.6.rpk\"},"
+                + "{\"name\":\"wrist-car-control-vivo-0.7.6.rpk\",\"size\":534202,\"state\":\"uploaded\","
+                + "\"digest\":\"sha256:" + VIVO_SHA + "\","
+                + "\"browser_download_url\":\"https://car.otrong.com/vivo-v0.7.6/wrist-car-control-vivo-0.7.6.rpk\"}"
+                + "]}";
+        assertEquals("wrist-car-control-vivo-0.7.6.rpk",
+                AppUpdater.parseVivoManifest(reversedJson, false).assetName());
+    }
 }

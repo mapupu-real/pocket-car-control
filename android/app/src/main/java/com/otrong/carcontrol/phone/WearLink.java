@@ -472,6 +472,13 @@ final class WearLink {
                 prefs.getBoolean(PREF_WATCH_ONLY_DETECTED, false));
     }
 
+    boolean isBlueOsLiteActive() {
+        return WearVersionTracker.isBlueOsLiteActive(
+                WearVersionTracker.prefsStore(prefs),
+                deviceMode(),
+                hasBlueOsTarget());
+    }
+
     static boolean supportsConfigBroadcast(ModuleRegistry.Wear transport) {
         return transport == ModuleRegistry.Wear.VELA
                 || transport == ModuleRegistry.Wear.SPP
@@ -486,10 +493,14 @@ final class WearLink {
     void broadcastConfig(Function<ModuleRegistry.Wear, String> payloadByTransport) {
         if (payloadByTransport == null) return;
         Map<ModuleRegistry.Wear, String> cache = new EnumMap<>(ModuleRegistry.Wear.class);
+        broadcastConfigBySession(session -> cache.computeIfAbsent(session.transport(), payloadByTransport));
+    }
+
+    void broadcastConfigBySession(Function<WearTransport.Session, String> payloadBySession) {
+        if (payloadBySession == null) return;
         for (WearTransport.Session session : List.copyOf(confirmedSessions)) {
-            ModuleRegistry.Wear transport = session.transport();
-            if (!supportsConfigBroadcast(transport)) continue;
-            String payload = cache.computeIfAbsent(transport, payloadByTransport);
+            if (!supportsConfigBroadcast(session.transport())) continue;
+            String payload = payloadBySession.apply(session);
             if (payload != null && !payload.isEmpty()) {
                 send(session, payload, ignored -> {});
             }

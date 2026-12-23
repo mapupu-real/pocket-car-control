@@ -479,8 +479,11 @@ export default {
     const initialShape = this.detectWatchShape()
     this._session = createWatchAppSession(
       function (state) {
+        const refCache = page._refCache || (page._refCache = {})
         const arrCache = page._arrCache || (page._arrCache = {})
         function syncArray(key, val) {
+          if (refCache[key] === val) return
+          refCache[key] = val
           const sig = JSON.stringify(val)
           if (arrCache[key] !== sig) {
             arrCache[key] = sig

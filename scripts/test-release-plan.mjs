@@ -178,6 +178,7 @@ test('selectRootAndShownAssets tracks newest phone-v* and excludes vivo/zepp/.br
     assets: [
       { name: 'pocket-car-control.apk' },
       { name: 'wrist-car-control-vivo-0.7.6.rpk' },
+      { name: 'wrist-car-control-vivo-lite-0.7.6.rpk' },
       { name: 'wrist-car-control-zepp-0.1.0.zab' },
     ],
   };
@@ -231,6 +232,24 @@ test('verifyManifestIsolationAndFreshness catches vivo/zepp/.brandpack leaks, st
   });
   assert.equal(vivoRes.ok, false);
   assert.match(vivoRes.errors[0], /vivo/);
+
+  const validVivoLatest = JSON.stringify({
+    tag_name: 'vivo-v0.7.7',
+    prerelease: true,
+    assets: [
+      { name: 'wrist-car-control-vivo-0.7.7.rpk' },
+      { name: 'wrist-car-control-vivo-lite-0.7.7.rpk' },
+    ],
+  });
+  const vivoLatestCheck = verifyManifestIsolationAndFreshness({
+    name: 'vivo latest.json',
+    rawText: validVivoLatest,
+    forbidLeak: false,
+    targetVersion: '0.7.7',
+    runVivo: true,
+  });
+  assert.equal(vivoLatestCheck.ok, true);
+  assert.match(vivoLatestCheck.note, /含标准版 \+ Lite 双包/);
 
   const bpLeak = JSON.stringify({ tag_name: 'phone-v0.8.1', assets: [{ name: 'aion-v1.brandpack' }] });
   assert.equal(verifyManifestIsolationAndFreshness({

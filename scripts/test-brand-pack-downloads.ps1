@@ -48,9 +48,30 @@ $output = Join-Path $root 'artifacts/brand-pack-preview'
 if (Test-Path -LiteralPath $output) {
     Remove-Item -LiteralPath $output -Recurse -Force
 }
-& "$PSScriptRoot/publish-cf-pages.ps1" -CompanionTag $tag -InstallerTag $installerTag -OutputDir $output
+$mockVivoTag = 'vivo-v9.9.9'
+$mockVivoDir = Join-Path $root "artifacts/$mockVivoTag"
+New-Item -ItemType Directory -Force -Path $mockVivoDir | Out-Null
+try {
+    [IO.File]::WriteAllText((Join-Path $mockVivoDir 'wrist-car-control-vivo-9.9.9.rpk'), 'mock-vivo-std-rpk')
+    [IO.File]::WriteAllText((Join-Path $mockVivoDir 'wrist-car-control-vivo-lite-9.9.9.rpk'), 'mock-vivo-lite-rpk')
+    $stdHash = (Get-FileHash -LiteralPath (Join-Path $mockVivoDir 'wrist-car-control-vivo-9.9.9.rpk') -Algorithm SHA256).Hash.ToLowerInvariant()
+    $liteHash = (Get-FileHash -LiteralPath (Join-Path $mockVivoDir 'wrist-car-control-vivo-lite-9.9.9.rpk') -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllLines((Join-Path $mockVivoDir 'SHA256SUMS.txt'), @(
+        "$stdHash  wrist-car-control-vivo-9.9.9.rpk",
+        "$liteHash  wrist-car-control-vivo-lite-9.9.9.rpk"
+    ), [Text.Encoding]::ASCII)
+    & "$PSScriptRoot/publish-cf-pages.ps1" -CompanionTag $tag -InstallerTag $installerTag -VivoTag $mockVivoTag -OutputDir $output
+} finally {
+    Remove-Item -LiteralPath $mockVivoDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+$vivoManifest = Get-Content -LiteralPath "$output/vivo/latest.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+if (@($vivoManifest.assets).Count -ne 2 -or
+    $vivoManifest.assets[0].name -ne 'wrist-car-control-vivo-9.9.9.rpk' -or
+    $vivoManifest.assets[1].name -ne 'wrist-car-control-vivo-lite-9.9.9.rpk') {
+    throw 'vivo/latest.json must list Standard RPK first and Lite RPK second.'
+}
 $html = Get-Content -LiteralPath "$output/index.html" -Raw
-foreach ($pkg in 'wrist-car-control-installer.apk', 'pocket-car-control.apk', 'wrist-car-control-watch.apk', 'wrist-car-control.rpk', 'wrist-car-control-lite.rpk') {
+foreach ($pkg in 'wrist-car-control-installer.apk', 'pocket-car-control.apk', 'wrist-car-control-watch.apk', 'wrist-car-control.rpk', 'wrist-car-control-lite.rpk', 'wrist-car-control-vivo-9.9.9.rpk', 'wrist-car-control-vivo-lite-9.9.9.rpk') {
     if (!$html.Contains($pkg)) {
         throw "Mirror index.html is missing core package link: $pkg"
     }

@@ -8,6 +8,7 @@ import brightness from '@blueos.hardware.display.brightness'
 import manifest from '../manifest.json'
 import { createBleMailboxServer } from './ble-server-core.mjs'
 import { createGarageController } from './garage-controller.mjs'
+import { IS_LITE_BUILD } from './lite-flag.mjs'
 
 export function checkRuntimeCapabilities() {
   const missing = []
@@ -66,6 +67,7 @@ export function createWatchAppSession(onRender, hostHooks) {
   const bundledCode = manifest && typeof manifest.versionCode === 'number'
     ? manifest.versionCode
     : (typeof hooks.appVersionCode === 'number' ? hooks.appVersionCode : 0)
+  const isLite = typeof hooks.lite === 'boolean' ? hooks.lite : IS_LITE_BUILD
 
   const bleServer = createBleMailboxServer({
     ble: bluetooth,
@@ -87,6 +89,7 @@ export function createWatchAppSession(onRender, hostHooks) {
     storage: storageAdapter,
     haptics: hapticsAdapter,
     brightness: brightnessAdapter,
+    lite: isLite,
     appVersion: bundledVersion,
     appVersionCode: bundledCode,
     deviceType: typeof hooks.deviceType === 'string' ? hooks.deviceType : 'watch-square',
