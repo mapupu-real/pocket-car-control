@@ -1698,10 +1698,13 @@ final class PhoneCockpitCard extends LinearLayout {
             fillColor = PhoneUiKit.surfaceColor(PhoneUiKit.CONTROL, palette);
             strokeColor = day ? 0x1c10283c : 0x26ffffff;
         }
-        GradientDrawable bg = ui.rounded(fillColor, 14);
-        bg.setStroke(Math.max(1, ui.dp(1)), strokeColor);
+        android.graphics.drawable.Drawable bg = ui.squircle(fillColor, strokeColor, 16);
+        android.graphics.drawable.Drawable mask = ui.squircle(Color.WHITE, 0, 16);
         int rippleColor = (PhoneUiKit.foreground(PhoneUiKit.MINT, palette) & 0x00ffffff) | 0x2c000000;
-        cell.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor), bg, null));
+        cell.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor), bg, mask));
+        if (tile.ready() && interactionEnabled) {
+            MiuixUiPrimitives.attachSpringPress(cell);
+        }
         cell.setAlpha(tile.ready() && interactionEnabled ? 1f : 0.62f);
 
         ImageView icon = new ImageView(getContext());
@@ -1767,11 +1770,9 @@ final class PhoneCockpitCard extends LinearLayout {
     }
 
     private void applyCardSurface(View view, ThemeStyles.Palette palette) {
-        boolean day = palette == ThemeStyles.DAY;
         int surface = PhoneUiKit.surfaceColor(PhoneUiKit.PANEL, palette);
-        GradientDrawable drawable = ui.rounded(surface, 20);
-        drawable.setStroke(Math.max(1, ui.dp(1)), day ? 0x220f2940 : 0x2c9ac6e8);
-        view.setBackground(drawable);
+        int stroke = PhoneUiKit.panelStrokeColor(palette);
+        view.setBackground(ui.squircle(surface, stroke, 23));
     }
 
     private void styleRefreshPill(TextView view, ThemeStyles.Palette palette) {
