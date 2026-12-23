@@ -8,8 +8,8 @@ routes = [
 ]
 
 [triggers]
-# Weekly maintenance (Mondays 04:00 UTC): prunes Gzip BLOBs older than 90 days while keeping summaries
-crons = ["0 4 * * 1"]
+# Daily maintenance (03:00 Asia/Shanghai = 19:00 UTC): prunes Gzip BLOBs older than 90 days while keeping summaries
+crons = ["0 19 * * *"]
 
 [vars]
 PUBLIC_BASE_URL = "https://feedback.otrong.com"

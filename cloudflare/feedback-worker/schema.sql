@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS feedback_items (
   diag_txt_bytes INTEGER NOT NULL DEFAULT 0,
   snap_json_gzip BLOB,
   snap_json_bytes INTEGER NOT NULL DEFAULT 0,
+  blobs_purged_at INTEGER,
   sync_status TEXT NOT NULL DEFAULT 'pending',
   sync_error TEXT NOT NULL DEFAULT ''
 );

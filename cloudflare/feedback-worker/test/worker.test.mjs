@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker, {
   hasLeadingZeroBits,
+  pruneExpiredRecords,
   redactDiagnosticPii,
   resetFeishuTokenCacheForTests,
 } from "../src/index.mjs";
@@ -27,10 +28,14 @@ class FakeD1 {
         const s = sql.trim();
         if (s.startsWith("DELETE FROM used_challenges")) {
           const cutoff = this._args[0];
+          let changes = 0;
           for (const [k, v] of db.usedChallenges.entries()) {
-            if (v < cutoff) db.usedChallenges.delete(k);
+            if (v < cutoff) {
+              db.usedChallenges.delete(k);
+              changes++;
+            }
           }
-          return { success: true };
+          return { success: true, meta: { changes } };
         }
         if (s.startsWith("INSERT INTO used_challenges")) {
           const [id, exp] = this._args;
@@ -83,6 +88,7 @@ class FakeD1 {
             diag_txt_bytes,
             snap_json_gzip,
             snap_json_bytes,
+            blobs_purged_at: null,
             sync_status: "pending",
             sync_error: "",
           });
@@ -95,7 +101,23 @@ class FakeD1 {
             row.sync_status = status;
             row.sync_error = err;
           }
-          return { success: true };
+          return { success: true, meta: { changes: row ? 1 : 0 } };
+        }
+        if (s.startsWith("UPDATE feedback_items SET diag_txt_gzip = NULL")) {
+          const [cutoffSec, purgedAtSec] = this._args;
+          let changes = 0;
+          for (const row of db.items.values()) {
+            if (
+              row.created_at < cutoffSec &&
+              (row.diag_txt_gzip !== null || row.snap_json_gzip !== null)
+            ) {
+              row.diag_txt_gzip = null;
+              row.snap_json_gzip = null;
+              row.blobs_purged_at = purgedAtSec;
+              changes++;
+            }
+          }
+          return { success: true, meta: { changes } };
         }
         return { success: true };
       },
@@ -378,4 +400,190 @@ test("end-to-end challenge, PoW, Feishu Bitable Kanban sync, read-only viewer & 
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+async function gzipBytesRaw(text) {
+  const bytes = new TextEncoder().encode(text);
+  const cs = new CompressionStream("gzip");
+  const stream = new Blob([bytes]).stream().pipeThrough(cs);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function sha256HexNode(input) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+test("90-day snapshot purge clears only old blobs, sets blobs_purged_at, stays idempotent & handles expired exports gracefully", async () => {
+  const db = new FakeD1();
+  const env = baseEnv(db, { BLOB_RETENTION_DAYS: "90" });
+  const nowSec = Math.floor(Date.UTC(2026, 11, 23, 19, 0, 0) / 1000); // 2026-12-23 19:00 UTC (2026-12-24 03:00 CST)
+  const day = 86400;
+
+  const oldToken = "a".repeat(32);
+  const freshToken = "b".repeat(32);
+  const noBlobToken = "c".repeat(32);
+
+  const diagBytes = await gzipBytesRaw("old diagnostic payload");
+  const snapBytes = await gzipBytesRaw(JSON.stringify({ schema: "pcc-widget-snapshot/v1", frames: [] }));
+
+  // 1. 91 days old with diag + snap -> MUST purge blobs, keep summary metadata
+  db.items.set("FB-260923-OLD1", {
+    id: "FB-260923-OLD1",
+    created_at: nowSec - 91 * day,
+    day_utc: "2026-09-23",
+    category: "brand_adapt",
+    brand_id: "BMW",
+    brand_name: "宝马",
+    wear_mode: "vela",
+    app_version: "0.7.0 (190)",
+    wear_version: "0.6.8",
+    device_model: "Xiaomi 14",
+    summary: "超过 90 天的测试反馈摘要",
+    contact: "wx: old_user",
+    ip_day_hash: "1111111111111111",
+    read_token_hash: await sha256HexNode(oldToken),
+    diag_txt_gzip: diagBytes,
+    diag_txt_bytes: 22,
+    snap_json_gzip: snapBytes,
+    snap_json_bytes: 49,
+    blobs_purged_at: null,
+    sync_status: "synced",
+    sync_error: "",
+  });
+
+  // 2. 89 days old with diag + snap -> MUST NOT be purged
+  db.items.set("FB-260925-NEW1", {
+    id: "FB-260925-NEW1",
+    created_at: nowSec - 89 * day,
+    day_utc: "2026-09-25",
+    category: "control",
+    brand_id: "GALAXY",
+    brand_name: "吉利银河",
+    wear_mode: "android_watch",
+    app_version: "0.7.1 (191)",
+    wear_version: "0.6.9",
+    device_model: "OPPO Find X8",
+    summary: "未超过 90 天的测试反馈摘要",
+    contact: "",
+    ip_day_hash: "2222222222222222",
+    read_token_hash: await sha256HexNode(freshToken),
+    diag_txt_gzip: diagBytes,
+    diag_txt_bytes: 22,
+    snap_json_gzip: null,
+    snap_json_bytes: 0,
+    blobs_purged_at: null,
+    sync_status: "synced",
+    sync_error: "",
+  });
+
+  // 3. 95 days old without any blobs -> MUST stay untouched (blobs_purged_at remains null)
+  db.items.set("FB-260919-NOBL", {
+    id: "FB-260919-NOBL",
+    created_at: nowSec - 95 * day,
+    day_utc: "2026-09-19",
+    category: "other",
+    brand_id: "UNSELECTED",
+    brand_name: "",
+    wear_mode: "none",
+    app_version: "0.6.9",
+    wear_version: "",
+    device_model: "Pixel 8",
+    summary: "纯文字建议工单无附件",
+    contact: "",
+    ip_day_hash: "3333333333333333",
+    read_token_hash: await sha256HexNode(noBlobToken),
+    diag_txt_gzip: null,
+    diag_txt_bytes: 0,
+    snap_json_gzip: null,
+    snap_json_bytes: 0,
+    blobs_purged_at: null,
+    sync_status: "synced",
+    sync_error: "",
+  });
+
+  // Expired & unexpired challenge entries
+  db.usedChallenges.set("expired.ch", nowSec - 60);
+  db.usedChallenges.set("active.ch", nowSec + 300);
+
+  // Trigger via scheduled() handler
+  const pending = [];
+  await worker.scheduled({ scheduledTime: nowSec * 1000 }, env, {
+    waitUntil: (p) => pending.push(p),
+  });
+  await Promise.all(pending);
+
+  const oldRow = db.items.get("FB-260923-OLD1");
+  assert.equal(oldRow.diag_txt_gzip, null);
+  assert.equal(oldRow.snap_json_gzip, null);
+  assert.equal(oldRow.blobs_purged_at, nowSec);
+  assert.equal(oldRow.summary, "超过 90 天的测试反馈摘要");
+  assert.equal(oldRow.contact, "wx: old_user");
+  assert.equal(oldRow.brand_id, "BMW");
+  assert.equal(oldRow.diag_txt_bytes, 22);
+  assert.equal(oldRow.snap_json_bytes, 49);
+
+  const freshRow = db.items.get("FB-260925-NEW1");
+  assert.ok(freshRow.diag_txt_gzip !== null);
+  assert.equal(freshRow.blobs_purged_at, null);
+
+  const noBlobRow = db.items.get("FB-260919-NOBL");
+  assert.equal(noBlobRow.blobs_purged_at, null);
+
+  assert.equal(db.usedChallenges.has("expired.ch"), false);
+  assert.equal(db.usedChallenges.has("active.ch"), true);
+
+  // Idempotency check: second run 1 hour later must not change blobs_purged_at
+  const rerun = await pruneExpiredRecords(env, nowSec + 3600);
+  assert.equal(rerun.purgedCount, 0);
+  assert.equal(oldRow.blobs_purged_at, nowSec);
+
+  // Export endpoints on purged row return 410 with clear expiry message (never 500)
+  const expDiag = await worker.fetch(
+    new Request(`https://feedback.otrong.com/v1/view/FB-260923-OLD1?t=${oldToken}&raw=diag`),
+    env,
+    {}
+  );
+  assert.equal(expDiag.status, 410);
+  assert.match(await expDiag.text(), /已过期/);
+
+  const expSnap = await worker.fetch(
+    new Request(`https://feedback.otrong.com/v1/view/FB-260923-OLD1?t=${oldToken}&raw=snap`),
+    env,
+    {}
+  );
+  assert.equal(expSnap.status, 410);
+  assert.match(await expSnap.text(), /已过期/);
+
+  // HTML viewer on purged row returns 200 with summary preserved and expiry notice (no broken download buttons)
+  const expHtmlResp = await worker.fetch(
+    new Request(`https://feedback.otrong.com/v1/view/FB-260923-OLD1?t=${oldToken}`),
+    env,
+    {}
+  );
+  assert.equal(expHtmlResp.status, 200);
+  const expHtml = await expHtmlResp.text();
+  assert.ok(expHtml.includes("超过 90 天的测试反馈摘要"));
+  assert.ok(expHtml.includes("已过期清理"));
+  assert.ok(expHtml.includes("2026-12-23 19:00:00 UTC"));
+  assert.ok(!expHtml.includes("raw=diag"));
+  assert.ok(!expHtml.includes("raw=snap"));
+
+  // Fresh row still exports diag with 200; missing snap returns 404 (not 410)
+  const freshDiag = await worker.fetch(
+    new Request(`https://feedback.otrong.com/v1/view/FB-260925-NEW1?t=${freshToken}&raw=diag`),
+    env,
+    {}
+  );
+  assert.equal(freshDiag.status, 200);
+  assert.equal(await freshDiag.text(), "old diagnostic payload");
+
+  const missingSnap = await worker.fetch(
+    new Request(`https://feedback.otrong.com/v1/view/FB-260925-NEW1?t=${freshToken}&raw=snap`),
+    env,
+    {}
+  );
+  assert.equal(missingSnap.status, 404);
 });
