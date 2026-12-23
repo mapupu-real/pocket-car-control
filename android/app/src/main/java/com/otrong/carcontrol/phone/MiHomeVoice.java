@@ -392,7 +392,8 @@ final class MiHomeVoice implements VoiceAdapter {
     }
 
     static boolean usesStaticDirectionalButtons(String namespace) {
-        return BrandConfig.BYD_NAMESPACE.equals(namespace);
+        return BrandConfig.BYD_NAMESPACE.equals(namespace)
+                || BrandConfig.TRUMPCHI_NAMESPACE.equals(namespace);
     }
 
     static boolean usesStaticDirectionalButtons(BrandConfig brand) {
@@ -402,7 +403,8 @@ final class MiHomeVoice implements VoiceAdapter {
     static String formatDirectionBlockMessage(String namespace, CarAction action,
                                               ControlDirection required, String label) {
         if (usesStaticDirectionalButtons(namespace)) {
-            String extra = action == CarAction.CLIMATE && required == ControlDirection.CLOSE
+            String extra = BrandConfig.BYD_NAMESPACE.equals(namespace)
+                    && action == CarAction.CLIMATE && required == ControlDirection.CLOSE
                     ? "（或「一键熄火」）" : "";
             return "当前小组件未添加「" + label + "」按钮" + extra + "，官方小组件按钮不会自动翻转，请在官方 App 小组件配置中添加";
         }

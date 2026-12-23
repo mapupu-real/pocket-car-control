@@ -283,6 +283,8 @@ final class BrandConfig {
             case CLIMATE_TOGGLE -> CarAction.CLIMATE;
             case LI_FRUNK -> CarAction.TRUNK;
             case WINDOW_TOGGLE -> CarAction.WINDOW_OPEN;
+            case LI_REMOTE -> CarAction.ENGINE;
+            case LI_LEFT -> CarAction.FIND;
             default -> action;
         };
     }

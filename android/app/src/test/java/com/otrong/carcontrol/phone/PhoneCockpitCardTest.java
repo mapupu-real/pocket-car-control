@@ -262,12 +262,59 @@ public final class PhoneCockpitCardTest {
     }
 
     @Test
-    public void tileRowCountsDistributeOneToFiveSlotsSymmetrically() {
+    public void tileRowCountsDistributeOneToTwelveSlotsWithoutDroppingMultiRowWidgets() {
         assertEquals(List.of(), PhoneCockpitCard.tileRowCounts(0));
         assertEquals(List.of(1), PhoneCockpitCard.tileRowCounts(1));
         assertEquals(List.of(2), PhoneCockpitCard.tileRowCounts(2));
         assertEquals(List.of(3), PhoneCockpitCard.tileRowCounts(3));
         assertEquals(List.of(2, 2), PhoneCockpitCard.tileRowCounts(4));
         assertEquals(List.of(3, 2), PhoneCockpitCard.tileRowCounts(5));
+        assertEquals(List.of(3, 3), PhoneCockpitCard.tileRowCounts(6));
+        assertEquals(List.of(3, 2, 2), PhoneCockpitCard.tileRowCounts(7));
+        assertEquals(List.of(3, 3, 2), PhoneCockpitCard.tileRowCounts(8));
+        assertEquals(List.of(3, 3, 3), PhoneCockpitCard.tileRowCounts(9));
+        assertEquals(List.of(3, 3, 2, 2), PhoneCockpitCard.tileRowCounts(10));
+        assertEquals(List.of(3, 3, 3, 2), PhoneCockpitCard.tileRowCounts(11));
+        assertEquals(List.of(3, 3, 3, 3), PhoneCockpitCard.tileRowCounts(12));
+    }
+
+    @Test
+    public void multiSlotOfficialCardsKeepAllButtonsAndDeduplicateUpdatedPrefixAndVehicleTitle() {
+        // 8-slot card (like Aion MiddleAppWidget) must render all 8 buttons on phone cockpit even with DEFAULT profile
+        Map<CarAction, BrandAdapter.Control> eightControls = new LinkedHashMap<>();
+        List<CarAction> eightActions = List.of(
+                CarAction.LOCK, CarAction.CLIMATE, CarAction.WINDOW_OPEN, CarAction.WINDOW_VENT,
+                CarAction.TRUNK, CarAction.SUNROOF, CarAction.ENGINE, CarAction.FIND);
+        int idx = 0;
+        for (CarAction action : eightActions) {
+            idx++;
+            eightControls.put(action, new BrandAdapter.Control(
+                    new BrandAdapter.Target(BrandConfig.Brand.EXTERNAL, 5, 1L, "gv_" + idx, "fp_" + idx,
+                            action.label, "", action == CarAction.LOCK ? ControlDirection.UNLOCK : ControlDirection.OPEN, null, 1L),
+                    "", "", "", action == CarAction.LOCK ? ControlDirection.UNLOCK : ControlDirection.OPEN));
+        }
+
+        PhoneCockpitCard.Model model = PhoneCockpitCard.compileModel(
+                BrandConfig.GALAXY,
+                GarageApp.DEFAULT_VEHICLE_NAME,
+                "AION Y Plus",
+                new VehicleStatus(null, 389, null, 78, null, "", 1_735_000_000_000L, "更新于：12-23 13:20"),
+                WearDialConfig.Snapshot.DEFAULT,
+                eightControls,
+                true,
+                false,
+                true);
+
+        assertEquals("AION Y Plus", model.title());
+        assertEquals("更新于 12-23 13:20", model.updatedText());
+        assertEquals(8, model.tiles().size());
+        assertEquals(List.of(3, 3, 2), PhoneCockpitCard.tileRowCounts(model.tiles().size()));
+
+        // Custom user vehicle name overrides official widget title; placeholder official titles fall back cleanly
+        assertEquals("黑武士", PhoneCockpitCard.resolveCockpitTitle(BrandConfig.GALAXY, "黑武士", "钛7"));
+        assertEquals(GarageApp.DEFAULT_VEHICLE_NAME,
+                PhoneCockpitCard.resolveCockpitTitle(BrandConfig.GALAXY, GarageApp.DEFAULT_VEHICLE_NAME, "我的爱车"));
+        assertEquals("12-23 13:20", PhoneCockpitCard.formatUpdatedText("更新于： 12-23 13:20", true));
+        assertEquals("更新于 08.04 12:00", PhoneCockpitCard.formatUpdatedText("更新于 08.04 12:00", false));
     }
 }

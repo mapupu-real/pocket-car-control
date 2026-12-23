@@ -260,13 +260,53 @@ public final class TrumpchiBrandPackTest {
         assertTrue(snapshot.rows().stream().anyMatch(
                 r -> "TRUMPCHI_EXTERNAL:ENGINE_OPEN".equals(r.code()) && "已配置".equals(r.status())));
         assertTrue(snapshot.rows().stream().anyMatch(
-                r -> "TRUMPCHI_EXTERNAL:ENGINE_CLOSE".equals(r.code()) && "已配置 · 当前方向不可用".equals(r.status())));
+                r -> "TRUMPCHI_EXTERNAL:ENGINE_CLOSE".equals(r.code()) && "未配置 · 需在小组件添加此按钮".equals(r.status())));
         assertTrue(snapshot.rows().stream().anyMatch(
                 r -> "TRUMPCHI_EXTERNAL:TRUNK_OPEN".equals(r.code()) && "已配置".equals(r.status())));
 
-        var trunkTile = QuickSettingsTilePolicy.evaluate(CarAction.TRUNK, true, controls.get(CarAction.TRUNK));
+        var lockTile = QuickSettingsTilePolicy.evaluate(trumpchi, CarAction.LOCK, true, controls.get(CarAction.LOCK));
+        assertEquals(QuickSettingsTilePolicy.TileState.INACTIVE, lockTile.state());
+        assertEquals("点击上锁", lockTile.subtitle());
+
+        var trunkTile = QuickSettingsTilePolicy.evaluate(trumpchi, CarAction.TRUNK, true, controls.get(CarAction.TRUNK));
         assertEquals(QuickSettingsTilePolicy.TileState.INACTIVE, trunkTile.state());
-        assertEquals("已关闭 · 点击开启", trunkTile.subtitle());
+        assertEquals("点击开启", trunkTile.subtitle());
+
+        // Trumpchi static close buttons (关空调 / 熄火 / 关窗) must NOT light up green active state in Native Cockpit or Quick Tiles
+        Map<CarAction, BrandAdapter.Control> closeControls = new LinkedHashMap<>();
+        closeControls.put(CarAction.LOCK, controls.get(CarAction.LOCK));
+        closeControls.put(CarAction.CLIMATE, new BrandAdapter.Control(new BrandAdapter.Target(
+                BrandConfig.Brand.EXTERNAL, cardId, 2L, "iv_01", "fp_ac", "关闭空调", "", ControlDirection.CLOSE, null, 2L),
+                "", "", GalaxyWidgets.resolveDirectionalSlotLabel(trumpchi, CarAction.CLIMATE, ControlDirection.CLOSE, false),
+                ControlDirection.CLOSE));
+        closeControls.put(CarAction.ENGINE, new BrandAdapter.Control(new BrandAdapter.Target(
+                BrandConfig.Brand.EXTERNAL, cardId, 2L, "iv_03", "fp_ec", "关闭发动机", "", ControlDirection.CLOSE, null, 2L),
+                "", "", GalaxyWidgets.resolveDirectionalSlotLabel(trumpchi, CarAction.ENGINE, ControlDirection.CLOSE, false),
+                ControlDirection.CLOSE));
+        CarAction secondEngine = GalaxyWidgets.resolveSlotAction(trumpchi, CarAction.ENGINE, ControlDirection.OPEN, closeControls);
+        assertEquals(CarAction.LI_REMOTE, secondEngine);
+        assertEquals(CarAction.ENGINE, trumpchi.canonicalControlAction(secondEngine));
+        closeControls.put(secondEngine, new BrandAdapter.Control(new BrandAdapter.Target(
+                BrandConfig.Brand.EXTERNAL, cardId, 2L, "iv_04", "fp_eo", "开启发动机", "", ControlDirection.OPEN, null, 2L),
+                "", "", GalaxyWidgets.resolveDirectionalSlotLabel(trumpchi, CarAction.ENGINE, ControlDirection.OPEN, true),
+                ControlDirection.OPEN));
+
+        PhoneCockpitCard.Model cockpit = PhoneCockpitCard.compileModel(
+                trumpchi, GarageApp.DEFAULT_VEHICLE_NAME,
+                new VehicleStatus(368, null, null, null, null, "", 1_735_000_000_000L, "03-22 09:30"),
+                WearDialConfig.Snapshot.DEFAULT, closeControls, true, false, true);
+        assertEquals(4, cockpit.tiles().size());
+        for (PhoneCockpitCard.TileModel tile : cockpit.tiles()) {
+            assertFalse("Static Trumpchi button must not render active green: " + tile.label(), tile.active());
+            assertEquals("", tile.subtitle());
+        }
+        assertEquals("关空调", cockpit.tiles().get(1).label());
+        assertEquals("熄火", cockpit.tiles().get(2).label());
+        assertEquals("启动", cockpit.tiles().get(3).label());
+
+        var acCloseTile = QuickSettingsTilePolicy.evaluate(trumpchi, CarAction.CLIMATE, true, closeControls.get(CarAction.CLIMATE));
+        assertEquals(QuickSettingsTilePolicy.TileState.INACTIVE, acCloseTile.state());
+        assertEquals("点击关闭空调", acCloseTile.subtitle());
 
         var oppo = new OppoVoiceAdapter().parse(trumpchi, new VoiceAdapter.Notice(
                 OppoVoiceAdapter.PACKAGE, "8", 1000L, "TRUMPCHI_EXTERNAL:OPEN_CONFIRMATION", null, null));

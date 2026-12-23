@@ -36,10 +36,19 @@ final class QuickSettingsTilePolicy {
     }
 
     static Presentation evaluate(CarAction action, boolean armed, BrandAdapter.Control control) {
-        return evaluate(action, armed, control, true);
+        return evaluate(null, action, armed, control, true);
     }
 
     static Presentation evaluate(CarAction action, boolean armed, BrandAdapter.Control control, boolean switchStateCheck) {
+        return evaluate(null, action, armed, control, switchStateCheck);
+    }
+
+    static Presentation evaluate(BrandConfig brand, CarAction action, boolean armed, BrandAdapter.Control control) {
+        return evaluate(brand, action, armed, control, true);
+    }
+
+    static Presentation evaluate(BrandConfig brand, CarAction action, boolean armed,
+                                 BrandAdapter.Control control, boolean switchStateCheck) {
         String label = action == null ? "车控" : action.label;
         if (action == null) {
             return new Presentation(TileState.UNAVAILABLE, label, "不支持的功能", false);
@@ -61,9 +70,15 @@ final class QuickSettingsTilePolicy {
                 && "车窗".equals(target.lynkCategory())) {
             label = "车窗";
         }
+        String lockState = target.lockState() == null ? "" : target.lockState();
+        boolean dedicatedStaticLock = MiHomeVoice.usesDedicatedUnlockButton(brand) && lockState.isEmpty();
+        boolean staticDirectional = MiHomeVoice.usesStaticDirectionalButtons(brand);
         ControlDirection direction = target.direction() != null ? target.direction() : control.wearDirection();
         if ((action == CarAction.LOCK || action.isWindow() || action.isSwitch())
                 && !action.acceptsDirection(direction)) {
+            if (action == CarAction.LOCK && dedicatedStaticLock && control.statelessTap() && direction == null) {
+                return new Presentation(TileState.INACTIVE, "解锁", "点击解锁", true);
+            }
             if ((target.brand() == BrandConfig.Brand.LYNKCO || control.statelessTap() || !switchStateCheck) && direction == null) {
                 return new Presentation(TileState.INACTIVE, label, "点击切换" + label, true);
             }
@@ -74,11 +89,19 @@ final class QuickSettingsTilePolicy {
                 return new Presentation(TileState.ACTIVE, label, "已闭锁 · 点击解锁", true);
             }
             if (direction == ControlDirection.LOCK) {
+                if (dedicatedStaticLock) {
+                    String lockTitle = target.title() != null && !target.title().isEmpty()
+                            && target.title().length() <= 4 ? target.title() : "上锁";
+                    return new Presentation(TileState.INACTIVE, lockTitle, "点击" + lockTitle, true);
+                }
                 return new Presentation(TileState.INACTIVE, label, "已解锁 · 点击上锁", true);
             }
         }
         if (action.isWindow()) {
             if (direction == ControlDirection.CLOSE) {
+                if (staticDirectional) {
+                    return new Presentation(TileState.INACTIVE, "关窗", "点击关窗", true);
+                }
                 return new Presentation(TileState.ACTIVE, label, "已开启 · 点击关窗", true);
             }
             return new Presentation(TileState.INACTIVE, label, "点击" + label, true);
@@ -88,18 +111,41 @@ final class QuickSettingsTilePolicy {
                 if ("一键熄火".equals(target.title()) || "熄火".equals(target.title())) {
                     return new Presentation(TileState.INACTIVE, label, "点击一键熄火", true);
                 }
+                if (staticDirectional) {
+                    if (action == CarAction.ENGINE) {
+                        return new Presentation(TileState.INACTIVE, "熄火", "点击熄火", true);
+                    }
+                    return new Presentation(TileState.INACTIVE, label, "点击关闭" + label, true);
+                }
                 return new Presentation(TileState.ACTIVE, label, "已开启", true);
+            }
+            if (staticDirectional && direction == ControlDirection.OPEN) {
+                if (action == CarAction.ENGINE) {
+                    return new Presentation(TileState.INACTIVE, "启动", "点击启动", true);
+                }
+                return new Presentation(TileState.INACTIVE, label, "点击开启" + label, true);
             }
             return new Presentation(TileState.INACTIVE, label, "已关闭", true);
         }
         if (action == CarAction.TRUNK) {
             ControlDirection trunkDirection = direction != null ? direction : control.wearDirection();
+            if (staticDirectional) {
+                if (trunkDirection == ControlDirection.CLOSE) {
+                    return new Presentation(TileState.INACTIVE, label, "点击关闭", true);
+                }
+                if (trunkDirection == ControlDirection.OPEN) {
+                    return new Presentation(TileState.INACTIVE, label, "点击开启", true);
+                }
+            }
             if (trunkDirection == ControlDirection.CLOSE) {
                 return new Presentation(TileState.ACTIVE, label, "已开启 · 点击关闭", true);
             }
             if (trunkDirection == ControlDirection.OPEN) {
                 return new Presentation(TileState.INACTIVE, label, "已关闭 · 点击开启", true);
             }
+        }
+        if (action == CarAction.FIND && control.slotLabel() != null && !control.slotLabel().isEmpty()) {
+            return new Presentation(TileState.INACTIVE, control.slotLabel(), "点击" + control.slotLabel(), true);
         }
         return new Presentation(TileState.INACTIVE, label, "点击" + label, true);
     }

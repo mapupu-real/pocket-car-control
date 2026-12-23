@@ -62,6 +62,19 @@ final class ControlDispatches<T> {
                         || (target != null && (target.title().contains("尾门") || target.title().contains("后备箱"))))) {
             return CarAction.TRUNK.id;
         }
+        if (action == CarAction.LI_REMOTE
+                && ("启动".equals(slotLabel) || "熄火".equals(slotLabel) || "一键熄火".equals(slotLabel)
+                        || (target != null && (target.title().contains("发动机") || target.title().contains("引擎")
+                                || target.title().contains("熄火") || target.title().contains("启动"))))) {
+            return CarAction.ENGINE.id;
+        }
+        if (action == CarAction.LI_LEFT
+                && ("闪灯".equals(slotLabel) || "鸣笛".equals(slotLabel) || "寻车".equals(slotLabel)
+                        || "闪灯鸣笛".equals(slotLabel) || "车辆位置".equals(slotLabel)
+                        || (target != null && (target.title().contains("闪灯") || target.title().contains("鸣笛")
+                                || target.title().contains("寻车") || target.title().contains("位置"))))) {
+            return CarAction.FIND.id;
+        }
         if (!action.id.startsWith("lynk_")) return function(action);
         String category = target == null ? slotLabel : target.lynkCategory();
         return switch (category) {

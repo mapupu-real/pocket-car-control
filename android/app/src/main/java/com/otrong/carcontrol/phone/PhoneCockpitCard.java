@@ -137,14 +137,27 @@ final class PhoneCockpitCard extends LinearLayout {
             boolean armed,
             boolean controlBusy,
             boolean switchStateCheck) {
+        return compileModel(
+                brand, vehicleName, "", reading, dialSnapshot, liveControls, armed, controlBusy, switchStateCheck);
+    }
+
+    static Model compileModel(
+            BrandConfig brand,
+            String vehicleName,
+            String officialVehicleName,
+            VehicleStatus reading,
+            WearDialConfig.Snapshot dialSnapshot,
+            Map<CarAction, BrandAdapter.Control> liveControls,
+            boolean armed,
+            boolean controlBusy,
+            boolean switchStateCheck) {
         BrandConfig activeBrand = brand == null ? BrandConfig.GALAXY : brand;
         VehicleStatus status = reading == null ? VehicleStatus.EMPTY : reading;
         WearDialConfig.Snapshot dial = dialSnapshot == null ? WearDialConfig.Snapshot.DEFAULT : dialSnapshot;
         WearDialConfig.BrandProfile profile = dial.brandProfile();
         Map<CarAction, BrandAdapter.Control> controls = liveControls == null ? Map.of() : liveControls;
 
-        String resolvedTitle = (vehicleName == null || vehicleName.trim().isEmpty())
-                ? activeBrand.name : vehicleName.trim();
+        String resolvedTitle = resolveCockpitTitle(activeBrand, vehicleName, officialVehicleName);
         boolean hasAnyMetric = status.totalKm() != null
                 || status.electricKm() != null
                 || status.fuelKm() != null
@@ -177,7 +190,7 @@ final class PhoneCockpitCard extends LinearLayout {
         if (status.updatedAt() <= 0L || updatedLabel.isEmpty()) {
             updatedText = hasAnyMetric ? "已缓存车况" : "点右侧刷新读取";
         } else {
-            updatedText = profile.minimalMeta() ? updatedLabel : ("更新于 " + updatedLabel);
+            updatedText = formatUpdatedText(updatedLabel, profile.minimalMeta());
         }
 
         List<TileModel> tiles = activeBrand.readOnly()
@@ -317,8 +330,7 @@ final class PhoneCockpitCard extends LinearLayout {
         }
         if (sourceIds.isEmpty()) return List.of();
 
-        List<String> visibleIds = WearDialConfig.reorderAndFilterMapped(
-                new JSONArray(sourceIds), brand.id, profile);
+        List<String> visibleIds = orderAndFilterCockpitActions(sourceIds, profile);
         List<TileModel> result = new ArrayList<>(visibleIds.size());
         for (String id : visibleIds) {
             CarAction slotAction = CarAction.fromId(id);
@@ -327,6 +339,64 @@ final class PhoneCockpitCard extends LinearLayout {
             result.add(compileSingleTile(brand, profile, slotAction, ctrl, switchStateCheck));
         }
         return List.copyOf(result);
+    }
+
+    static boolean isUsableOfficialVehicleName(String raw) {
+        if (raw == null) return false;
+        String trimmed = raw.trim();
+        return !trimmed.isEmpty()
+                && !trimmed.matches("--|—|---|无车辆|选择我的车辆|我的爱车|未登录|未绑定|点击登录|请登录");
+    }
+
+    static String resolveCockpitTitle(BrandConfig brand, String configuredVehicleName, String officialVehicleName) {
+        String cfg = configuredVehicleName == null ? "" : configuredVehicleName.trim();
+        if (!cfg.isEmpty() && !GarageApp.DEFAULT_VEHICLE_NAME.equals(cfg)) {
+            return cfg;
+        }
+        if (isUsableOfficialVehicleName(officialVehicleName)) {
+            return officialVehicleName.trim();
+        }
+        if (!cfg.isEmpty()) {
+            return cfg;
+        }
+        return brand == null ? BrandConfig.GALAXY.name : brand.name;
+    }
+
+    static String formatUpdatedText(String rawUpdatedLabel, boolean minimalMeta) {
+        String trimmed = rawUpdatedLabel == null ? "" : rawUpdatedLabel.trim();
+        if (trimmed.isEmpty()) return "";
+        String stripped = trimmed.replaceFirst("^(?:更新于|更新时间|刷新于|同步于)[：:\\s]*", "").trim();
+        String body = stripped.isEmpty() ? trimmed : stripped;
+        return minimalMeta ? body : ("更新于 " + body);
+    }
+
+    static List<String> orderAndFilterCockpitActions(
+            java.util.Collection<String> sourceIds,
+            WearDialConfig.BrandProfile profile) {
+        if (sourceIds == null || sourceIds.isEmpty()) return List.of();
+        LinkedHashSet<String> present = new LinkedHashSet<>();
+        for (String id : sourceIds) {
+            if (id != null && CarAction.fromId(id) != null) present.add(id);
+        }
+        if (present.isEmpty()) return List.of();
+
+        WearDialConfig.BrandProfile active = profile == null ? WearDialConfig.BrandProfile.DEFAULT : profile;
+        LinkedHashSet<String> ordered = new LinkedHashSet<>();
+        for (String id : active.slotOrder()) {
+            if (present.contains(id)) ordered.add(id);
+        }
+        ordered.addAll(present);
+
+        List<String> visible = new ArrayList<>(ordered.size());
+        for (String id : ordered) {
+            if (!active.hiddenActions().contains(id)) {
+                visible.add(id);
+            }
+        }
+        if (visible.isEmpty()) {
+            visible.add(ordered.iterator().next());
+        }
+        return List.copyOf(visible);
     }
 
     private static TileModel compileSingleTile(
@@ -489,18 +559,27 @@ final class PhoneCockpitCard extends LinearLayout {
     }
 
     /**
-     * Computes row sizes for {@code 1..5} control tiles so every count renders symmetrically:
-     * {@code 1 -> [1]}, {@code 2 -> [2]}, {@code 3 -> [3]}, {@code 4 -> [2, 2]}, {@code 5 -> [3, 2]}.
+     * Computes symmetric 2/3-column row sizes for arbitrary control tile counts without dropping
+     * multi-slot official widgets (e.g. {@code 5 -> [3, 2]}, {@code 6 -> [3, 3]},
+     * {@code 7 -> [3, 2, 2]}, {@code 8 -> [3, 3, 2]}, {@code 10 -> [3, 3, 2, 2]}, {@code 11 -> [3, 3, 3, 2]}).
      */
     static List<Integer> tileRowCounts(int totalTiles) {
         if (totalTiles <= 0) return List.of();
-        return switch (totalTiles) {
-            case 1 -> List.of(1);
-            case 2 -> List.of(2);
-            case 3 -> List.of(3);
-            case 4 -> List.of(2, 2);
-            default -> List.of(3, Math.min(3, totalTiles - 3));
-        };
+        if (totalTiles <= 3) return List.of(totalTiles);
+        if (totalTiles == 4) return List.of(2, 2);
+        List<Integer> rows = new ArrayList<>();
+        int remaining = totalTiles;
+        while (remaining > 4) {
+            rows.add(3);
+            remaining -= 3;
+        }
+        if (remaining == 4) {
+            rows.add(2);
+            rows.add(2);
+        } else if (remaining > 0) {
+            rows.add(remaining);
+        }
+        return List.copyOf(rows);
     }
 
     /**

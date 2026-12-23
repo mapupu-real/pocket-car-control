@@ -118,6 +118,7 @@ public final class MainActivity extends Activity {
     private LinearLayout cockpitSwitcherBar;
     private Button cockpitModeNativeBtn;
     private Button cockpitModeOfficialBtn;
+    private Button cockpitConfigureBtn;
     private TextView cockpitAutoRevealTag;
     private Button lynkSample;
     private TextView officialUpgradeBanner;
@@ -892,9 +893,11 @@ public final class MainActivity extends Activity {
 
     private void updateScreen() {
         wearableSection.refreshStatus();
-        vehicleNameText.setText(app.vehicleName());
-        settingsController.updateVehicleNameSetting(app.vehicleName());
         GalaxyWidgets.Card card = app.widgets == null ? null : app.widgets.primary();
+        String officialVehicleName = card == null ? "" : app.widgets.officialCardVehicleName();
+        vehicleNameText.setText(PhoneCockpitCard.resolveCockpitTitle(
+                app.brand, app.vehicleName(), officialVehicleName));
+        settingsController.updateVehicleNameSetting(app.vehicleName());
         boolean prefersCockpit = PhoneCockpitCard.isNativeCockpitPreferred(homeDisplay);
         boolean needsConfig = card != null && app.widgets.needsConfiguration(card);
         refreshOnboardingChecklist(card, needsConfig);
@@ -904,7 +907,9 @@ public final class MainActivity extends Activity {
         boolean autoRevealOfficial = card != null && PhoneCockpitCard.shouldAutoRevealOfficialWidget(
                 prefersCockpit, needsConfig, showsSetup, showsUnavailable, hasOfficialConfirm);
         boolean showCockpit = card != null && !autoRevealOfficial;
-        updateCockpitSwitcherBar(card != null, prefersCockpit, autoRevealOfficial, showCockpit, hasOfficialConfirm);
+        boolean canConfigureCard = card != null && app.widgets.canConfigure(card);
+        updateCockpitSwitcherBar(
+                card != null, prefersCockpit, autoRevealOfficial, showCockpit, hasOfficialConfirm, canConfigureCard);
         showWidget(card, showCockpit);
         boolean showReadOnlySummary = card != null && app.brand.readOnly() && !showCockpit;
         readOnlyStatus.setVisibility(showReadOnlySummary ? View.VISIBLE : View.GONE);
@@ -941,6 +946,7 @@ public final class MainActivity extends Activity {
             PhoneCockpitCard.Model cockpitModel = PhoneCockpitCard.compileModel(
                     app.brand,
                     app.vehicleName(),
+                    officialVehicleName,
                     app.widgets.read(),
                     app.wearDialSnapshot(),
                     controls,
@@ -1542,7 +1548,7 @@ public final class MainActivity extends Activity {
         if (app.isArmed()) {
             dialogs.builder()
                     .setTitle("配置" + app.brand.name + "小组件")
-                    .setMessage("重新配置小组件会先关闭当前车控授权，配置完成后请核对车辆与按钮并重新开启。")
+                    .setMessage("系统桌面上的小组件与口袋车控内绑定的小组件相互独立。重新配置此处卡片的车辆或按钮会先关闭当前车控授权，配置完成后请核对并重新开启。")
                     .setNegativeButton("取消", null)
                     .setPositiveButton("继续配置", (dialog, which) -> {
                         app.disarm();
@@ -1657,6 +1663,12 @@ public final class MainActivity extends Activity {
         View spacer = new View(this);
         bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
+        cockpitConfigureBtn = buildCockpitModePill("配置按钮", this::openWidgetConfiguration);
+        cockpitConfigureBtn.setVisibility(View.GONE);
+        LinearLayout.LayoutParams configLp = new LinearLayout.LayoutParams(-2, dp(32));
+        configLp.setMarginEnd(dp(6));
+        bar.addView(cockpitConfigureBtn, configLp);
+
         Button customizeBtn = buildCockpitModePill("定制外观",
                 () -> wearableSection.openWearDialStudio(this::updateScreen));
         bar.addView(customizeBtn, new LinearLayout.LayoutParams(-2, dp(32)));
@@ -1677,12 +1689,18 @@ public final class MainActivity extends Activity {
             boolean prefersCockpit,
             boolean autoRevealOfficial,
             boolean showingCockpit,
-            boolean hasOfficialConfirm) {
+            boolean hasOfficialConfirm,
+            boolean canConfigureCard) {
         if (cockpitSwitcherBar == null) return;
         cockpitSwitcherBar.setVisibility(hasCard ? View.VISIBLE : View.GONE);
         if (!hasCard) return;
         cockpitModeNativeBtn.setActivated(showingCockpit);
         cockpitModeOfficialBtn.setActivated(!showingCockpit);
+        if (cockpitConfigureBtn != null) {
+            cockpitConfigureBtn.setVisibility(canConfigureCard ? View.VISIBLE : View.GONE);
+            boolean idleForConfig = !externalControlBusy && app.actions.controlPause() == ActionRouter.ControlPause.NONE;
+            cockpitConfigureBtn.setEnabled(idleForConfig);
+        }
         if (prefersCockpit && autoRevealOfficial) {
             cockpitAutoRevealTag.setText(hasOfficialConfirm ? "待确认原卡" : "待配置原卡");
             cockpitAutoRevealTag.setVisibility(View.VISIBLE);

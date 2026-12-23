@@ -21,9 +21,31 @@ import java.util.Objects;
 import java.util.WeakHashMap;
 
 final class WidgetIcons {
-    record Match(CarAction action, String lockState, ControlDirection direction) {
+    record Match(CarAction action, String lockState, ControlDirection direction, String variantLabel) {
         Match(CarAction action, String lockState) {
-            this(action, lockState, null);
+            this(action, lockState, null, "");
+        }
+
+        Match(CarAction action, String lockState, ControlDirection direction) {
+            this(action, lockState, direction, "");
+        }
+
+        Match {
+            variantLabel = variantLabel == null ? "" : variantLabel;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof Match other)) return false;
+            return action == other.action
+                    && Objects.equals(lockState, other.lockState)
+                    && direction == other.direction;
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(action, lockState, direction);
         }
     }
 
