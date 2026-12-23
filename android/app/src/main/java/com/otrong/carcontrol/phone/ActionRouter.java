@@ -66,15 +66,51 @@ final class ActionRouter {
         }
     }
     private record VoiceObservation(String title, long previousReadingAt) {}
+    private static final List<String> OFFICIAL_CONTROL_FAILURE_TOKENS = List.of(
+            "指令执行失败", "指令发送失败", "远程控制失败", "车控执行失败",
+            "控制执行失败", "操作执行失败", "控制失败", "操作失败", "执行失败");
+
+    static String extractOfficialControlFailure(String detail) {
+        if (detail == null) return "";
+        String trimmed = detail.trim();
+        if (trimmed.isEmpty()) return "";
+        for (String token : OFFICIAL_CONTROL_FAILURE_TOKENS) {
+            if (trimmed.contains(token)) return token;
+        }
+        return "";
+    }
+
+    static String officialControlFailureHint(String appName,
+                                             boolean officialBatteryRestricted,
+                                             boolean screenLockedOrOff) {
+        String safeName = (appName == null || appName.trim().isEmpty()) ? "官方 App" : appName.trim();
+        if (officialBatteryRestricted) {
+            return "请将「" + safeName + "」省电策略设为无限制，并开启自启动与后台运行";
+        }
+        if (screenLockedOrOff) {
+            return "锁屏后台控车被系统拦截或断网，请确认「" + safeName + "」允许自启动、后台运行与锁屏联网（连续失败后请亮屏打开一次恢复）";
+        }
+        return "请打开「" + safeName + "」核对网络与车辆连接状态";
+    }
+
     private record Dispatch(int cardId, long widgetRevision, long dispatchedWall, CarAction action, String slot, String targetKey,
                             LegacyLynkConfirmation.Attempt lynkAttempt, VoiceObservation voice,
                             ControlDirection phoneLockDirection, LegacyEntry entry,
-                            boolean foregroundLaunch, boolean foregroundWakeAttempt) {
+                            boolean foregroundLaunch, boolean foregroundWakeAttempt,
+                            String initialDetail) {
+        Dispatch(int cardId, long widgetRevision, long dispatchedWall, CarAction action, String slot, String targetKey,
+                 LegacyLynkConfirmation.Attempt lynkAttempt, VoiceObservation voice,
+                 ControlDirection phoneLockDirection, LegacyEntry entry,
+                 boolean foregroundLaunch, boolean foregroundWakeAttempt) {
+            this(cardId, widgetRevision, dispatchedWall, action, slot, targetKey, lynkAttempt, voice,
+                    phoneLockDirection, entry, foregroundLaunch, foregroundWakeAttempt, "");
+        }
+
         Dispatch(int cardId, long widgetRevision, long dispatchedWall, CarAction action, String slot, String targetKey,
                  LegacyLynkConfirmation.Attempt lynkAttempt, VoiceObservation voice,
                  ControlDirection phoneLockDirection, LegacyEntry entry) {
             this(cardId, widgetRevision, dispatchedWall, action, slot, targetKey, lynkAttempt, voice,
-                    phoneLockDirection, entry, false, false);
+                    phoneLockDirection, entry, false, false, "");
         }
     }
     private final class PendingControl {
@@ -88,6 +124,8 @@ final class ActionRouter {
         final long manualSequence;
         boolean sharedConfirmation;
         boolean confirmationSubmitted;
+        boolean sawNonFailureDetail;
+        String observedOfficialFailure = "";
 
         PendingControl(Dispatch dispatch, String function, boolean exclusive, boolean clicked) {
             this.dispatch = dispatch;
@@ -97,6 +135,7 @@ final class ActionRouter {
             this.function = function;
             this.exclusive = exclusive;
             this.clicked = clicked;
+            this.sawNonFailureDetail = extractOfficialControlFailure(dispatch.initialDetail()).isEmpty();
         }
     }
     record DispatchResult(String state, String note) {}
@@ -392,7 +431,18 @@ final class ActionRouter {
                             : sent.entry() == LegacyEntry.GENERIC_PROXIMITY
                                     ? genericLockReadBack(sent)
                                     : targetChanged(current.get(sent.action()), sent);
-                    if (updated) finishControlObservation(flight, true);
+                    if (updated) {
+                        finishControlObservation(flight, true);
+                    } else if (flight.clicked) {
+                        String currentDetail = app.widgets.read().motion();
+                        String failure = extractOfficialControlFailure(currentDetail);
+                        if (failure.isEmpty()) {
+                            flight.sawNonFailureDetail = true;
+                        } else if (flight.sawNonFailureDetail || !currentDetail.equals(sent.initialDetail())) {
+                            flight.observedOfficialFailure = failure;
+                            finishControlObservation(flight, true);
+                        }
+                    }
                 }
             }
         }
@@ -1726,9 +1776,13 @@ if (app.brand.externalControl())
         }
         Dispatch dispatch = new Dispatch(target.cardId(), target.revision(), System.currentTimeMillis(), action,
                 target.slot(), target.key(), attempt, voice,
-                phoneLock, authorized.entry(), foregroundLaunch, foregroundWakeAttempt);
+                phoneLock, authorized.entry(), foregroundLaunch, foregroundWakeAttempt,
+                app.widgets.read().motion());
         boolean perActionOfficialConfirm = requiresPerActionOfficialAppConfirmation(app.brand, action, target);
-        PowerManager.WakeLock wakeLock = foregroundWakeAttempt ? acquireForegroundWakeLock() : null;
+        boolean backgroundCpuHold = !foregroundWakeAttempt && !app.widgets.isScreenInteractive();
+        PowerManager.WakeLock wakeLock = foregroundWakeAttempt
+                ? acquireForegroundWakeLock()
+                : (backgroundCpuHold ? acquireBackgroundControlCpuWakeLock() : null);
         boolean clicked = false;
         try {
             clicked = app.widgets.clickAuthorizedControl(
@@ -2018,6 +2072,22 @@ if (app.brand.externalControl())
         }
     }
 
+    private PowerManager.WakeLock acquireBackgroundControlCpuWakeLock() {
+        PowerManager power = app.getSystemService(PowerManager.class);
+        if (power == null) return null;
+        try {
+            PowerManager.WakeLock lock = power.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "PocketCar:BackgroundControlCpu");
+            lock.setReferenceCounted(false);
+            lock.acquire(CONTROL_WAIT_MS);
+            return lock;
+        } catch (RuntimeException denied) {
+            Log.w(TAG, "background control cpu wake lock denied: " + denied.getMessage());
+            return null;
+        }
+    }
+
     private void scheduleReleaseWakeLock(PowerManager.WakeLock lock) {
         main.postDelayed(() -> releaseWakeLockQuietly(lock), ForegroundLaunchPolicy.WAKE_LOCK_TIMEOUT_MS);
     }
@@ -2171,6 +2241,17 @@ if (app.brand.externalControl())
             String note = ControlPause.PHONE_CONFIRM.message.replace("银河", app.brand.name);
             if (voice == null) app.setResult(note);
             else app.reportMiHomeControl(voice.title(), ControlStage.CONFIRM, note);
+        } else if (!pending.observedOfficialFailure.isEmpty()) {
+            String appName = externalCarApp();
+            boolean restricted = VendorKeepAlive.isInstalledPackageBatteryRestricted(app, app.brand.packageName);
+            boolean screenLockedOrOff = app.widgets != null
+                    && (!app.widgets.isScreenInteractive() || app.widgets.isKeyguardLocked());
+            String hint = officialControlFailureHint(appName, restricted, screenLockedOrOff);
+            String title = app.brand.name + "小组件返回「" + pending.observedOfficialFailure + "」";
+            app.appendEvent(title, hint, true);
+            String note = title + " · " + hint;
+            if (voice == null) app.setResult(note);
+            else app.reportMiHomeControl(voice.title(), ControlStage.BLOCKED, note);
         } else if (voice != null && (pending.exclusive || widgetUpdated)
                 && app.widgets.hasValidReading(finished.cardId())
                 && app.widgets.read().updatedAt() > voice.previousReadingAt()) {

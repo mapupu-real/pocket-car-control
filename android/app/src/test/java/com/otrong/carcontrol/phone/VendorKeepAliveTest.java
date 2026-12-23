@@ -156,4 +156,33 @@ public final class VendorKeepAliveTest {
         assertTrue(BandService.TASK_REMOVED_RESTART_DELAY_MS >= 1_500L
                 && BandService.TASK_REMOVED_RESTART_DELAY_MS <= 2_000L);
     }
+
+    @Test public void officialAppBatteryHintAndActionRouterFailureDiagnosticsGuideLockscreenFgsExemption() {
+        assertTrue(VendorKeepAlive.shouldShowOfficialAppBatteryHint(true, true, false, true));
+        assertFalse(VendorKeepAlive.shouldShowOfficialAppBatteryHint(false, true, false, true));
+        assertFalse(VendorKeepAlive.shouldShowOfficialAppBatteryHint(true, false, false, true));
+        assertFalse(VendorKeepAlive.shouldShowOfficialAppBatteryHint(true, true, true, true));
+        assertFalse(VendorKeepAlive.shouldShowOfficialAppBatteryHint(true, true, false, false));
+
+        assertEquals("「长安启源」省电受限（锁屏控车易失败）· 点击设置",
+                VendorKeepAlive.officialAppBatteryRestrictedHintLabel("长安启源"));
+        assertTrue(VendorKeepAlive.officialAppKeepAliveGuideMessage(
+                "长安启源", VendorKeepAlive.RomFamily.XIAOMI_HYPEROS).contains("后台自启动"));
+        assertTrue(VendorKeepAlive.officialAppKeepAliveGuideMessage(
+                "长安启源", VendorKeepAlive.RomFamily.COLOROS).contains("完全允许后台行为"));
+
+        assertEquals("指令执行失败", ActionRouter.extractOfficialControlFailure("指令执行失败"));
+        assertEquals("指令执行失败", ActionRouter.extractOfficialControlFailure("已驻车 · 指令执行失败"));
+        assertEquals("控制失败", ActionRouter.extractOfficialControlFailure("远程 · 控制失败"));
+        assertEquals("", ActionRouter.extractOfficialControlFailure("指令发送中"));
+        assertEquals("", ActionRouter.extractOfficialControlFailure("指令执行成功"));
+        assertEquals("", ActionRouter.extractOfficialControlFailure(""));
+
+        assertTrue(ActionRouter.officialControlFailureHint("长安启源", true, true)
+                .contains("省电策略设为无限制"));
+        assertTrue(ActionRouter.officialControlFailureHint("长安启源", false, true)
+                .contains("锁屏后台控车被系统拦截或断网"));
+        assertTrue(ActionRouter.officialControlFailureHint("长安启源", false, false)
+                .contains("核对网络与车辆连接状态"));
+    }
 }
