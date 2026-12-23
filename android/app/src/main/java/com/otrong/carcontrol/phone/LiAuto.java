@@ -109,11 +109,22 @@ final class LiAuto {
      * An empty {@code actions} set explicitly opts out of any built-in brand default.
      */
     record DoubleTapConfirm(Set<CarAction> actions, long minDelayMs, long timeoutMs) {
-        static DoubleTapConfirm xpengDefault() {
+        static DoubleTapConfirm ofDefaults(Set<CarAction> defaultActions) {
+            Set<CarAction> copy = defaultActions == null || defaultActions.isEmpty()
+                    ? EnumSet.noneOf(CarAction.class)
+                    : EnumSet.copyOf(defaultActions);
             return new DoubleTapConfirm(
-                    Collections.unmodifiableSet(EnumSet.of(CarAction.TRUNK)),
+                    Collections.unmodifiableSet(copy),
                     DEFAULT_DOUBLE_TAP_MIN_DELAY_MS,
                     DEFAULT_DOUBLE_TAP_WINDOW_MS);
+        }
+
+        static DoubleTapConfirm xpengDefault() {
+            return ofDefaults(EnumSet.of(CarAction.TRUNK));
+        }
+
+        static DoubleTapConfirm xiaomiDefault() {
+            return ofDefaults(EnumSet.of(CarAction.TRUNK, CarAction.LI_FRUNK));
         }
 
         static DoubleTapConfirm parse(JSONObject value,
