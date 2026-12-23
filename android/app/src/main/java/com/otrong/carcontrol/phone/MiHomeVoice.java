@@ -294,7 +294,7 @@ final class MiHomeVoice implements VoiceAdapter {
             case TEST, LOCK_TOGGLE, LOCK, UNLOCK, CLIMATE, FIND -> true;
             case TRUNK, TRUNK_TOGGLE, SENTRY, DEFROST, PURIFY,
                     CHARGE_PORT_OPEN, CHARGE_PORT_CLOSE -> "ZEEKR_V1".equals(namespace);
-            case WINDOW_TOGGLE, WINDOW_VENT, WINDOW_CLOSE -> "GEELY_V1".equals(namespace);
+            case WINDOW_TOGGLE, WINDOW_VENT, WINDOW_OPEN, WINDOW_CLOSE -> "GEELY_V1".equals(namespace);
             default -> false;
         };
         if ("LYNKCO_V1".equals(namespace)) return switch (command) {

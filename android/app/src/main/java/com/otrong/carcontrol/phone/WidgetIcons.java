@@ -509,16 +509,69 @@ final class WidgetIcons {
                 && diffSecondCost >= diffBestCost * 3L;
     }
 
-    // Geely uses distinct wind and ventilate assets. Neither name proves the next action.
+    // Geely's Wg_Middle omits contentDescription and encodes state via *_opened assets
+    // (ventilate = window vent, wind = full window). Still honor explicit action labels if set.
     static Match geelyWindow(String label) {
-        return switch (label) {
-            case "微开车窗", "开启车窗通风", "打开车窗通风" ->
+        if (label == null) return null;
+        return switch (label.trim()) {
+            case "微开车窗", "开启车窗通风", "打开车窗通风", "开启透气", "打开透气" ->
                     new Match(CarAction.WINDOW_VENT, "", ControlDirection.OPEN);
-            case "关闭车窗通风", "关闭车窗", "关窗" ->
+            case "打开车窗", "开启车窗", "全开车窗" ->
+                    new Match(CarAction.WINDOW_OPEN, "", ControlDirection.OPEN);
+            case "关闭车窗通风", "关闭车窗", "关窗", "关闭透气" ->
                     new Match(CarAction.WINDOW_VENT, "", ControlDirection.CLOSE);
             case "车窗微开", "车窗通风" -> new Match(CarAction.WINDOW_VENT, "");
+            case "车窗全开" -> new Match(CarAction.WINDOW_OPEN, "");
             default -> null;
         };
+    }
+
+    static Match refineGeelyWindow(Match iconMatch, String label) {
+        if (iconMatch != null && iconMatch.action() != CarAction.WINDOW_VENT
+                && iconMatch.action() != CarAction.WINDOW_OPEN) {
+            return iconMatch;
+        }
+        Match textMatch = geelyWindow(label);
+        if (textMatch == null) return iconMatch;
+        if (iconMatch == null) return textMatch;
+        ControlDirection direction = textMatch.direction() != null
+                ? textMatch.direction() : iconMatch.direction();
+        CarAction action = textMatch.direction() == ControlDirection.CLOSE
+                ? iconMatch.action() : textMatch.action();
+        return new Match(action, iconMatch.lockState(), direction);
+    }
+
+    static Map<String, Match> geelyIcons() {
+        Map<String, Match> map = new LinkedHashMap<>();
+        for (String locked : List.of("black_lock", "white_lock")) {
+            map.put(locked, new Match(CarAction.LOCK, WidgetTree.LOCKED));
+        }
+        for (String unlocked : List.of("black_unlock", "white_unlock")) {
+            map.put(unlocked, new Match(CarAction.LOCK, WidgetTree.UNLOCKED));
+        }
+        for (String airOff : List.of("black_air", "white_air")) {
+            map.put(airOff, new Match(CarAction.CLIMATE, "", ControlDirection.OPEN));
+        }
+        for (String airOn : List.of("black_air_opened", "white_air_opened")) {
+            map.put(airOn, new Match(CarAction.CLIMATE, "", ControlDirection.CLOSE));
+        }
+        for (String find : List.of("black_findcar", "white_findcar",
+                "black_findcar_opened", "white_findcar_opened")) {
+            map.put(find, new Match(CarAction.FIND, ""));
+        }
+        for (String ventOff : List.of("black_ventilate", "white_ventilate")) {
+            map.put(ventOff, new Match(CarAction.WINDOW_VENT, "", ControlDirection.OPEN));
+        }
+        for (String ventOn : List.of("black_ventilate_opened", "white_ventilate_opened")) {
+            map.put(ventOn, new Match(CarAction.WINDOW_VENT, "", ControlDirection.CLOSE));
+        }
+        for (String windOff : List.of("black_wind", "white_wind")) {
+            map.put(windOff, new Match(CarAction.WINDOW_OPEN, "", ControlDirection.OPEN));
+        }
+        for (String windOn : List.of("black_wind_opened", "white_wind_opened")) {
+            map.put(windOn, new Match(CarAction.WINDOW_OPEN, "", ControlDirection.CLOSE));
+        }
+        return Collections.unmodifiableMap(map);
     }
 
     static Map<String, Match> zeekrIcons() {
@@ -569,15 +622,9 @@ final class WidgetIcons {
             return icons;
         }
         if (config == BrandConfig.GEELY) {
-            add(icons, resources, new Match(CarAction.LOCK, WidgetTree.LOCKED), "black_lock", "white_lock");
-            add(icons, resources, new Match(CarAction.LOCK, WidgetTree.UNLOCKED), "black_unlock", "white_unlock");
-            add(icons, resources, new Match(CarAction.CLIMATE, "", ControlDirection.OPEN), "black_air", "white_air");
-            add(icons, resources, new Match(CarAction.CLIMATE, "", ControlDirection.CLOSE),
-                    "black_air_opened", "white_air_opened");
-            add(icons, resources, new Match(CarAction.FIND, ""),
-                    "black_findcar", "white_findcar", "black_findcar_opened", "white_findcar_opened");
-            add(icons, resources, new Match(CarAction.WINDOW_VENT, ""),
-                    "black_ventilate", "white_ventilate", "black_ventilate_opened", "white_ventilate_opened");
+            for (var entry : geelyIcons().entrySet()) {
+                add(icons, resources, entry.getValue(), entry.getKey());
+            }
             return icons;
         }
         add(icons, resources, new Match(CarAction.LOCK, WidgetTree.LOCKED),
