@@ -88,4 +88,114 @@ public final class LynkKeyRangingTest {
         assertNull(BluetoothKeyDisplay.signal(radio, 60_000, false, true, true));
         assertEquals("等待车机测距信号", BluetoothKeyDisplay.distanceStatus(radio, 60_000, true, true));
     }
+
+    @Test public void departureProposalHandsOffToDisconnectLockInsteadOfInvalidEvidenceErrorWhenGattJustDropped() {
+        assertEquals(LynkKeyAutomation.ProposalLinkDecision.PROCEED,
+                LynkKeyAutomation.evaluateProposalLink(ControlDirection.LOCK, true, false));
+        assertEquals(LynkKeyAutomation.ProposalLinkDecision.PROCEED,
+                LynkKeyAutomation.evaluateProposalLink(ControlDirection.UNLOCK, true, false));
+
+        // GATT drops right at departure edge: hand off to disconnect lock while proposal is still observed
+        assertEquals(LynkKeyAutomation.ProposalLinkDecision.HANDOFF_DISCONNECT_LOCK,
+                LynkKeyAutomation.evaluateProposalLink(ControlDirection.LOCK, false, true));
+
+        // Conflicting vehicle or unlock direction never hands off to disconnect lock
+        assertEquals(LynkKeyAutomation.ProposalLinkDecision.WAIT_FOR_LINK,
+                LynkKeyAutomation.evaluateProposalLink(ControlDirection.LOCK, false, false));
+        assertEquals(LynkKeyAutomation.ProposalLinkDecision.WAIT_FOR_LINK,
+                LynkKeyAutomation.evaluateProposalLink(ControlDirection.UNLOCK, false, true));
+    }
+
+    @Test public void secondTapLockConfirmationAllowsRangeExitAfterFirstTapWhileRejectingReturnNear() {
+        // Session/environment or car-audio suppression invalidates confirmation
+        assertFalse(LynkKeyAutomation.canConfirmAutoLockAfterFirstTap(
+                false, true, true, true, true, GalaxyProximityPolicy.Band.FAR));
+
+        // Live connected FAR reading confirms normally
+        assertTrue(LynkKeyAutomation.canConfirmAutoLockAfterFirstTap(
+                true, true, true, false, true, GalaxyProximityPolicy.Band.FAR));
+
+        // Owner walks back into MIDDLE/NEAR with fresh connected reading -> abort second tap
+        assertFalse(LynkKeyAutomation.canConfirmAutoLockAfterFirstTap(
+                true, false, true, false, true, GalaxyProximityPolicy.Band.MIDDLE));
+        assertFalse(LynkKeyAutomation.canConfirmAutoLockAfterFirstTap(
+                true, false, true, false, true, GalaxyProximityPolicy.Band.NEAR));
+
+        // Owner walks completely out of BLE range between Tap 1 and "确认上锁车辆？" dialog -> confirm!
+        assertTrue(LynkKeyAutomation.canConfirmAutoLockAfterFirstTap(
+                true, false, false, true, false, null));
+        assertTrue(LynkKeyAutomation.canConfirmAutoLockAfterFirstTap(
+                true, false, false, false, true, GalaxyProximityPolicy.Band.FAR));
+
+        // Stale NEAR band or conflicting peer after disconnect still blocks confirmation
+        assertFalse(LynkKeyAutomation.canConfirmAutoLockAfterFirstTap(
+                true, false, false, false, true, GalaxyProximityPolicy.Band.NEAR));
+        assertFalse(LynkKeyAutomation.canConfirmAutoLockAfterFirstTap(
+                true, false, false, false, false, null));
+    }
+
+    @Test public void carAudioSuppressionPreservesPendingFarProposalForImmediatePostDisconnectLockAndExpiresInCabin() {
+        var engine = new CarProximityEngine(GalaxyProximityPolicy.Tuning.VEHICLE_RESILIENT);
+        var unlockChoice = GalaxyUnlockProfiles.fallback(-70);
+        var lockChoice = new GalaxyUnlockProfiles.Choice("离开上锁", -85, java.util.List.of());
+        engine.syncSettings(1L, 1_000L);
+        engine.selectLockProfile(lockChoice);
+
+        // 1. Establish confirmed NEAR visit in car
+        long t = 1_500L;
+        for (int i = 0; i < 4; i++, t += 500L) {
+            assertTrue(engine.recordSample(new CarTransport.Sample(ADDRESS, -62, t, t, "connection"),
+                    true, true, true, () -> unlockChoice));
+        }
+        assertEquals(GalaxyProximityPolicy.Visit.NEAR, engine.activePolicy(ControlDirection.LOCK).visit());
+
+        // 2. Owner steps out at t=8_000; BLE reaches FAR at t=10_500 while head-unit Classic BT is still connected
+        t = 8_000L;
+        for (int i = 0; i < 6; i++, t += 500L) {
+            assertTrue(engine.recordSample(new CarTransport.Sample(ADDRESS, -90, t, t, "connection"),
+                    true, true, true, () -> unlockChoice));
+        }
+        var suppressed = engine.nextProposal(10_500L);
+        assertNotNull(suppressed);
+        assertEquals(ControlDirection.LOCK, suppressed.direction());
+        // Suppressing without calling consumeProposal keeps observed null and avoids false error logging
+        assertEquals("", engine.observeProposal(null, 10_500L));
+        assertNull(engine.observed());
+
+        // 3. Classic Car Audio disconnects 3.5s later while BLE is still in FAR -> LOCK fires immediately!
+        assertTrue(engine.recordSample(new CarTransport.Sample(ADDRESS, -91, 14_000L, 14_000L, "connection"),
+                true, true, true, () -> unlockChoice));
+        var released = engine.nextProposal(14_000L);
+        assertSame(suppressed, released);
+        assertTrue(engine.isProposalValid(ControlDirection.LOCK, 1L, 14_000L, released, java.time.LocalDateTime.now()));
+
+        // 4. If car audio had stayed connected past requestAgeMs (15s), the unconsumed proposal expires cleanly
+        assertTrue(engine.recordSample(new CarTransport.Sample(ADDRESS, -91, 18_500L, 18_500L, "connection"),
+                true, true, true, () -> unlockChoice));
+        assertTrue(engine.recordSample(new CarTransport.Sample(ADDRESS, -91, 22_500L, 22_500L, "connection"),
+                true, true, true, () -> unlockChoice));
+        assertTrue(engine.recordSample(new CarTransport.Sample(ADDRESS, -91, 26_000L, 26_000L, "connection"),
+                true, true, true, () -> unlockChoice));
+        assertNull(engine.nextProposal(26_000L));
+    }
+
+    @Test public void carAudioDisconnectHandoffRequiresActiveConnectedNearVisitOnLynk() {
+        // Active connected NEAR visit in cabin -> hand off to BLE ranging instead of locking driver inside
+        assertTrue(LynkKeyAutomation.isBleNearForCarAudioHandoff(
+                true, true, true, GalaxyProximityPolicy.Visit.NEAR, GalaxyProximityPolicy.Band.NEAR));
+        assertTrue(LynkKeyAutomation.isBleNearForCarAudioHandoff(
+                true, true, true, GalaxyProximityPolicy.Visit.NEAR, GalaxyProximityPolicy.Band.MIDDLE));
+
+        // BLE GATT already disconnected (passive beacon cannot trigger Lynk lock) -> must trigger departure lock
+        assertFalse(LynkKeyAutomation.isBleNearForCarAudioHandoff(
+                false, true, true, GalaxyProximityPolicy.Visit.NEAR, GalaxyProximityPolicy.Band.NEAR));
+
+        // Connected in FAR band -> must trigger departure lock
+        assertFalse(LynkKeyAutomation.isBleNearForCarAudioHandoff(
+                true, true, true, GalaxyProximityPolicy.Visit.LEFT, GalaxyProximityPolicy.Band.FAR));
+
+        // Mid-drive pocket shielding drifted lockVisit to AWAY before owner exited in MIDDLE -> trigger departure lock
+        assertFalse(LynkKeyAutomation.isBleNearForCarAudioHandoff(
+                true, true, true, GalaxyProximityPolicy.Visit.AWAY, GalaxyProximityPolicy.Band.MIDDLE));
+    }
 }

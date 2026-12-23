@@ -669,6 +669,7 @@ public final class GenericKeyService extends Service {
             publishStatus(now);
             return;
         }
+        long evalWall = System.currentTimeMillis();
         var time = LocalDateTime.now();
         var choice = chooseUnlockProfile(time);
         engine.selectPocketPlan(choice);
@@ -697,7 +698,7 @@ public final class GenericKeyService extends Service {
 
         boolean statefulLockMode = app.genericKey.lockMode() == GenericKeyEligibility.LockMode.STATEFUL_SINGLE;
         if (statefulLockMode && app.genericKey.cardState() == GenericKeyAutomation.CardState.READY) {
-            var snapshot = observeCurrentWidgetSnapshot(System.currentTimeMillis());
+            var snapshot = observeCurrentWidgetSnapshot(evalWall);
             if (snapshot.state() == KeyLockRefreshCoordinator.LockState.LOCKED) {
                 runtime.arbiter.observeLocked(snapshot.observedWallMs());
             }
@@ -718,8 +719,7 @@ public final class GenericKeyService extends Service {
         if (watch) engine.updatePocketCover(pocket.coveredSince());
         else engine.clearPocketApproach();
         if (statefulLockMode && engine.pocketUnlockDispatchWall() > 0L) {
-            long wall = System.currentTimeMillis();
-            engine.updatePocketDepartureEvidence(pocketLockEvidence(wall), wall);
+            engine.updatePocketDepartureEvidence(pocketLockEvidence(evalWall), evalWall);
         }
 
         var proposal = engine.nextProposal(now);
@@ -730,7 +730,6 @@ public final class GenericKeyService extends Service {
         // In-cabin mislock suppression when associated Car Infotainment/Audio Bluetooth is connected.
         if (proposal != null && proposal.direction() == ControlDirection.LOCK
                 && GenericKeyCarAudioMonitor.suppressesAutoLock(carAudioMonitor.connected())) {
-            engine.consumeProposal(proposal);
             clearGattDisconnectLockGrace();
             proposal = null;
         }
@@ -742,7 +741,7 @@ public final class GenericKeyService extends Service {
         }
 
         if (proposal != null) {
-            evaluateProposal(proposal, now);
+            evaluateProposal(proposal, now, evalWall);
         } else {
             refreshCoordinator.clearProposalOnly();
             if (statefulLockMode && !app.washMode.blocked() && !runtime.arbiter.blockUnlock()) {
@@ -765,7 +764,7 @@ public final class GenericKeyService extends Service {
         publishStatus(now);
     }
 
-    private void evaluateProposal(GalaxyProximityPolicy.Proposal proposal, long now) {
+    private void evaluateProposal(GalaxyProximityPolicy.Proposal proposal, long now, long dispatchWall) {
         MiHomeNotificationListener.recoverIfNeeded(app);
         var card = app.genericKey.cardState();
         if (awaitingSameCardRefresh(card)) {
@@ -777,7 +776,6 @@ public final class GenericKeyService extends Service {
         ControlDirection direction = proposal.direction();
         if (direction == ControlDirection.LOCK && GenericKeyCarAudioMonitor.suppressesAutoLock(carAudioMonitor.connected())) {
             refreshCoordinator.resetAll();
-            engine.consumeProposal(proposal);
             return;
         }
         if (manualOverride || (direction == ControlDirection.LOCK ? !lockChoiceStillMatches()
@@ -800,7 +798,6 @@ public final class GenericKeyService extends Service {
         }
 
         boolean stateful = app.genericKey.lockMode() == GenericKeyEligibility.LockMode.STATEFUL_SINGLE;
-        long dispatchWall = System.currentTimeMillis();
         ProximityMonitorRuntime.WidgetSnapshot snapshot = stateful
                 ? observeCurrentWidgetSnapshot(dispatchWall)
                 : ProximityMonitorRuntime.WidgetSnapshot.UNKNOWN;
@@ -838,19 +835,19 @@ public final class GenericKeyService extends Service {
         boolean staleUnlockFallback = stateful && direction == ControlDirection.UNLOCK && widgetStaleAllowed
                 && (allowInferredStaleUnlock || needsStaleUnlockFallback(proposal, dispatchWall, now));
 
+        LocalDateTime evalTime = LocalDateTime.now();
         var result = app.actions.executeGenericAutoLock(
                 requestedRun,
                 direction,
                 stateful && (proposal.approachFallback() || proposal.pocketUnlock() || proposal.pocketResume() || proposal.lateConnection()),
-                stateful ? proposal.minimumLockObservedAt(dispatchWall, SystemClock.elapsedRealtime()) : 0L,
-                () -> eligible(proposal) && hasPocketDepartureEvidence(proposal, stateful)
-                        && engine.isProposalValid(direction, run.id(), SystemClock.elapsedRealtime(),
-                        proposal, LocalDateTime.now()),
+                stateful ? proposal.minimumLockObservedAt(dispatchWall, now) : 0L,
+                () -> eligible(proposal, now) && hasPocketDepartureEvidence(proposal, stateful, dispatchWall)
+                        && engine.isProposalValid(direction, run.id(), now, proposal, evalTime),
                 () -> app.genericKey.current(requestedRun) && run == requestedRun && engine == requestedEngine
                         && selectionRevision == profiles.selectionRevision()
                         && chargingSequence == runtime.chargingSuppressions()
                         && dispatchSequence == app.actions.nonProximityDispatchSeq()
-                        && eligible(proposal)
+                        && eligible(proposal, SystemClock.elapsedRealtime())
                         && canConfirmProposal(proposal, rangingRevision, departureDbm, widgetStaleAllowed,
                                 allowInferredStaleUnlock, stateful),
                 widgetStaleAllowed,
@@ -1069,6 +1066,7 @@ public final class GenericKeyService extends Service {
         long disconnectedAt = carAudioMonitor.disconnectedAtElapsedMs();
         if (disconnectedAt <= 0L) return;
         boolean bleFreshNear = GenericKeyCarAudioMonitor.isBleNearRecently(lastBleNearAt, now)
+                && engine.activePolicy(ControlDirection.LOCK).visit() == GalaxyProximityPolicy.Visit.NEAR
                 && (!engine.sampleFresh(now)
                         || engine.activePolicy(ControlDirection.LOCK).signalBand() != GalaxyProximityPolicy.Band.FAR);
         GenericKeyCarAudioMonitor.DepartureDecision decision = GenericKeyCarAudioMonitor.evaluateDeparture(
@@ -1380,9 +1378,8 @@ public final class GenericKeyService extends Service {
         return choice != null && choice.equals(chooseLockProfile(engine, time, chooseUnlockProfile(time)));
     }
 
-    private boolean eligible(GalaxyProximityPolicy.Proposal proposal) {
+    private boolean eligible(GalaxyProximityPolicy.Proposal proposal, long nowElapsedMs) {
         ControlDirection direction = proposal.direction();
-        long now = SystemClock.elapsedRealtime();
         return !app.washMode.active()
                 && !automationBlockedByEnvironment()
                 && !runtime.arbiter.home()
@@ -1391,7 +1388,7 @@ public final class GenericKeyService extends Service {
                 && app.genericKey.current(run) && run.enabled(direction) && !manualOverride
                 && (!(proposal.pocketUnlock() || proposal.pocketResume() || proposal.lateConnection())
                         || manualDispatchSeq == app.actions.nonProximityDispatchSeq())
-                && engine.sampleFresh(now) && !vehicleDriving()
+                && engine.sampleFresh(nowElapsedMs) && !vehicleDriving()
                 && (direction == ControlDirection.LOCK ? lockChoiceStillMatches() : unlockChoiceStillMatches(proposal.pocketUnlock()));
     }
 
@@ -1414,10 +1411,9 @@ public final class GenericKeyService extends Service {
                 : new GalaxyKeyLockDeliveryPolicy.LockEvidence(true, check.locked(), check.observedAt());
     }
 
-    private boolean hasPocketDepartureEvidence(GalaxyProximityPolicy.Proposal proposal, boolean stateful) {
+    private boolean hasPocketDepartureEvidence(GalaxyProximityPolicy.Proposal proposal, boolean stateful, long wall) {
         if (!proposal.pocketDeparture()) return true;
         if (!stateful) return manualDispatchSeq == app.actions.nonProximityDispatchSeq();
-        long wall = System.currentTimeMillis();
         return manualDispatchSeq == app.actions.nonProximityDispatchSeq()
                 && GalaxyKeyLockDeliveryPolicy.confirmsUnlockedAfter(
                         pocketLockEvidence(wall, null), engine.pocketUnlockDispatchWall(), wall);

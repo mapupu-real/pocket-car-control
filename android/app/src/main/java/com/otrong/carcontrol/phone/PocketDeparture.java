@@ -29,7 +29,8 @@ final class PocketDeparture {
 
     void record(GalaxyProximityPolicy signal, int raw, long at, GalaxyProximityPolicy.Tuning tuning) {
         if (at <= dispatchedAt) return;
-        if (lastAt >= 0 && at - lastAt > GalaxyProximityPolicy.SAMPLE_AGE_MS) resetSamples();
+        long maxSampleAgeMs = tuning == null ? GalaxyProximityPolicy.SAMPLE_AGE_MS : tuning.sampleAgeMs();
+        if (lastAt >= 0 && at - lastAt > maxSampleAgeMs) resetSamples();
         lastAt = at;
         int smooth = signal.smoothedRssi();
         if (raw > lockProfile.dbm() && smooth > lockProfile.dbm()) {
@@ -46,7 +47,8 @@ final class PocketDeparture {
 
     GalaxyProximityPolicy.Proposal pending(long now, long lastNearAt, boolean confirmedUnlocked,
                                           GalaxyProximityPolicy.Tuning tuning) {
-        if (lastAt < 0 || now < lastAt || now - lastAt > GalaxyProximityPolicy.SAMPLE_AGE_MS) {
+        long maxSampleAgeMs = tuning == null ? GalaxyProximityPolicy.SAMPLE_AGE_MS : tuning.sampleAgeMs();
+        if (lastAt < 0 || now < lastAt || now - lastAt > maxSampleAgeMs) {
             resetSamples();
             return null;
         }

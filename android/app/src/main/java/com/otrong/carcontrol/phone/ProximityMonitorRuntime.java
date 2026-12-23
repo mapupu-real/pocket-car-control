@@ -348,9 +348,12 @@ final class ProximityMonitorRuntime {
     boolean hasDisconnectLockSignal(CarProximityEngine engine, long nowElapsedMs) {
         if (arbiter.home()) return false;
         var lockPolicy = engine.activePolicy(ControlDirection.LOCK);
-        boolean pendingLock = engine.observed() != null && engine.observed().direction() == ControlDirection.LOCK;
-        boolean recentNear = lockPolicy.lastNearAt() >= 0L
-                && nowElapsedMs - lockPolicy.lastNearAt() <= DISCONNECT_NEAR_MAX_AGE_MS;
+        var queued = lockPolicy.pending(nowElapsedMs);
+        boolean pendingLock = (engine.observed() != null && engine.observed().direction() == ControlDirection.LOCK)
+                || (queued != null && queued.direction() == ControlDirection.LOCK);
+        boolean recentNear = (lockPolicy.lastNearAt() >= 0L
+                        && nowElapsedMs - lockPolicy.lastNearAt() <= DISCONNECT_NEAR_MAX_AGE_MS)
+                || (lockPolicy.visit() == GalaxyProximityPolicy.Visit.NEAR && engine.sampleFresh(nowElapsedMs));
         int smoothed = lockPolicy.smoothedRssi();
         boolean leavingSignal = lockPolicy.signalBand() == GalaxyProximityPolicy.Band.FAR
                 || (smoothed != Integer.MIN_VALUE && smoothed <= engine.farDbm() + 6);

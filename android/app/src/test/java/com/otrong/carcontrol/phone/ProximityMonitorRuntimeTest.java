@@ -125,6 +125,34 @@ public final class ProximityMonitorRuntimeTest {
         assertFalse(runtime.hasDisconnectLockSignal(engine, 50_000L));
     }
 
+    @Test public void disconnectLockSignalCoversTrunkUnloadInMiddleBandAndQueuedLockProposal() {
+        var runtime = new ProximityMonitorRuntime();
+        var engine = new CarProximityEngine(GalaxyProximityPolicy.Tuning.VEHICLE_RESILIENT);
+        GalaxyUnlockProfiles.Choice profile = GalaxyUnlockProfiles.fallback(GalaxyProximityPolicy.NEAR_DBM);
+        engine.syncSettings(1, 1_000L);
+
+        // 1. Arrive in NEAR (-60 dBm)
+        long at = 1_500L;
+        for (int i = 0; i < 4; i++, at += 500L) {
+            engine.recordSample(new CarTransport.Sample("AA:BB:CC:DD:EE:FF", -60, at, at, "connection"),
+                    true, true, true, () -> profile);
+        }
+        assertEquals(GalaxyProximityPolicy.Visit.NEAR, engine.activePolicy(ControlDirection.LOCK).visit());
+
+        // 2. Stand by trunk in MIDDLE (-75 dBm) for >20s (beyond DISCONNECT_NEAR_MAX_AGE_MS), still in Visit.NEAR
+        for (int i = 0; i < 12; i++, at += 2_000L) {
+            engine.recordSample(new CarTransport.Sample("AA:BB:CC:DD:EE:FF", -75, at, at, "connection"),
+                    true, true, true, () -> profile);
+        }
+        // Walk away (-88 dBm) and disconnect before 2.0s farDwellMs completes
+        engine.recordSample(new CarTransport.Sample("AA:BB:CC:DD:EE:FF", -88, at, at, "connection"),
+                true, true, true, () -> profile);
+        at += 500L;
+        engine.recordSample(new CarTransport.Sample("AA:BB:CC:DD:EE:FF", -89, at, at, "connection"),
+                true, true, true, () -> profile);
+        assertTrue(runtime.hasDisconnectLockSignal(engine, at));
+    }
+
     @Test public void stalePreApproachUnlockedRefreshDoesNotWipeInferredLockOrTriggerFalseSkip() {
         var coordinator = new KeyLockRefreshCoordinator();
         var engine = new CarProximityEngine(GalaxyProximityPolicy.Tuning.VEHICLE_TUNED);

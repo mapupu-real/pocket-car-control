@@ -1723,11 +1723,12 @@ public final class GalaxyProximityService extends Service {
                 ? new ActionRouter.DispatchResult("blocked", check.reason())
                 : app.actions.executeGalaxyProximityLock(selected, direction, preferNotification, this::hasLiveKeyLink,
                         () -> !app.washMode.active() && !automationBlockedByEnvironment()
+                                && !(direction == ControlDirection.LOCK && GalaxyProximity.shouldSuppressAutoLock(carAudioMonitor.connected()))
                                 && !runtime.arbiter.home() && (direction == ControlDirection.LOCK || !app.washMode.blocked() && !runtime.arbiter.blockUnlock())
                                 && supplementalDispatchEvidence(proposal, widgetStaleAllowed, directNotifUnlock,
                                         allowInferredStaleUnlock, notifExplicitlyUnlocked)
                                 && engine.isProposalValid(direction, proximity.revision(),
-                                SystemClock.elapsedRealtime(), proposal, LocalDateTime.now())
+                                lastEvaluatedAt, proposal, LocalDateTime.now())
                          && (direction == ControlDirection.LOCK ? canDispatchLock() : engine.unlockSelectionRevision()
                                 == proximity.unlockProfiles().selectionRevision()
                                  && (proposal.pocketUnlock() ? pocketUnlockRangeValid() : canDispatchUnlock(policy.sensitivity(), LocalDateTime.now()))),
