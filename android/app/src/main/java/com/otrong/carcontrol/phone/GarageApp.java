@@ -154,6 +154,7 @@ public final class GarageApp extends Application {
         if (savedPhoneTheme != null) phoneTheme = savedPhoneTheme;
         bandDisplay = new BandDisplay(prefs.getBoolean(BAND_DISPLAY_TWO_PAGE, false), prefs.getLong(BAND_DISPLAY_REV, 0));
         wearableHaptics = prefs.getBoolean(HAPTICS_ENABLED_KEY, true);
+        ExternalAutomationManager.syncComponentEnabled(this, prefs);
         wearableTriggerMode = BandMessage.normalizeTrigger(prefs.getString(TRIGGER_MODE_KEY, TRIGGER_DIALOG));
         wearableAutoExitSeconds = normalizeAutoExitSeconds(prefs.getInt(AUTO_EXIT_SECONDS_KEY, DEFAULT_AUTO_EXIT_SECONDS));
         List<UiEvent> savedEvents = new ArrayList<>();
