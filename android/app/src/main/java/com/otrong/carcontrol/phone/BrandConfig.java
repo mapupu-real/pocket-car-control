@@ -303,6 +303,7 @@ final class BrandConfig {
     static final String BUICK_NAMESPACE = "BUICK_EXTERNAL";
     static final String EXEED_NAMESPACE = "EXEED_EXTERNAL";
     static final String NISSAN_NAMESPACE = "NISSAN_EXTERNAL";
+    static final String NETA_NAMESPACE = "NETA_EXTERNAL";
 
     static boolean knownVoiceNamespace(String namespace) {
         return namespace != null
