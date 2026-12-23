@@ -49,6 +49,7 @@ final class BandInstallController {
     enum RejectAction {
         NONE,
         SWITCH_LITE_AND_RETRY,
+        RESTORE_FULL_AND_RETRY,
         RETRY_INSTALL,
         RESELECT_MODEL,
         EXPORT_RPK
@@ -74,6 +75,7 @@ final class BandInstallController {
         String profileAddress(WearableProfile profile);
         void changeWearable(WearableProfile profile, String mac);
         void switchCurrentProfileToLite();
+        void restoreCurrentProfileToFull();
         void openWearableCatalog();
         void showWatchSettingsAndNotice();
         void showWearableChoices(String mac, boolean installAfter);
@@ -191,15 +193,35 @@ final class BandInstallController {
     static RejectionRecoveryPlan planRejectionRecovery(BandProtocol.InstallRejected rejected,
                                                        InstallTarget attemptedTarget,
                                                        boolean isLocal) {
+        return planRejectionRecovery(rejected, attemptedTarget, attemptedTarget, isLocal);
+    }
+
+    static RejectionRecoveryPlan planRejectionRecovery(BandProtocol.InstallRejected rejected,
+                                                       InstallTarget attemptedTarget,
+                                                       InstallTarget profileDefaultTarget,
+                                                       boolean isLocal) {
         if (rejected != null && rejected.isLowStorage()) {
             if (!isLocal && attemptedTarget == InstallTarget.BAND) {
+                if (rejected.installedQuickAppCount() >= BandProtocol.QUICK_APP_SLOT_SUSPECT_THRESHOLD) {
+                    return new RejectionRecoveryPlan(
+                            R.string.reject_uninstall_quickapps_retry, RejectAction.RETRY_INSTALL,
+                            R.string.reject_switch_lite_retry, RejectAction.SWITCH_LITE_AND_RETRY,
+                            false);
+                }
                 return new RejectionRecoveryPlan(
                         R.string.reject_switch_lite_retry, RejectAction.SWITCH_LITE_AND_RETRY,
                         R.string.reject_clean_retry, RejectAction.RETRY_INSTALL,
                         false);
             }
+            if (!isLocal && attemptedTarget == InstallTarget.BAND_LITE
+                    && profileDefaultTarget == InstallTarget.BAND) {
+                return new RejectionRecoveryPlan(
+                        R.string.reject_restore_full_retry, RejectAction.RESTORE_FULL_AND_RETRY,
+                        R.string.reject_uninstall_quickapps_retry, RejectAction.RETRY_INSTALL,
+                        false);
+            }
             return new RejectionRecoveryPlan(
-                    R.string.reject_clean_retry, RejectAction.RETRY_INSTALL,
+                    R.string.reject_uninstall_quickapps_retry, RejectAction.RETRY_INSTALL,
                     0, RejectAction.NONE,
                     false);
         }
@@ -625,12 +647,15 @@ final class BandInstallController {
             }
         }, ignored -> {}, failure -> {
             if (failure instanceof BandProtocol.InstallRejected rejected) {
-                String msg = InstallerOperationRunner.failureMessage(rejected, "手环拒绝安装。");
+                String msg = rejected.isLowStorage()
+                        ? BandProtocol.refineLowStorageRejectionMessage(rejected, target == InstallTarget.BAND_LITE)
+                        : InstallerOperationRunner.failureMessage(rejected, "手环拒绝安装。");
                 WearableProfile current = host.selectedWearable();
                 if (!rejected.isPrepareRejection() && current != null && current.hasQuickAppLimit()) {
                     msg = msg + "\n" + activity.getString(R.string.quickapp_limit_fail_hint);
                 }
-                showInstallRejected(rejected, msg, target, selected.isLocal());
+                InstallTarget defaultTarget = current != null ? current.target : target;
+                showInstallRejected(rejected, msg, target, defaultTarget, selected.isLocal());
             } else {
                 showRecoveryActions(InstallerOperationRunner.failureMessage(failure,
                         "认证后安装中断，请重新连接后再试。"), true, false);
@@ -772,10 +797,12 @@ final class BandInstallController {
     private void showInstallRejected(BandProtocol.InstallRejected rejected,
                                      String message,
                                      InstallTarget attemptedTarget,
+                                     InstallTarget profileDefaultTarget,
                                      boolean isLocal) {
         lastRejectedMessage = message;
         host.setStatus(message);
-        RejectionRecoveryPlan plan = planRejectionRecovery(rejected, attemptedTarget, isLocal);
+        RejectionRecoveryPlan plan = planRejectionRecovery(
+                rejected, attemptedTarget, profileDefaultTarget, isLocal);
         bindRejectionButton(retryBandButton, plan.primaryLabelRes(), plan.primaryAction());
         bindRejectionButton(rescanBandButton, plan.secondaryLabelRes(), plan.secondaryAction());
         bandBluetoothSettingsButton.setVisibility(View.GONE);
@@ -799,6 +826,10 @@ final class BandInstallController {
             switch (action) {
                 case SWITCH_LITE_AND_RETRY -> {
                     host.switchCurrentProfileToLite();
+                    prepareBand(false, true);
+                }
+                case RESTORE_FULL_AND_RETRY -> {
+                    host.restoreCurrentProfileToFull();
                     prepareBand(false, true);
                 }
                 case RETRY_INSTALL -> prepareBand(true);

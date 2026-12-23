@@ -349,8 +349,32 @@ public final class InstallerControllersTest {
         BandInstallController.RejectionRecoveryPlan liteLowStorage =
                 BandInstallController.planRejectionRecovery(lowStorage, InstallTarget.BAND_LITE, false);
         assertEquals(BandInstallController.RejectAction.RETRY_INSTALL, liteLowStorage.primaryAction());
+        assertEquals(R.string.reject_uninstall_quickapps_retry, liteLowStorage.primaryLabelRes());
         assertEquals(BandInstallController.RejectAction.NONE, liteLowStorage.secondaryAction());
         assertFalse(liteLowStorage.showAstroBoxGuide());
+
+        // Category B watch (e.g. REDMI Watch 5 eSIM default BAND) that failed even after switching to BAND_LITE:
+        // offers restoring default Full RPK right after uninstalling preloaded quick-app mini-games.
+        BandInstallController.RejectionRecoveryPlan watchSwitchedLiteLowStorage =
+                BandInstallController.planRejectionRecovery(
+                        lowStorage, InstallTarget.BAND_LITE, InstallTarget.BAND, false);
+        assertEquals(BandInstallController.RejectAction.RESTORE_FULL_AND_RETRY,
+                watchSwitchedLiteLowStorage.primaryAction());
+        assertEquals(R.string.reject_restore_full_retry, watchSwitchedLiteLowStorage.primaryLabelRes());
+        assertEquals(BandInstallController.RejectAction.RETRY_INSTALL,
+                watchSwitchedLiteLowStorage.secondaryAction());
+        assertFalse(watchSwitchedLiteLowStorage.showAstroBoxGuide());
+
+        // Full RPK when live readback already proved >= 13 quick-app slots are occupied:
+        // prioritizes uninstalling quick apps while keeping Lite switch as secondary option.
+        BandProtocol.InstallRejected slotFullLowStorage = new BandProtocol.InstallRejected(
+                BandProtocol.RejectStage.APP_PREPARE, BandMessages.PREPARE_LOW_STORAGE, -1, 19, 573 * 1024, "槽位已满");
+        BandInstallController.RejectionRecoveryPlan slotFullPlan =
+                BandInstallController.planRejectionRecovery(
+                        slotFullLowStorage, InstallTarget.BAND, InstallTarget.BAND, false);
+        assertEquals(BandInstallController.RejectAction.RETRY_INSTALL, slotFullPlan.primaryAction());
+        assertEquals(R.string.reject_uninstall_quickapps_retry, slotFullPlan.primaryLabelRes());
+        assertEquals(BandInstallController.RejectAction.SWITCH_LITE_AND_RETRY, slotFullPlan.secondaryAction());
 
         BandProtocol.InstallRejected notSupported = new BandProtocol.InstallRejected(
                 BandProtocol.RejectStage.APP_PREPARE, BandMessages.PREPARE_OP_NOT_SUPPORT, -1, "不支持");

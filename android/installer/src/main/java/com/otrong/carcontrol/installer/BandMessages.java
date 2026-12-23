@@ -52,6 +52,7 @@ final class BandMessages {
     enum AuthStatus { APPROVED, REJECTED, ERROR, UNSPECIFIED }
     record AuthReply(AuthStatus status, int errorCode) {}
     record InstalledApp(boolean present, int versionCode) {}
+    record InstalledAppsSummary(boolean targetPresent, int targetVersionCode, int totalCount) {}
 
     private BandMessages() {}
 
@@ -159,18 +160,27 @@ final class BandMessages {
         return join(number(1, APP), number(2, INSTALLED_APPS));
     }
 
-    static InstalledApp installedApp(byte[] body, String packageName) throws IOException {
+    static InstalledAppsSummary installedAppsSummary(byte[] body, String packageName) throws IOException {
         Fields packet = parse(body);
         if (packet.number(1) != APP || packet.number(2) != INSTALLED_APPS) return null;
         Fields appPacket = packet.message(APP_PAYLOAD);
         if (!appPacket.values().containsKey(1)) return null;
-        for (byte[] item : appPacket.message(1).repeated(1)) {
+        List<byte[]> items = appPacket.message(1).repeated(1);
+        boolean present = false;
+        int versionCode = -1;
+        for (byte[] item : items) {
             Fields app = parse(item);
             if (packageName.equals(new String(app.bytes(1), StandardCharsets.UTF_8))) {
-                return new InstalledApp(true, app.number(3));
+                present = true;
+                versionCode = app.number(3);
             }
         }
-        return new InstalledApp(false, -1);
+        return new InstalledAppsSummary(present, versionCode, items.size());
+    }
+
+    static InstalledApp installedApp(byte[] body, String packageName) throws IOException {
+        InstalledAppsSummary summary = installedAppsSummary(body, packageName);
+        return summary == null ? null : new InstalledApp(summary.targetPresent(), summary.targetVersionCode());
     }
 
     static Response response(byte[] body) throws IOException {

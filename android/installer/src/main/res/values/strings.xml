@@ -124,7 +124,7 @@
 • 华为轻鸿蒙与纯血鸿蒙：华为 WATCH GT 全系 / FIT 全系 / 手环 / Ultimate（LiteOS/轻鸿蒙），以及 WATCH 5 / 纯血鸿蒙 NEXT（5.0+ 单框架）
 
 可替代方向：A 类（小米 Watch 5 / 6、华为 WATCH 3 / 4 鸿蒙 2–4）、B 类（手环 10 Pro、Watch S3 / S4 / S5 / H1、REDMI Watch 4 / 5 / 6）、C 类（手环 8 Pro、9 Pro、9 / 10 / 11 标准版及 NFC）。</string>
-    <string name="catalog_redmi5_esim_note">REDMI Watch 5 eSIM 提示：eSIM 与蓝牙版同包安装；部分 eSIM 固件有快应用数量上限（20 个）且后台/蓝牙通道易被占用，安装前请先清理无用快应用并关闭运动健康后台。</string>
+    <string name="catalog_redmi5_esim_note">REDMI Watch 5 eSIM 提示：eSIM 与蓝牙版同包安装；新固件预装小游戏易占满 20 个快应用槽位并伪报「代码 3：存储空间不足」（仅删表盘无效），安装前请先在手表或运动健康「应用管理」卸载 2～3 个预装小游戏/快应用，并关闭运动健康后台。</string>
     <string name="variant_switch_to_lite">性能不足/卡顿？切换 Lite 版（不用重选设备）</string>
     <string name="variant_restore_full">当前为 Lite 版 · 恢复默认普通版</string>
     <string name="variant_switch_to_full_adv">高级：手动切换普通版（卡顿请切回）</string>
@@ -150,6 +150,8 @@
     <string name="reject_save_short">保存 RPK 到下载</string>
     <string name="reject_switch_lite_retry">改用 Lite 包重试</string>
     <string name="reject_clean_retry">清理空间后重试</string>
+    <string name="reject_uninstall_quickapps_retry">卸载快应用后重试</string>
+    <string name="reject_restore_full_retry">卸载快应用后装回普通版</string>
     <string name="reject_retry_install">重试安装</string>
     <string name="reject_retry_after_uninstall">卸载旧版后重试</string>
     <string name="reject_reselect_model">重选穿戴型号</string>

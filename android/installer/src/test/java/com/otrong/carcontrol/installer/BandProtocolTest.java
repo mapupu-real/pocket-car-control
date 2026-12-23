@@ -310,6 +310,86 @@ public class BandProtocolTest {
     }
 
     @Test(timeout = 10000)
+    public void readsBackQuickAppCountOnCode3AndExplainsLiteSlotFullWithoutRedundantLitePrompt() throws Exception {
+        byte[] liteRpk = new byte[155 * 1024];
+        new Random(55).nextBytes(liteRpk);
+        ExecutorService band = Executors.newSingleThreadExecutor();
+        try (PipedInputStream phoneIn = new PipedInputStream(16384);
+             PipedOutputStream bandOut = new PipedOutputStream(phoneIn);
+             PipedInputStream bandIn = new PipedInputStream(16384);
+             PipedOutputStream phoneOut = new PipedOutputStream(bandIn);
+             BandWire wire = new BandWire(phoneIn, phoneOut);
+             BandProtocol protocol = new BandProtocol(wire)) {
+            Future<?> hardware = band.submit(() -> {
+                try (PipedOutputStream output = bandOut) {
+                    DataInputStream in = new DataInputStream(bandIn);
+                    byte[] greeting = new byte[11];
+                    in.readFully(greeting);
+                    BandWire.Frame start = BandWire.decode(in);
+                    assertEquals(BandWire.SESSION, start.type());
+                    output.write(BandWire.encode(BandWire.SESSION, 0, new byte[]{2}));
+
+                    BandWire.Frame nonceFrame = nextData(in);
+                    byte[] phoneNonce = Arrays.copyOfRange(nonceFrame.payload(),
+                            nonceFrame.payload().length - 16, nonceFrame.payload().length);
+                    byte[] watchNonce = hex("ffeeddccbbaa99887766554433221100");
+                    byte[] material = BandProtocol.sessionMaterial(TEST_KEY, phoneNonce, watchNonce);
+                    byte[] toPhone = Arrays.copyOfRange(material, 0, 16);
+                    byte[] toBand = Arrays.copyOfRange(material, 16, 32);
+                    Mac hmac = Mac.getInstance("HmacSHA256");
+                    hmac.init(new SecretKeySpec(toPhone, "HmacSHA256"));
+                    byte[] proof = hmac.doFinal(BandMessages.join(watchNonce, phoneNonce));
+                    reply(output, 1, BandMessages.join(hex("0801101a"), BandMessages.bytes(3, BandMessages.bytes(31,
+                            BandMessages.join(BandMessages.bytes(1, watchNonce), BandMessages.bytes(2, proof))))), null);
+
+                    nextData(in);
+                    reply(output, 2, authConfirmation(1), null);
+                    assertArrayEquals(BandMessages.requestDeviceInfo(), decrypted(nextData(in), toBand));
+                    byte[] info = BandMessages.join(BandMessages.bytes(2, new byte[]{'5'}), BandMessages.bytes(4, new byte[]{'E'}));
+                    reply(output, 3, BandMessages.join(hex("08021002"), BandMessages.bytes(4, BandMessages.bytes(3, info))), toPhone);
+                    BandWire.decode(in); // ACK 3
+
+                    // Watch rejects 155 KB Lite RPK at APP_PREPARE with PrepareStatus = 3 (LOW_STORAGE)
+                    assertArrayEquals(BandMessages.prepareAppWithVersion(VELA_PACKAGE, liteRpk.length, 114514),
+                            decrypted(nextData(in), toBand));
+                    reply(output, 4, hex("08141001b201041a020803"), toPhone);
+                    BandWire.decode(in); // ACK 4
+
+                    // Installer immediately probes INSTALLED_APPS and watch reports 19 preinstalled quick apps
+                    assertArrayEquals(BandMessages.requestInstalledApps(), decrypted(nextData(in), toBand));
+                    ByteArrayOutputStream appItems = new ByteArrayOutputStream();
+                    for (int i = 0; i < 19; i++) {
+                        byte[] item = BandMessages.join(
+                                BandMessages.bytes(1, ("com.vela.preload.game" + i).getBytes(StandardCharsets.UTF_8)),
+                                BandMessages.number(3, 1));
+                        appItems.write(BandMessages.bytes(1, item));
+                    }
+                    reply(output, 5, BandMessages.join(hex("08141000"),
+                            BandMessages.bytes(22, BandMessages.bytes(1, appItems.toByteArray()))), toPhone);
+                    BandWire.decode(in); // ACK 5
+                }
+                return null;
+            });
+
+            protocol.authenticate(TEST_KEY, 35, "Xiaomi 15");
+            BandProtocol.InstallRejected rejected = assertThrows(BandProtocol.InstallRejected.class,
+                    () -> protocol.install(liteRpk, VELA_PACKAGE, 148, (stage, percent) -> {}));
+            hardware.get(3, TimeUnit.SECONDS);
+
+            assertEquals(BandProtocol.RejectStage.APP_PREPARE, rejected.rejectStage());
+            assertTrue(rejected.isLowStorage());
+            assertEquals(19, rejected.installedQuickAppCount());
+            assertTrue(rejected.getMessage().contains("当前已是约 155 KB 的 Lite 轻量包"));
+            assertTrue(rejected.getMessage().contains("检测到设备当前已占用 19 个快应用名额"));
+            assertTrue(rejected.getMessage().contains("REDMI Watch 5 / 5 eSIM"));
+            assertTrue(rejected.getMessage().contains("仅删表盘无效"));
+            assertFalse(rejected.getMessage().contains("改用 Lite 轻量包重试"));
+        } finally {
+            band.shutdownNow();
+        }
+    }
+
+    @Test(timeout = 10000)
     public void autoRetriesAppPrepareWithBumpedVersionWhenDeviceReportsDowngradeCode5() throws Exception {
         byte[] rpkFixture = new byte[1024];
         new Random(42).nextBytes(rpkFixture);
