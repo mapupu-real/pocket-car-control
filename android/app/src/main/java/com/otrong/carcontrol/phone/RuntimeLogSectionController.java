@@ -79,6 +79,11 @@ final class RuntimeLogSectionController {
         weakWifiAction.setVisibility(View.GONE);
         weakWifiAction.setOnClickListener(view -> openWifiPanel());
         logHeader.addView(weakWifiAction);
+        TextView feedbackLogs = ui.text("反馈", 13, PhoneUiKit.MINT, true);
+        feedbackLogs.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
+        feedbackLogs.setOnClickListener(view -> FeedbackDialog.show(
+                activity, app, dialogs, "", FeedbackUploader.Category.CONTROL, "", false));
+        logHeader.addView(feedbackLogs);
         TextView exportLogs = ui.text("导出", 13, PhoneUiKit.MINT, false);
         exportLogs.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
         exportLogs.setOnClickListener(view -> exportDiagnosticsFile());
