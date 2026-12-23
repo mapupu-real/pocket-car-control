@@ -47,8 +47,6 @@ public final class LynkKeyService extends Service {
     private LynkOfficialWake officialWake;
     private final LynkWakeVisit wakeVisit = new LynkWakeVisit();
     private final KeyReconnectDiscovery reconnectDiscovery = new KeyReconnectDiscovery();
-    private final GenericKeyCarAudioMonitor carAudioMonitor = new GenericKeyCarAudioMonitor();
-    private String monitoredCarAudioAddress = "";
     private CarProximityEngine broadcastDistance;
     private long broadcastDistanceSampleAt = -1L;
     private long lastBroadcastUi = -1;
@@ -98,9 +96,6 @@ public final class LynkKeyService extends Service {
     private PendingDisconnectLock pendingDisconnectLock;
     private boolean disconnectRefreshInFlight;
     private boolean disconnectRefreshFailed;
-    private long lastBleNearAt = -1L;
-    private boolean carAudioDisconnectRefreshInFlight;
-    private boolean carAudioDisconnectRefreshFailed;
     private static final long QUICK_FEEDBACK_DURATION_MS = 4_000L;
     private static final long WASH_IDLE_TICK_MS = 10_000L;
     private static final String BEACON = "beacon";
@@ -212,9 +207,7 @@ public final class LynkKeyService extends Service {
         broadcastDistance.syncSettings(run.id(), now);
         broadcast = new LynkKeyBroadcast(this, transport, scanBudget, app.lynkKey, selected, this::scheduleNow);
         broadcastDistanceSampleAt = -1L;
-        lastBleNearAt = -1L;
-        carAudioDisconnectRefreshInFlight = false;
-        carAudioDisconnectRefreshFailed = false;
+        runtime.resetSessionCarAudioState();
         lastBroadcastUi = -1;
         officialWake = new LynkOfficialWake(this, main, state -> {
             if (state == LynkOfficialWake.State.IDLE || !app.lynkKey.current(selected)) return;
@@ -306,14 +299,7 @@ public final class LynkKeyService extends Service {
 
     private void syncCarAudioMonitor(long now) {
         String target = app == null ? "" : app.lynkKey.carAudioAddress();
-        if (!Objects.equals(monitoredCarAudioAddress, target)) {
-            carAudioMonitor.stop(this);
-            monitoredCarAudioAddress = target;
-            if (!target.isEmpty()) {
-                carAudioMonitor.start(this, main, target, this::scheduleNow);
-            }
-        }
-        carAudioMonitor.pollNow(now);
+        runtime.syncCarAudio(this, main, target, this::scheduleNow, now);
     }
 
     private void scheduleNow() {
@@ -351,7 +337,7 @@ public final class LynkKeyService extends Service {
             engine.suspendAutomation(nowCheck);
             broadcastDistance.suspendAutomation(nowCheck);
             clearDisconnectLockGrace();
-            clearCarAudioDepartureAssist();
+            runtime.clearCarAudioDeparture();
             refreshCoordinator.resetAll();
             if (officialWake != null) officialWake.cancel();
             wakeVisit.reset();
@@ -372,7 +358,7 @@ public final class LynkKeyService extends Service {
                 app,
                 run.lock(),
                 pendingDisconnectLock != null
-                        || carAudioMonitor.disconnectedAtElapsedMs() > 0L
+                        || runtime.hasPendingCarAudioDeparture()
                         || (engine.observed() != null && engine.observed().direction() == ControlDirection.LOCK),
                 nowCheck);
         if (env.outcome() == ProximityMonitorRuntime.GateOutcome.PAUSED_CHARGING) {
@@ -402,13 +388,13 @@ public final class LynkKeyService extends Service {
         if (!app.lynkKey.current(run)) return;
         long nowElapsed = SystemClock.elapsedRealtime();
         boolean activeRanging = !runtime.arbiter.home() && (sameVehicle
-                || carAudioMonitor.connected()
+                || runtime.carAudioConnected()
                 || pendingDisconnectLock != null
-                || carAudioMonitor.disconnectedAtElapsedMs() > 0L
+                || runtime.hasPendingCarAudioDeparture()
                 || broadcastDistance.sampleFresh(nowElapsed));
         boolean awayIdle = GalaxyKeyPowerSavePolicy.isAwayIdle(
                 screenOn, sameVehicle && connectedRssi != null && connectedRssi.connected(),
-                pendingDisconnectLock != null || carAudioMonitor.disconnectedAtElapsedMs() > 0L,
+                pendingDisconnectLock != null || runtime.hasPendingCarAudioDeparture(),
                 broadcastDistanceSampleAt, screenOffSinceMs, nowElapsed);
         long delay = GalaxyKeyPowerSavePolicy.tickIntervalMs(activeRanging, awayIdle, runtime.arbiter.home());
         main.postDelayed(tick, window.nextDelay(time.toInstant(), delay));
@@ -439,9 +425,7 @@ public final class LynkKeyService extends Service {
             runtime.arbiter.sample(CONNECTION, rssi, choice == null ? GalaxyUnlockProfiles.DEFAULT_DBM : choice.dbm(), at, now);
         }
         if (engine.recordSample(sample, !runtime.arbiter.home() && lockChoice != null, choice != null, true, () -> choice)) {
-            if (rssi > engine.farDbm() + 3) {
-                lastBleNearAt = at;
-            }
+            runtime.observeBleNearForCarAudio(rssi, engine.farDbm(), at);
             if (runtime.arbiter.home()) return;
             receiveQuickNoticeSample(CONNECTION, rssi, at, now);
             if (rssi > engine.farDbm()) clearDisconnectLockGrace();
@@ -536,10 +520,11 @@ public final class LynkKeyService extends Service {
 
     private void maybeWake(CarTransport.Sample sample, long now, ZonedDateTime time,
                            GalaxyUnlockProfiles.Choice choice, boolean discoveredByName) {
-        boolean allowWake = syncWakeAvailability(choice)
+        boolean allowWake = syncWakeAvailability(choice) && !runtime.carAudioConnected()
                 && choice.activeAt(time.minus(now - sample.atElapsedMs(), java.time.temporal.ChronoUnit.MILLIS).toLocalDateTime());
-        if (wakeVisit.observe(allowWake, sameVehicle || transport.aclConnected(), sample.rssi(), sample.atElapsedMs(), now)
-                && !boundPeerConnected() && !vehicleDriving()) {
+        if (wakeVisit.observe(allowWake, sameVehicle || transport.aclConnected() || runtime.carAudioConnected(),
+                sample.rssi(), sample.atElapsedMs(), now)
+                && !boundPeerConnected() && !runtime.carAudioConnected() && !vehicleDriving()) {
             if (discoveredByName) app.appendEvent("领克钥匙断线恢复", "发现同名广播，尝试唤醒官方钥匙", false);
             officialWake.request();
         }
@@ -639,13 +624,14 @@ public final class LynkKeyService extends Service {
             broadcast.checkHealth(now, sameVehicle && connectedRssi.connected(), home, screenOn, false);
         } else broadcast.pause(GalaxyProximity.ScanState.PAUSED);
         engine.observeBoundLink(verified ? GalaxyKeyAcl.GattState.PRESENT : GalaxyKeyAcl.GattState.ABSENT, now);
-        engine.onSignalTick(now, sameVehicle || boundPeerConnected(), broadcastDistanceSampleAt, System.currentTimeMillis());
+        boolean inVehiclePresence = sameVehicle || boundPeerConnected() || runtime.carAudioConnected();
+        engine.onSignalTick(now, inVehiclePresence, broadcastDistanceSampleAt, System.currentTimeMillis());
         if (app.lynkKey.noticeDismissed() && engine.currentlyAbsentForVisit(now)
-                && !sameVehicle && !boundPeerConnected()
+                && !inVehiclePresence
                 && !engine.sampleFresh(now) && !broadcastDistance.sampleFresh(now)) {
             app.lynkKey.setNoticeDismissed(false);
         }
-        if (engine.resetAfterSignalLoss(now, this::boundPeerConnected)) {
+        if (engine.resetAfterSignalLoss(now, () -> boundPeerConnected() || runtime.carAudioConnected())) {
             broadcastDistance.suspendAutomation(now);
             broadcastDistanceSampleAt = -1L;
             refreshCoordinator.resetAll();
@@ -688,7 +674,7 @@ public final class LynkKeyService extends Service {
         engine.setAclConnected(false, now);
         engine.resetRangingAfterDisconnect(now);
         connectedRssi.stop();
-        if (pendingDisconnectLock == null && carAudioMonitor.disconnectedAtElapsedMs() <= 0L) releaseWake();
+        if (pendingDisconnectLock == null && !runtime.hasPendingCarAudioDeparture()) releaseWake();
     }
 
     private void evaluate(long now) {
@@ -706,7 +692,7 @@ public final class LynkKeyService extends Service {
             manualDispatchSeq = app.actions.nonProximityDispatchSeq();
             manualOverride = true;
             clearDisconnectLockGrace();
-            clearCarAudioDepartureAssist();
+            runtime.clearCarAudioDeparture();
             refreshCoordinator.resetAll();
             var inProgress = engine.observed();
             if (inProgress != null) engine.recordUnlockEnd(inProgress, "其他车控操作已中断本轮解锁");
@@ -744,12 +730,7 @@ public final class LynkKeyService extends Service {
                 && proposal != null && proposal.direction() == ControlDirection.UNLOCK) {
             proposal = null;
         }
-        // Suppress in-cabin mislock while associated Car Infotainment/Audio Bluetooth is connected.
-        if (proposal != null && proposal.direction() == ControlDirection.LOCK
-                && LynkKeyAutomation.shouldSuppressAutoLock(carAudioMonitor.connected())) {
-            clearDisconnectLockGrace();
-            proposal = null;
-        }
+        proposal = runtime.filterProposalForInCabinAudio(proposal, this::clearDisconnectLockGrace);
         var previous = engine.observed();
         String ended = engine.observeProposal(proposal, now);
         if (previous != null && !ended.isEmpty()) {
@@ -769,7 +750,7 @@ public final class LynkKeyService extends Service {
         }
         if ((sameVehicle && (connectedRssi.measuring() || engine.sampleFresh(now) || engine.observed() != null))
                 || pendingDisconnectLock != null
-                || carAudioMonitor.disconnectedAtElapsedMs() > 0L) {
+                || runtime.hasPendingCarAudioDeparture()) {
             keepAwakeForRanging(now);
         } else {
             releaseWake();
@@ -798,13 +779,13 @@ public final class LynkKeyService extends Service {
             status = pending != null && pending.reconnectedReturn() ? "已确认靠近，等待官方锁态" : "等待领克小组件回传车况";
         } else if (sameVehicle && !app.lynkKey.verifiedAddress(run.address())) {
             status = "同名车机已恢复测距，请在「自动车锁方案 → 核对车机」核对新的地址";
-        } else if (run.lock() && carAudioMonitor.connected()) {
-            status = "车机蓝牙已连接 · 在车防误锁生效中";
+        } else if (run.lock() && runtime.carAudioConnected()) {
+            status = ProximityMonitorRuntime.CAR_AUDIO_IN_CABIN_STATUS;
             if (fresh) {
                 status += "\n" + BluetoothKeyDisplay.distanceStatus(display, now, false, unlockInWindow);
             }
-        } else if (run.lock() && carAudioMonitor.disconnectedAtElapsedMs() > 0L) {
-            status = "车机蓝牙刚断开 · 正在确认离车补锁条件";
+        } else if (run.lock() && runtime.hasPendingCarAudioDeparture()) {
+            status = ProximityMonitorRuntime.CAR_AUDIO_DISCONNECTED_VERIFYING_STATUS;
         } else if (fresh) {
             status = BluetoothKeyDisplay.distanceStatus(display, now, run.lock(), unlockInWindow);
         } else if (sameVehicle) {
@@ -825,9 +806,8 @@ public final class LynkKeyService extends Service {
         }
         if (sameVehicle || fresh) details.append("\n蓝牙链路 · ")
                 .append(sameVehicle ? "已检测到本车蓝牙连接" : "等待已核对的本车连接");
-        if (!app.lynkKey.carAudioAddress().isEmpty()) {
-            details.append("\n关联车机 · ").append(carAudioMonitor.connected() ? "已连接（防车内误锁）" : "未连接");
-        }
+        String carAudioDetail = runtime.carAudioBindingDetailLine(app.lynkKey.carAudioAddress());
+        if (!carAudioDetail.isEmpty()) details.append('\n').append(carAudioDetail);
         if (!broadcast.error().isEmpty()) details.append('\n').append(broadcast.error());
         var effective = display.effectiveUnlockProfile();
         if (run.unlock() && effective != null && !effective.equals(choice)) {
@@ -1008,7 +988,7 @@ public final class LynkKeyService extends Service {
         }
         if (card != LynkKeyAutomation.CardState.READY) return;
         ControlDirection direction = proposal.direction();
-        if (direction == ControlDirection.LOCK && LynkKeyAutomation.shouldSuppressAutoLock(carAudioMonitor.connected())) {
+        if (direction == ControlDirection.LOCK && runtime.suppressesAutoLockForInCabinAudio()) {
             refreshCoordinator.resetAll();
             return;
         }
@@ -1158,7 +1138,7 @@ public final class LynkKeyService extends Service {
             engine.suppressPocketVisit(SystemClock.elapsedRealtime());
             runtime.arbiter.lockResult("satisfied".equals(result.state()), System.currentTimeMillis(), SystemClock.elapsedRealtime());
             engine.onLocalLockTriggered();
-            clearCarAudioDepartureAssist();
+            runtime.clearCarAudioDeparture();
         }
         reportAction(action, result);
         if ((proposal.pocketUnlock() || proposal.pocketResume() || proposal.pocketDeparture() || proposal.lateConnection())
@@ -1235,7 +1215,7 @@ public final class LynkKeyService extends Service {
 
     private void maybeArmDisconnectLockGrace(long now) {
         if (!run.lock() || manualOverride || !app.lynkKey.matchesWidget() || !app.lynkKey.verifiedAddress(run.address())
-                || LynkKeyAutomation.shouldSuppressAutoLock(carAudioMonitor.connected())
+                || runtime.suppressesAutoLockForInCabinAudio()
                 || vehicleDriving()) {
             return;
         }
@@ -1255,19 +1235,13 @@ public final class LynkKeyService extends Service {
         disconnectRefreshFailed = false;
     }
 
-    private void clearCarAudioDepartureAssist() {
-        carAudioMonitor.clearPendingDisconnect();
-        carAudioDisconnectRefreshInFlight = false;
-        carAudioDisconnectRefreshFailed = false;
-    }
-
     private void evaluatePendingDisconnectLock(long now) {
         PendingDisconnectLock grace = pendingDisconnectLock;
         if (grace == null) return;
         var time = LocalDateTime.now();
         var currentLock = chooseLockProfile(engine, time, chooseUnlockProfile(time));
         if (!run.lock() || manualOverride || sameVehicle || now > grace.deadlineElapsedMs()
-                || LynkKeyAutomation.shouldSuppressAutoLock(carAudioMonitor.connected())
+                || runtime.suppressesAutoLockForInCabinAudio()
                 || app.actions.nonProximityDispatchSeq() != grace.manualDispatchSeq()
                 || app.lynkKey.cardState() != LynkKeyAutomation.CardState.READY
                 || !Objects.equals(currentLock, grace.plan()) || vehicleDriving()
@@ -1310,35 +1284,22 @@ public final class LynkKeyService extends Service {
             engine.suppressPocketVisit(SystemClock.elapsedRealtime());
             runtime.arbiter.lockResult("satisfied".equals(result.state()), System.currentTimeMillis(), SystemClock.elapsedRealtime());
             engine.onLocalLockTriggered();
-            clearCarAudioDepartureAssist();
+            runtime.clearCarAudioDeparture();
         }
         reportAction("离车断连上锁", result);
     }
 
     private void evaluateCarAudioDepartureAssist(long now) {
         if (pendingDisconnectLock != null) return;
-        long disconnectedAt = carAudioMonitor.disconnectedAtElapsedMs();
-        if (disconnectedAt <= 0L) return;
-        var lockPolicy = engine.activePolicy(ControlDirection.LOCK);
-        boolean bleFreshNear = LynkKeyAutomation.isBleNearForCarAudioHandoff(
-                sameVehicle,
-                GenericKeyCarAudioMonitor.isBleNearRecently(lastBleNearAt, now),
-                engine.sampleFresh(now),
-                lockPolicy.visit(),
-                lockPolicy.signalBand());
-        GenericKeyCarAudioMonitor.DepartureDecision decision = GenericKeyCarAudioMonitor.evaluateDeparture(
-                run.lock() && !manualOverride && !runtime.arbiter.home(),
-                carAudioMonitor.connected(),
-                disconnectedAt,
-                now,
-                bleFreshNear);
+        GenericKeyCarAudioMonitor.DepartureDecision decision = runtime.evaluateCarAudioDeparture(
+                run.lock(), manualOverride, engine, sameVehicle, now);
         switch (decision) {
-            case NONE -> clearCarAudioDepartureAssist();
+            case NONE -> runtime.clearCarAudioDeparture();
             case WAIT_FOR_GRACE -> {
                 // Keep wake lock active via tick until 10s grace elapses.
             }
             case HANDOFF_TO_BLE_NEAR -> {
-                clearCarAudioDepartureAssist();
+                runtime.clearCarAudioDeparture();
                 app.appendEvent("车机蓝牙断连", "检测到领克钥匙仍在近场，交由近距远离测距接管上锁", false);
             }
             case TRIGGER_DEPARTURE_LOCK -> {
@@ -1349,10 +1310,10 @@ public final class LynkKeyService extends Service {
                         || !app.lynkKey.verifiedAddress(run.address())
                         || vehicleDriving()
                         || !(app.lynkKey.readyForDisconnectLock(run) || app.lynkKey.connectedForControl(run))) {
-                    clearCarAudioDepartureAssist();
+                    runtime.clearCarAudioDeparture();
                     return;
                 }
-                if (carAudioDisconnectRefreshInFlight) return;
+                if (runtime.carAudioRefreshInFlight()) return;
                 var requestedRun = run;
                 long selectionRevision = profiles.selectionRevision();
                 long expectedManualSeq = app.actions.nonProximityDispatchSeq();
@@ -1363,7 +1324,7 @@ public final class LynkKeyService extends Service {
                         0L,
                         () -> !app.washMode.active() && !automationBlockedByEnvironment()
                                 && !runtime.arbiter.home()
-                                && !LynkKeyAutomation.shouldSuppressAutoLock(carAudioMonitor.connected())
+                                && !runtime.suppressesAutoLockForInCabinAudio()
                                 && !profiles.pausedByPlug(lockPlan)
                                 && app.lynkKey.current(requestedRun) && run == requestedRun
                                 && !manualOverride && !vehicleDriving()
@@ -1371,7 +1332,7 @@ public final class LynkKeyService extends Service {
                                         || app.lynkKey.connectedForControl(requestedRun)),
                         () -> !app.washMode.active() && !automationBlockedByEnvironment()
                                 && !runtime.arbiter.home()
-                                && !LynkKeyAutomation.shouldSuppressAutoLock(carAudioMonitor.connected())
+                                && !runtime.suppressesAutoLockForInCabinAudio()
                                 && !profiles.pausedByPlug(lockPlan)
                                 && app.lynkKey.current(requestedRun) && run == requestedRun
                                 && selectionRevision == profiles.selectionRevision()
@@ -1383,17 +1344,16 @@ public final class LynkKeyService extends Service {
                         true);
                 if ("waiting".equals(result.state())) return;
                 if ("readback".equals(result.state())) {
-                    if (!carAudioDisconnectRefreshFailed) {
-                        carAudioDisconnectRefreshInFlight = true;
+                    if (runtime.canStartCarAudioRefresh()) {
+                        runtime.beginCarAudioRefresh();
                         app.actions.refresh((state, note) -> {
-                            carAudioDisconnectRefreshInFlight = false;
-                            carAudioDisconnectRefreshFailed = !"refreshed".equals(state);
+                            runtime.finishCarAudioRefresh("refreshed".equals(state));
                             if (app.lynkKey.current(requestedRun) && run == requestedRun) scheduleNow();
                         });
                     }
                     return;
                 }
-                clearCarAudioDepartureAssist();
+                runtime.clearCarAudioDeparture();
                 if ("dispatched".equals(result.state()) || "satisfied".equals(result.state())) {
                     engine.suppressPocketVisit(SystemClock.elapsedRealtime());
                     runtime.arbiter.lockResult("satisfied".equals(result.state()),
@@ -1442,7 +1402,7 @@ public final class LynkKeyService extends Service {
         ControlDirection direction = proposal.direction();
         return !app.washMode.active()
                 && !automationBlockedByEnvironment()
-                && !(direction == ControlDirection.LOCK && LynkKeyAutomation.shouldSuppressAutoLock(carAudioMonitor.connected()))
+                && !(direction == ControlDirection.LOCK && runtime.suppressesAutoLockForInCabinAudio())
                 && !runtime.arbiter.home()
                 && (direction == ControlDirection.LOCK || (!app.washMode.blocked() && !runtime.arbiter.blockUnlock()))
                 && app.lynkKey.current(run) && run.enabled(direction) && !manualOverride
@@ -1584,15 +1544,14 @@ public final class LynkKeyService extends Service {
             unregisterReceiver(btStateChanged);
             observingBtState = false;
         }
-        carAudioMonitor.stop(this);
-        monitoredCarAudioAddress = "";
+        runtime.stopCarAudio(this);
         if (officialWake != null) officialWake.cancel();
         runtime.resetLocationState();
         transport.stop(this);
         if (connectedRssi != null) connectedRssi.stop();
         refreshCoordinator.resetAll();
         clearDisconnectLockGrace();
-        clearCarAudioDepartureAssist();
+        runtime.clearCarAudioDeparture();
         washPhase = 0L;
         hideQuickControlNotice();
         releaseWake();
@@ -1611,7 +1570,7 @@ public final class LynkKeyService extends Service {
         app.lynkKey.clearObservation();
         refreshCoordinator.resetAll();
         clearDisconnectLockGrace();
-        clearCarAudioDepartureAssist();
+        runtime.clearCarAudioDeparture();
         connectedRssi.stop();
         broadcast.pause(GalaxyProximity.ScanState.PAUSED);
         releaseWake();

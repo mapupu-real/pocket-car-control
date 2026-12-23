@@ -174,10 +174,13 @@ final class LynkKeyAutomation {
                                                boolean sampleFresh,
                                                GalaxyProximityPolicy.Visit lockVisit,
                                                GalaxyProximityPolicy.Band lockBand) {
-        if (!sameVehicle || !bleNearRecently || lockVisit != GalaxyProximityPolicy.Visit.NEAR) {
-            return false;
-        }
-        return !sampleFresh || lockBand != GalaxyProximityPolicy.Band.FAR;
+        return ProximityMonitorRuntime.canBleTakeOverCarAudioDeparture(
+                sameVehicle,
+                bleNearRecently ? 1_000L : -1L,
+                1_000L,
+                sampleFresh,
+                lockVisit,
+                lockBand);
     }
 
     /**
