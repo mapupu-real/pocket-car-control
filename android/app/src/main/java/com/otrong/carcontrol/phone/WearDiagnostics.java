@@ -1,5 +1,7 @@
 package com.otrong.carcontrol.phone;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.UndeclaredThrowableException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
@@ -14,16 +16,93 @@ import java.util.regex.Pattern;
 final class WearDiagnostics {
     private static final Pattern MAC_PATTERN = Pattern.compile("(?i)\\b([0-9a-f]{2}(?::[0-9a-f]{2}){3}):([0-9a-f]{2}:[0-9a-f]{2})\\b");
     private static final Pattern VIN_PATTERN = Pattern.compile("\\b[A-HJ-NPR-Z0-9]{17}\\b");
+    private static final int MAX_UNWRAP_DEPTH = 16;
 
     private WearDiagnostics() {}
 
-    private static Throwable unwrap(Throwable error) {
+    static Throwable unwrap(Throwable error) {
         Throwable root = error;
-        while (root != null && root.getCause() != null && root.getCause() != root
-                && root.getClass() == RuntimeException.class) {
-            root = error = root.getCause();
+        for (int depth = 0; root != null && depth < MAX_UNWRAP_DEPTH; depth++) {
+            Throwable next = null;
+            if (root instanceof UndeclaredThrowableException undeclared) {
+                next = undeclared.getUndeclaredThrowable();
+                if (next == null) next = undeclared.getCause();
+            } else if (root instanceof InvocationTargetException invocation) {
+                next = invocation.getTargetException();
+                if (next == null) next = invocation.getCause();
+            } else if (root.getClass() == RuntimeException.class) {
+                next = root.getCause();
+            }
+            if (next == null || next == root) break;
+            root = next;
         }
         return root;
+    }
+
+    static boolean isReflectionProxyWrapper(Throwable error) {
+        Throwable cursor = error;
+        for (int depth = 0; cursor != null && depth < MAX_UNWRAP_DEPTH; depth++) {
+            if (cursor instanceof UndeclaredThrowableException || cursor instanceof InvocationTargetException) {
+                return true;
+            }
+            if (cursor.getClass() != RuntimeException.class) {
+                return false;
+            }
+            Throwable next = cursor.getCause();
+            if (next == cursor) return false;
+            cursor = next;
+        }
+        return false;
+    }
+
+    static boolean isDeadBinderError(Throwable error) {
+        Throwable root = unwrap(error);
+        for (Class<?> type = root == null ? null : root.getClass(); type != null; type = type.getSuperclass()) {
+            String name = type.getName();
+            String simple = type.getSimpleName();
+            if ("android.os.DeadObjectException".equals(name)
+                    || "android.os.DeadSystemException".equals(name)
+                    || "DeadObjectException".equals(simple)
+                    || "DeadSystemException".equals(simple)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean isRemoteBinderError(Throwable error) {
+        if (isDeadBinderError(error)) return true;
+        Throwable root = unwrap(error);
+        for (Class<?> type = root == null ? null : root.getClass(); type != null; type = type.getSuperclass()) {
+            String name = type.getName();
+            String simple = type.getSimpleName();
+            if ("android.os.RemoteException".equals(name)
+                    || "RemoteException".equals(simple)
+                    || "TransactionTooLargeException".equals(simple)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean isNotRegisteredListenerError(Throwable error) {
+        Throwable root = unwrap(error);
+        return root instanceof IllegalStateException && "you have not registered".equals(root.getMessage());
+    }
+
+    static boolean isAlreadyRegisteredListenerError(Throwable error) {
+        Throwable root = unwrap(error);
+        return root instanceof IllegalStateException && "you have registered".equals(root.getMessage());
+    }
+
+    static boolean isKnownListenerTargetInvalidError(Throwable error) {
+        Throwable root = unwrap(error);
+        if (root == null) return false;
+        String type = root.getClass().getSimpleName();
+        return "DeviceDisconnectedException".equals(type)
+                || "AppNotInstalledException".equals(type)
+                || "SignatureVerifyFailedException".equals(type)
+                || "PermissionDeniedException".equals(type);
     }
 
     static boolean isMissingWearAppError(Throwable error) {
@@ -43,6 +122,10 @@ final class WearDiagnostics {
             case "SignatureVerifyFailedException" -> "手机 APK 与手表 RPK 签名证书不一致 (SignatureVerifyFailed)";
             case "PermissionDeniedException" -> "小米运动健康拒绝了设备通信授权 (PermissionDenied)";
             case "DeviceDisconnectedException" -> "穿戴设备未连接或已断开 (DeviceDisconnected)";
+            case "DeadObjectException", "DeadSystemException" -> {
+                String base = "小米运动健康跨进程通道已断开 (" + type + ")";
+                yield (message == null || message.trim().isEmpty()) ? base : base + ": " + message.trim();
+            }
             default -> {
                 if (message == null || message.trim().isEmpty()) {
                     yield type.isEmpty() ? "未知异常" : type;

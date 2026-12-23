@@ -4,17 +4,75 @@ import com.xiaomi.xms.wearable.exception.AppNotInstalledException;
 import com.xiaomi.xms.wearable.exception.DeviceDisconnectedException;
 import com.xiaomi.xms.wearable.exception.PermissionDeniedException;
 import com.xiaomi.xms.wearable.exception.SignatureVerifyFailedException;
+import com.xiaomi.xms.wearable.message.OnMessageReceivedListener;
 
 import org.junit.Test;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.lang.reflect.UndeclaredThrowableException;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 public final class WearDiagnosticsTest {
+    private interface UncheckedAidlBridge {
+        void unregisterListener(String nodeId);
+    }
+
+    private static class RemoteException extends Exception {
+        RemoteException(String message) {
+            super(message);
+        }
+    }
+
+    private static final class DeadObjectException extends RemoteException {
+        DeadObjectException() {
+            super(null);
+        }
+
+        DeadObjectException(String message) {
+            super(message);
+        }
+    }
+
+    /**
+     * Reproduces Xiaomi Wearable SDK 1.4 {@code d$c.invoke}: {@code Method.invoke(target, args)} without
+     * catching {@link InvocationTargetException}, causing {@link Proxy} to wrap every checked or unchecked
+     * exception thrown by the AIDL stub into {@link UndeclaredThrowableException}.
+     */
+    private static Throwable invokeThroughXiaomiStyleDynamicProxy(Throwable targetFailure) {
+        UncheckedAidlBridge target = nodeId -> {
+            throw sneakyThrow(targetFailure);
+        };
+        UncheckedAidlBridge proxy = (UncheckedAidlBridge) Proxy.newProxyInstance(
+                UncheckedAidlBridge.class.getClassLoader(),
+                new Class<?>[]{UncheckedAidlBridge.class},
+                (instance, method, args) -> method.invoke(target, args));
+        try {
+            proxy.unregisterListener("014818763");
+            fail("Expected UndeclaredThrowableException from proxy");
+            return null;
+        } catch (Throwable caught) {
+            assertTrue("Expected UndeclaredThrowableException, got " + caught,
+                    caught instanceof UndeclaredThrowableException);
+            return caught;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <E extends Throwable> RuntimeException sneakyThrow(Throwable error) throws E {
+        throw (E) error;
+    }
+
     @Test public void describesKnownXiaomiSdkExceptionsClearly() {
         assertTrue(WearDiagnostics.describeSdkError(new AppNotInstalledException("app not installed"))
                 .contains("AppNotInstalled"));
@@ -30,6 +88,102 @@ public final class WearDiagnosticsTest {
                 .contains("DeviceDisconnected"));
         assertEquals("IllegalStateException: service dead",
                 WearDiagnostics.describeSdkError(new RuntimeException(new IllegalStateException("service dead"))));
+    }
+
+    @Test public void unwrapsDynamicProxyUndeclaredThrowableAndClassifiesBinderAndSdkErrors() {
+        DeadObjectException deadBinder = new DeadObjectException();
+        Throwable proxyDeadBinder = invokeThroughXiaomiStyleDynamicProxy(deadBinder);
+        assertSame(deadBinder, WearDiagnostics.unwrap(proxyDeadBinder));
+        assertTrue(WearDiagnostics.isReflectionProxyWrapper(proxyDeadBinder));
+        assertTrue(WearDiagnostics.isDeadBinderError(proxyDeadBinder));
+        assertTrue(WearDiagnostics.isRemoteBinderError(proxyDeadBinder));
+        assertEquals("小米运动健康跨进程通道已断开 (DeadObjectException)",
+                WearDiagnostics.describeSdkError(proxyDeadBinder));
+        assertEquals("小米运动健康跨进程通道已断开 (DeadObjectException): frozen by power saver",
+                WearDiagnostics.describeSdkError(
+                        invokeThroughXiaomiStyleDynamicProxy(new DeadObjectException("frozen by power saver"))));
+
+        RemoteException genericRemote = new RemoteException("binder transaction failed");
+        Throwable proxyRemote = invokeThroughXiaomiStyleDynamicProxy(genericRemote);
+        assertSame(genericRemote, WearDiagnostics.unwrap(proxyRemote));
+        assertFalse(WearDiagnostics.isDeadBinderError(proxyRemote));
+        assertTrue(WearDiagnostics.isRemoteBinderError(proxyRemote));
+        assertEquals("RemoteException: binder transaction failed",
+                WearDiagnostics.describeSdkError(proxyRemote));
+
+        Throwable proxyMissingRpk = invokeThroughXiaomiStyleDynamicProxy(
+                new AppNotInstalledException("rpk missing"));
+        assertTrue(WearDiagnostics.isMissingWearAppError(proxyMissingRpk));
+        assertTrue(WearDiagnostics.describeSdkError(proxyMissingRpk).contains("AppNotInstalled"));
+
+        Throwable proxyNotRegistered = invokeThroughXiaomiStyleDynamicProxy(
+                new IllegalStateException("you have not registered"));
+        assertTrue(WearDiagnostics.isNotRegisteredListenerError(proxyNotRegistered));
+
+        Throwable proxyAlreadyRegistered = invokeThroughXiaomiStyleDynamicProxy(
+                new IllegalStateException("you have registered"));
+        assertTrue(WearDiagnostics.isAlreadyRegisteredListenerError(proxyAlreadyRegistered));
+
+        // Bare UndeclaredThrowableException(null) degrades safely without throwing NPE.
+        UndeclaredThrowableException emptyUndeclared = new UndeclaredThrowableException(null);
+        assertSame(emptyUndeclared, WearDiagnostics.unwrap(emptyUndeclared));
+        assertEquals("UndeclaredThrowableException", WearDiagnostics.describeSdkError(emptyUndeclared));
+    }
+
+    @Test public void xiaomiListenerRemovalPolicyBreaksRetireDeadlockAndRebindsDeadBinder() {
+        // Clean completion or "you have not registered" releases cleanly without warning.
+        assertEquals(XiaomiLink.ListenerRemovalDisposition.CLEAN_RELEASE,
+                XiaomiLink.classifyListenerRemovalOutcome(null, 0, true));
+        assertEquals(XiaomiLink.ListenerRemovalDisposition.CLEAN_RELEASE,
+                XiaomiLink.classifyListenerRemovalOutcome(
+                        new IllegalStateException("you have not registered"), 1, true));
+        assertEquals(XiaomiLink.ListenerRemovalDisposition.CLEAN_RELEASE,
+                XiaomiLink.classifyListenerRemovalOutcome(
+                        invokeThroughXiaomiStyleDynamicProxy(new IllegalStateException("you have not registered")),
+                        1,
+                        true));
+
+        // DeadObjectException through SDK 1.4 dynamic proxy immediately force-releases and triggers service rebind.
+        Throwable proxyDeadBinder = invokeThroughXiaomiStyleDynamicProxy(new DeadObjectException());
+        assertEquals(XiaomiLink.ListenerRemovalDisposition.FORCE_RELEASE_AND_REBIND,
+                XiaomiLink.classifyListenerRemovalOutcome(proxyDeadBinder, 1, true));
+
+        // Synchronous AIDL Parcel.readException() failures wrapped in UndeclaredThrowableException (e.g. NPE / IllegalArgumentException)
+        // immediately force-release instead of trapping Xiaomi Watch S4 in permanent "正在恢复消息监听" loop.
+        Throwable proxyRemoteNpe = invokeThroughXiaomiStyleDynamicProxy(new NullPointerException("stale session"));
+        assertEquals(XiaomiLink.ListenerRemovalDisposition.FORCE_RELEASE,
+                XiaomiLink.classifyListenerRemovalOutcome(proxyRemoteNpe, 1, true));
+
+        // Disconnected / missing RPK errors on the old retired node immediately force-release.
+        assertEquals(XiaomiLink.ListenerRemovalDisposition.FORCE_RELEASE,
+                XiaomiLink.classifyListenerRemovalOutcome(
+                        new DeviceDisconnectedException("watch disconnected"), 1, true));
+        assertEquals(XiaomiLink.ListenerRemovalDisposition.FORCE_RELEASE,
+                XiaomiLink.classifyListenerRemovalOutcome(
+                        new AppNotInstalledException("uninstalled"), 1, true));
+
+        // Generic async callback failure retries once, then force-releases on second failure so it never deadlocks.
+        Exception genericUnregisterFailure = new Exception("unregisterMessageListener failed");
+        assertEquals(XiaomiLink.ListenerRemovalDisposition.RETRY_LATER,
+                XiaomiLink.classifyListenerRemovalOutcome(genericUnregisterFailure, 1, true));
+        assertEquals(XiaomiLink.ListenerRemovalDisposition.FORCE_RELEASE,
+                XiaomiLink.classifyListenerRemovalOutcome(
+                        genericUnregisterFailure, XiaomiLink.MAX_RETIRE_FAILURES, true));
+
+        // Closing the transport (active=false) always releases immediately so toggling off/on never strands listenerRetiring.
+        assertEquals(XiaomiLink.ListenerRemovalDisposition.FORCE_RELEASE,
+                XiaomiLink.classifyListenerRemovalOutcome(genericUnregisterFailure, 1, false));
+    }
+
+    @Test public void ownedSdkCallbackSlotGuardOnlyClearsXiaomiLinkOwnedListeners() {
+        Set<OnMessageReceivedListener> owned = Collections.newSetFromMap(new WeakHashMap<>());
+        OnMessageReceivedListener ours = (nodeId, bytes) -> {};
+        OnMessageReceivedListener foreign = (nodeId, bytes) -> {};
+        owned.add(ours);
+
+        assertFalse(XiaomiLink.shouldClearOwnedCallbackSlot(null, owned));
+        assertFalse(XiaomiLink.shouldClearOwnedCallbackSlot(foreign, owned));
+        assertTrue(XiaomiLink.shouldClearOwnedCallbackSlot(ours, owned));
     }
 
     @Test public void compactsConnectedStatesWithoutHidingAuthOrErrors() {
