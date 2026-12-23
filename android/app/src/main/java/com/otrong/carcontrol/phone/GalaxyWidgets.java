@@ -1241,17 +1241,20 @@ class GalaxyWidgets implements BrandAdapter {
                 duplicateOwnerActions.add(button.match().action());
             }
             Binding binding = card.binding(button);
-            CarAction action = binding == null ? null : CarAction.fromId(binding.action());
-            if (action == null || live.containsKey(action)) continue;
+            CarAction baseAction = binding == null ? null : CarAction.fromId(binding.action());
+            ControlDirection rawDirection = button.match() == null ? null : button.match().direction();
+            CarAction action = resolveSlotAction(config, baseAction, rawDirection, live);
+            if (action == null) continue;
+            boolean promotedCompanion = action != baseAction;
 
-            String title = config.controls == null ? action.label : button.label();
+            String title = config.controls == null ? baseAction.label : button.label();
             String lockState = "";
             String blockedReason = "";
-            ControlDirection direction = button.match() == null ? null : button.match().direction();
-            boolean statelessTap = direction == null && config.controls != null && config.controls.isStatelessTap(action);
-            if (action == CarAction.LOCK) {
+            ControlDirection direction = rawDirection;
+            boolean statelessTap = direction == null && config.controls != null && config.controls.isStatelessTap(baseAction);
+            if (baseAction == CarAction.LOCK) {
                 if (config.controls != null && config.controls.isIconButtons() && binding.lockState().isEmpty()) {
-                    direction = button.match() == null ? null : button.match().direction();
+                    direction = rawDirection;
                     if (direction == null) blockedReason = "请在手机核对车锁按钮";
                     else if (!button.label().isEmpty()) title = button.label();
                 } else {
@@ -1261,7 +1264,7 @@ class GalaxyWidgets implements BrandAdapter {
                     if (direction == ControlDirection.UNLOCK) title = "解锁车门";
                     if (direction == ControlDirection.LOCK) title = "上锁车门";
                 }
-            } else if ((config.externalControl() || config == BrandConfig.ZEEKR) && action == CarAction.TRUNK) {
+            } else if ((config.externalControl() || config == BrandConfig.ZEEKR) && baseAction == CarAction.TRUNK) {
                 String trunkName = config.ownerButtons != null || config == BrandConfig.ZEEKR ? "后备箱" : "尾门";
                 if (direction == null) {
                     if (!statelessTap) blockedReason = "请核对" + trunkName + "状态";
@@ -1269,13 +1272,15 @@ class GalaxyWidgets implements BrandAdapter {
                 } else {
                     title = (direction == ControlDirection.OPEN ? "开启" : "关闭") + trunkName;
                 }
-                direction = null; // Existing wear protocol carries trunk intent through the confirmation title.
-            } else if (action.isWindow() || action == CarAction.WINDOW_TOGGLE) {
-                WindowControl.Decision decision = (action == CarAction.WINDOW_TOGGLE || (statelessTap && direction == null))
+                if (action == CarAction.TRUNK) {
+                    direction = null; // Existing wear protocol carries primary trunk intent through confirmation title.
+                }
+            } else if (baseAction.isWindow() || baseAction == CarAction.WINDOW_TOGGLE) {
+                WindowControl.Decision decision = (baseAction == CarAction.WINDOW_TOGGLE || (statelessTap && direction == null))
                         ? new WindowControl.Decision(null, "") : WindowControl.resolve(direction);
                 direction = decision.direction();
                 blockedReason = decision.blockedReason();
-                if (action == CarAction.WINDOW_TOGGLE) {
+                if (baseAction == CarAction.WINDOW_TOGGLE) {
                     title = "切换车窗";
                 } else if (statelessTap && direction == null) {
                     if (title.isEmpty()) title = "切换车窗";
@@ -1283,12 +1288,18 @@ class GalaxyWidgets implements BrandAdapter {
                     if (direction == ControlDirection.CLOSE) title = "关闭车窗";
                     else if (config.controls != null) title = "开启车窗";
                 }
-            } else if (action.isSwitch()) {
+                if (promotedCompanion && action == CarAction.WINDOW_TOGGLE) {
+                    direction = null;
+                }
+            } else if (baseAction.isSwitch()) {
                 if (direction == null) {
                     if (!statelessTap) blockedReason = "请在手机核对" + title + "开关状态";
-                    else if (title.isEmpty()) title = action.label;
+                    else if (title.isEmpty()) title = baseAction.label;
                 } else {
                     title = formatSwitchActionTitle(title, direction);
+                }
+                if (promotedCompanion && action == CarAction.CLIMATE_TOGGLE) {
+                    direction = null;
                 }
             }
             // Without a vehicle name, any new card revision requires a new confirmation.
@@ -1296,12 +1307,25 @@ class GalaxyWidgets implements BrandAdapter {
                     ? card.view.revision : 0;
             Target target = target(card, button, title, lockState, direction, generation);
             boolean unknown = !blockedReason.isEmpty()
-                    && (action == CarAction.LOCK || action.isWindow() || action.isSwitch()
-                    || config.externalControl() && action == CarAction.TRUNK)
-                    && direction == null;
+                    && (baseAction == CarAction.LOCK || baseAction.isWindow() || baseAction.isSwitch()
+                    || config.externalControl() && baseAction == CarAction.TRUNK)
+                    && rawDirection == null;
             // Preserve the icon direction for display and directional voice/tiles without changing the v1 trunk confirmation target.
-            ControlDirection display = resolveDisplayDirection(config, action, button.match(), direction);
-            live.put(action, new Control(target, blockedReason, unknown ? "unknown" : "", "", display, statelessTap));
+            ControlDirection display = promotedCompanion && rawDirection != null
+                    ? rawDirection : resolveDisplayDirection(config, baseAction, button.match(), direction);
+            String slotLabel = resolveDirectionalSlotLabel(config, baseAction, display, promotedCompanion);
+            if (promotedCompanion) {
+                Control primarySlot = live.get(baseAction);
+                if (primarySlot != null && primarySlot.slotLabel().isEmpty()) {
+                    String primaryLabel = resolveDirectionalSlotLabel(config, baseAction, primarySlot.displayDirection(), true);
+                    if (!primaryLabel.isEmpty()) {
+                        live.put(baseAction, new Control(primarySlot.target(), primarySlot.blockedReason(),
+                                primarySlot.slotState(), primaryLabel, primarySlot.displayDirection(),
+                                primarySlot.statelessTap()));
+                    }
+                }
+            }
+            live.put(action, new Control(target, blockedReason, unknown ? "unknown" : "", slotLabel, display, statelessTap));
             liveSlots.put(button.slot(), action);
         }
         if (!duplicateOwnerActions.isEmpty()) {
@@ -1353,6 +1377,49 @@ class GalaxyWidgets implements BrandAdapter {
             return "一键熄火";
         }
         return (direction == ControlDirection.OPEN ? "开启" : "关闭") + rawTitle;
+    }
+
+    static CarAction companionDirectionalAction(CarAction baseAction) {
+        if (baseAction == null) return null;
+        return switch (baseAction) {
+            case CLIMATE -> CarAction.CLIMATE_TOGGLE;
+            case TRUNK -> CarAction.LI_FRUNK;
+            case WINDOW_OPEN -> CarAction.WINDOW_TOGGLE;
+            default -> null;
+        };
+    }
+
+    static CarAction resolveSlotAction(BrandConfig config, CarAction baseAction,
+                                       ControlDirection candidateDirection, Map<CarAction, Control> live) {
+        if (baseAction == null) return null;
+        if (!live.containsKey(baseAction)) return baseAction;
+        if (config != null && config.controls != null && config.controls.isIconButtons()
+                && candidateDirection != null) {
+            Control existing = live.get(baseAction);
+            ControlDirection existingDir = existing == null ? null : existing.displayDirection();
+            if (existingDir != null && existingDir != candidateDirection) {
+                CarAction companion = companionDirectionalAction(baseAction);
+                if (companion != null && !live.containsKey(companion)
+                        && !config.controls.actionLabels().containsKey(companion)) {
+                    return companion;
+                }
+            }
+        }
+        return null;
+    }
+
+    static String resolveDirectionalSlotLabel(BrandConfig config, CarAction baseAction,
+                                              ControlDirection direction, boolean dualDirectionalPair) {
+        if (baseAction == null || direction == null) return "";
+        boolean staticDirectional = MiHomeVoice.usesStaticDirectionalButtons(config);
+        if (!staticDirectional && !dualDirectionalPair) return "";
+        return switch (baseAction) {
+            case CLIMATE -> direction == ControlDirection.OPEN ? "开空调" : "关空调";
+            case TRUNK -> direction == ControlDirection.OPEN ? "开后备箱" : "关后备箱";
+            case WINDOW_OPEN -> direction == ControlDirection.OPEN ? "开窗" : "关窗";
+            case ENGINE -> staticDirectional && direction == ControlDirection.CLOSE ? "一键熄火" : "";
+            default -> "";
+        };
     }
 
     static ControlDirection resolveDisplayDirection(BrandConfig config, CarAction action,

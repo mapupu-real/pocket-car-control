@@ -257,7 +257,9 @@ public final class BydBrandPackTest {
         assertTrue(snapshot.rows().stream().anyMatch(
                 r -> "BYD_EXTERNAL:TRUNK_OPEN".equals(r.code()) && "已配置".equals(r.status())));
         assertTrue(snapshot.rows().stream().anyMatch(
-                r -> "BYD_EXTERNAL:TRUNK_CLOSE".equals(r.code()) && "已配置 · 当前方向不可用".equals(r.status())));
+                r -> "BYD_EXTERNAL:TRUNK_CLOSE".equals(r.code()) && "未配置 · 需在小组件添加此按钮".equals(r.status())));
+        assertTrue(climateClose.directionBlock(ControlDirection.OPEN).contains("未添加「关闭空调」按钮（或「一键熄火」）"));
+        assertTrue(climateClose.directionBlock(ControlDirection.OPEN).contains("不会自动翻转"));
 
         var shutdownTile = QuickSettingsTilePolicy.evaluate(CarAction.ENGINE, true, shutdownControl);
         assertEquals(QuickSettingsTilePolicy.TileState.INACTIVE, shutdownTile.state());
@@ -267,5 +269,116 @@ public final class BydBrandPackTest {
                 new VoiceAdapter.Notice(OppoVoiceAdapter.PACKAGE, "8", 1000L, "BYD_EXTERNAL:OPEN_CONFIRMATION", null, null));
         assertNotNull(oppo);
         assertEquals(ActionRouter.VoiceRoute.CONFIRMATION_PAGE, ActionRouter.classifyVoice(oppo, byd));
+    }
+
+    @Test public void supportsCoexistingOpenAndCloseSlotsAndStaticOneWayCockpitAndVoicePresentation() throws Exception {
+        BrandConfig byd = new BrandConfig(BrandPack.parse(bydJson()));
+        int cardId = 12;
+
+        // 1. User's 4-slot setup with only 开启空调 + 开后备箱: CLIMATE_CLOSE & ENGINE_CLOSE show explicit static-button missing status
+        var unlockCtrl = new BrandAdapter.Control(new BrandAdapter.Target(
+                BrandConfig.Brand.EXTERNAL, cardId, 1L, "item_widget1", "fp_u", "解锁", "", null, null, 1L), "");
+        var lockCtrl = new BrandAdapter.Control(new BrandAdapter.Target(
+                BrandConfig.Brand.EXTERNAL, cardId, 1L, "item_widget2", "fp_l", "闭锁", "", ControlDirection.LOCK, null, 1L),
+                "", "", "", ControlDirection.LOCK);
+        var climateOpenCtrl = new BrandAdapter.Control(new BrandAdapter.Target(
+                BrandConfig.Brand.EXTERNAL, cardId, 1L, "item_widget3", "fp_ao", "开启空调", "", ControlDirection.OPEN, null, 1L),
+                "", "", GalaxyWidgets.resolveDirectionalSlotLabel(byd, CarAction.CLIMATE, ControlDirection.OPEN, false),
+                ControlDirection.OPEN);
+        var trunkOpenCtrl = new BrandAdapter.Control(new BrandAdapter.Target(
+                BrandConfig.Brand.EXTERNAL, cardId, 1L, "item_widget4", "fp_to", "开启尾门", "", null, null, 1L),
+                "", "", GalaxyWidgets.resolveDirectionalSlotLabel(byd, CarAction.TRUNK, ControlDirection.OPEN, false),
+                ControlDirection.OPEN);
+
+        var singleDirMap = new java.util.LinkedHashMap<CarAction, BrandAdapter.Control>();
+        singleDirMap.put(CarAction.UNLOCK, unlockCtrl);
+        singleDirMap.put(CarAction.LOCK, lockCtrl);
+        singleDirMap.put(CarAction.CLIMATE, climateOpenCtrl);
+        singleDirMap.put(CarAction.TRUNK, trunkOpenCtrl);
+
+        var singleDirSnap = MiHomeCommandList.read(byd, cardId, true,
+                Set.of("item_widget1", "item_widget2", "item_widget3", "item_widget4"), singleDirMap);
+        assertEquals(List.of("解锁", "车锁", "开空调", "开后备箱"), singleDirSnap.functions());
+        assertEquals("已配置 · 仅触发「开空调」", statusOf(singleDirSnap, "BYD_EXTERNAL:CLIMATE"));
+        assertEquals("已配置", statusOf(singleDirSnap, "BYD_EXTERNAL:CLIMATE_OPEN"));
+        assertEquals("未配置 · 需在小组件添加此按钮", statusOf(singleDirSnap, "BYD_EXTERNAL:CLIMATE_CLOSE"));
+        assertEquals("已配置 · 仅触发「开后备箱」", statusOf(singleDirSnap, "BYD_EXTERNAL:TRUNK"));
+        assertEquals("已配置", statusOf(singleDirSnap, "BYD_EXTERNAL:TRUNK_OPEN"));
+        assertEquals("未配置 · 需在小组件添加此按钮", statusOf(singleDirSnap, "BYD_EXTERNAL:TRUNK_CLOSE"));
+        assertEquals("未配置", statusOf(singleDirSnap, "BYD_EXTERNAL:ENGINE"));
+        assertEquals("未配置", statusOf(singleDirSnap, "BYD_EXTERNAL:ENGINE_CLOSE"));
+
+        // 2. Dual-direction 4-slot setup: [开启空调, 关闭空调, 开后备箱, 关后备箱] all 4 slots resolve without collision!
+        var dualLive = new java.util.LinkedHashMap<CarAction, BrandAdapter.Control>();
+        assertEquals(CarAction.CLIMATE, GalaxyWidgets.resolveSlotAction(byd, CarAction.CLIMATE, ControlDirection.OPEN, dualLive));
+        dualLive.put(CarAction.CLIMATE, new BrandAdapter.Control(new BrandAdapter.Target(
+                BrandConfig.Brand.EXTERNAL, cardId, 2L, "item_widget1", "fp_ao", "开启空调", "", ControlDirection.OPEN, null, 2L),
+                "", "", "开空调", ControlDirection.OPEN));
+
+        CarAction secondClimate = GalaxyWidgets.resolveSlotAction(byd, CarAction.CLIMATE, ControlDirection.CLOSE, dualLive);
+        assertEquals(CarAction.CLIMATE_TOGGLE, secondClimate);
+        assertEquals(CarAction.CLIMATE, byd.canonicalControlAction(secondClimate));
+        var climateCloseCtrl = new BrandAdapter.Control(new BrandAdapter.Target(
+                BrandConfig.Brand.EXTERNAL, cardId, 2L, "item_widget2", "fp_ac", "关闭空调", "", null, null, 2L),
+                "", "", GalaxyWidgets.resolveDirectionalSlotLabel(byd, CarAction.CLIMATE, ControlDirection.CLOSE, true),
+                ControlDirection.CLOSE);
+        assertEquals("关空调", climateCloseCtrl.slotLabel());
+        dualLive.put(secondClimate, climateCloseCtrl);
+
+        assertEquals(CarAction.TRUNK, GalaxyWidgets.resolveSlotAction(byd, CarAction.TRUNK, ControlDirection.OPEN, dualLive));
+        dualLive.put(CarAction.TRUNK, new BrandAdapter.Control(new BrandAdapter.Target(
+                BrandConfig.Brand.EXTERNAL, cardId, 2L, "item_widget3", "fp_to", "开启尾门", "", null, null, 2L),
+                "", "", "开后备箱", ControlDirection.OPEN));
+
+        CarAction secondTrunk = GalaxyWidgets.resolveSlotAction(byd, CarAction.TRUNK, ControlDirection.CLOSE, dualLive);
+        assertEquals(CarAction.LI_FRUNK, secondTrunk);
+        assertEquals(CarAction.TRUNK, byd.canonicalControlAction(secondTrunk));
+        var trunkCloseCtrl = new BrandAdapter.Control(new BrandAdapter.Target(
+                BrandConfig.Brand.EXTERNAL, cardId, 2L, "item_widget4", "fp_tc", "关闭尾门", "", ControlDirection.CLOSE, null, 2L),
+                "", "", GalaxyWidgets.resolveDirectionalSlotLabel(byd, CarAction.TRUNK, ControlDirection.CLOSE, true),
+                ControlDirection.CLOSE);
+        assertEquals("关后备箱", trunkCloseCtrl.slotLabel());
+        assertEquals(CarAction.TRUNK.id, ControlDispatches.function(secondTrunk, trunkCloseCtrl));
+        dualLive.put(secondTrunk, trunkCloseCtrl);
+
+        // Voice router hits each exact slot for OPEN vs CLOSE
+        assertEquals("item_widget1", ActionRouter.resolveVoiceControl(dualLive, CarAction.CLIMATE, ControlDirection.OPEN).control().target().slot());
+        assertEquals("item_widget2", ActionRouter.resolveVoiceControl(dualLive, CarAction.CLIMATE, ControlDirection.CLOSE).control().target().slot());
+        assertEquals(CarAction.CLIMATE_TOGGLE, ActionRouter.resolveVoiceControl(dualLive, CarAction.CLIMATE, ControlDirection.CLOSE).action());
+        assertEquals("item_widget3", ActionRouter.resolveVoiceControl(dualLive, CarAction.TRUNK, ControlDirection.OPEN).control().target().slot());
+        assertEquals("item_widget4", ActionRouter.resolveVoiceControl(dualLive, CarAction.TRUNK, ControlDirection.CLOSE).control().target().slot());
+        assertEquals(CarAction.LI_FRUNK, ActionRouter.resolveVoiceControl(dualLive, CarAction.TRUNK, ControlDirection.CLOSE).action());
+
+        var dualSnap = MiHomeCommandList.read(byd, cardId, true,
+                Set.of("item_widget1", "item_widget2", "item_widget3", "item_widget4"), dualLive);
+        assertEquals(MiHomeCommandList.CardState.READABLE, dualSnap.state());
+        assertEquals(List.of("开空调", "关空调", "开后备箱", "关后备箱"), dualSnap.functions());
+        assertEquals("已配置", statusOf(dualSnap, "BYD_EXTERNAL:CLIMATE_OPEN"));
+        assertEquals("已配置", statusOf(dualSnap, "BYD_EXTERNAL:CLIMATE_CLOSE"));
+        assertEquals("已配置", statusOf(dualSnap, "BYD_EXTERNAL:TRUNK_OPEN"));
+        assertEquals("已配置", statusOf(dualSnap, "BYD_EXTERNAL:TRUNK_CLOSE"));
+
+        // 3. Phone native cockpit card renders BYD static buttons cleanly without false "当前未锁" or "已开启" telemetry badges
+        var cockpit = PhoneCockpitCard.compileModel(
+                byd, "海豹EV", new VehicleStatus(550, null, null, 82, null, "", 1_735_000_000_000L, "11:58"),
+                WearDialConfig.Snapshot.DEFAULT, singleDirMap, true, false, true);
+        assertEquals(4, cockpit.tiles().size());
+        assertFalse(cockpit.tiles().get(1).active());
+        assertEquals("", cockpit.tiles().get(1).subtitle());
+
+        var dualCockpit = PhoneCockpitCard.compileModel(
+                byd, "海豹EV", new VehicleStatus(550, null, null, 82, null, "", 1_735_000_000_000L, "11:58"),
+                WearDialConfig.Snapshot.DEFAULT, dualLive, true, false, true);
+        assertEquals(4, dualCockpit.tiles().size());
+        assertEquals("开空调", dualCockpit.tiles().get(0).label());
+        assertEquals("关空调", dualCockpit.tiles().get(1).label());
+        assertFalse(dualCockpit.tiles().get(1).active());
+        assertEquals("开后备箱", dualCockpit.tiles().get(2).label());
+        assertEquals("关后备箱", dualCockpit.tiles().get(3).label());
+        assertEquals(CarAction.TRUNK, dualCockpit.tiles().get(3).iconAction());
+    }
+
+    private static String statusOf(MiHomeCommandList.Snapshot snapshot, String code) {
+        return snapshot.rows().stream().filter(r -> code.equals(r.code())).findFirst().orElseThrow().status();
     }
 }

@@ -363,15 +363,19 @@ final class PhoneCockpitCard extends LinearLayout {
             subtitle = "同步中";
         } else if (isLockTile) {
             String lockState = ctrl != null && ctrl.target() != null ? ctrl.target().lockState() : "";
-            if (dir == ControlDirection.LOCK || "on".equals(slotState)
-                    || WidgetTree.UNLOCKED.equalsIgnoreCase(lockState)) {
-                active = true;
-                unlockedIcon = true;
-                subtitle = "当前未锁";
-            } else if (dir == ControlDirection.UNLOCK || WidgetTree.LOCKED.equalsIgnoreCase(lockState)) {
-                subtitle = "已上锁";
+            boolean dedicatedStaticLock = MiHomeVoice.usesDedicatedUnlockButton(brand) && lockState.isEmpty();
+            if (!dedicatedStaticLock) {
+                if (dir == ControlDirection.LOCK || "on".equals(slotState)
+                        || WidgetTree.UNLOCKED.equalsIgnoreCase(lockState)) {
+                    active = true;
+                    unlockedIcon = true;
+                    subtitle = "当前未锁";
+                } else if (dir == ControlDirection.UNLOCK || WidgetTree.LOCKED.equalsIgnoreCase(lockState)) {
+                    subtitle = "已上锁";
+                }
             }
-        } else if ("on".equals(slotState) || dir == ControlDirection.CLOSE) {
+        } else if (!MiHomeVoice.usesStaticDirectionalButtons(brand)
+                && ("on".equals(slotState) || dir == ControlDirection.CLOSE)) {
             active = true;
             subtitle = slotAction.isWindow()
                     || (ctrl != null && ctrl.target() != null && ctrl.target().isLynkWindow())
@@ -397,11 +401,12 @@ final class PhoneCockpitCard extends LinearLayout {
             CarAction semantic = QuickTiles.lynkTileAction(ctrl);
             if (semantic != null) return semantic;
         }
-        return switch (slotAction) {
+        CarAction canonical = brand == null ? slotAction : brand.canonicalControlAction(slotAction);
+        return switch (canonical) {
             case UNLOCK -> CarAction.LOCK;
             case CLIMATE_TOGGLE -> CarAction.CLIMATE;
             case WINDOW_TOGGLE -> CarAction.WINDOW_OPEN;
-            default -> slotAction;
+            default -> canonical;
         };
     }
 

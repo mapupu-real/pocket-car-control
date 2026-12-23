@@ -42,7 +42,8 @@ final class MiHomeCommandList {
                 BrandAdapter.Target target = control.target();
                 if (target == null || target.brand() != brand.brand || target.cardId() != cardId
                         || !visibleSlots.contains(target.slot())) return;
-                String label = brand == BrandConfig.LYNKCO ? target.lynkCategory() : action.label;
+                String label = brand == BrandConfig.LYNKCO ? target.lynkCategory()
+                        : (!control.slotLabel().isEmpty() ? control.slotLabel() : action.label);
                 if (label.isEmpty()) return;
                 visibleControls.put(action, control);
                 resolvedSlots.add(target.slot());
@@ -82,23 +83,38 @@ final class MiHomeCommandList {
             if (matches > 1) return "已配置 · 有多个同类按钮";
             return matches == 1 ? "已配置" : missing;
         }
-        CarAction action = switch (command) {
-            case WINDOW_CLOSE -> WindowControl.preferredCloseAction(controls);
-            case WINDOW_TOGGLE -> WindowControl.preferredToggleAction(controls);
-            default -> MiHomeVoice.action(brand, command);
-        };
-        BrandAdapter.Control control = controls.get(action);
+        CarAction requestedAction = MiHomeVoice.action(brand, command);
+        ControlDirection required = MiHomeVoice.requiredDirection(brand, command);
+        ActionRouter.ResolvedVoiceControl resolved =
+                ActionRouter.resolveVoiceControl(controls, requestedAction, required);
+        CarAction action = resolved.action();
+        BrandAdapter.Control control = resolved.control();
         if (control == null) return missing;
         BrandAdapter.Target target = control.target();
-        if (target.direction() == null && MiHomeVoice.requiredDirection(brand, command) == null
+        if (target != null && target.direction() == null && control.wearDirection() == null && required == null
                 && !control.statelessTap()
                 && (command == MiHomeVoice.Command.LOCK_TOGGLE
-                || command == MiHomeVoice.Command.WINDOW_TOGGLE || action.isSwitch())) {
+                || command == MiHomeVoice.Command.WINDOW_TOGGLE || (action != null && action.isSwitch()))) {
             return "已配置 · 当前方向待确认";
         }
         ControlDirection direction = control.wearDirection();
-        if (MiHomeVoice.directionBlock(brand, command, direction).isEmpty()) return "已配置";
-        return direction == null ? "已配置 · 当前方向待确认" : "已配置 · 当前方向不可用";
+        if (MiHomeVoice.directionBlock(brand, command, direction).isEmpty()) {
+            if (MiHomeVoice.usesStaticDirectionalButtons(brand)
+                    && required == null
+                    && (command == MiHomeVoice.Command.CLIMATE || command == MiHomeVoice.Command.TRUNK)
+                    && direction != null) {
+                String slotName = !control.slotLabel().isEmpty()
+                        ? control.slotLabel()
+                        : (target != null && !target.title().isEmpty() ? target.title() : action.label);
+                return "已配置 · 仅触发「" + slotName + "」";
+            }
+            return "已配置";
+        }
+        if (direction == null) return "已配置 · 当前方向待确认";
+        if (MiHomeVoice.usesStaticDirectionalButtons(brand)) {
+            return state == CardState.READABLE ? "未配置 · 需在小组件添加此按钮" : missing;
+        }
+        return "已配置 · 当前方向不可用";
     }
 
     private static String label(BrandConfig brand, MiHomeVoice.Command command) {

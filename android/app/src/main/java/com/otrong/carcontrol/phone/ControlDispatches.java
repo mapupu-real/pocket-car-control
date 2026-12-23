@@ -57,6 +57,11 @@ final class ControlDispatches<T> {
     }
 
     static String function(CarAction action, BrandAdapter.Target target, String slotLabel) {
+        if (action == CarAction.LI_FRUNK
+                && ("开后备箱".equals(slotLabel) || "关后备箱".equals(slotLabel)
+                        || (target != null && (target.title().contains("尾门") || target.title().contains("后备箱"))))) {
+            return CarAction.TRUNK.id;
+        }
         if (!action.id.startsWith("lynk_")) return function(action);
         String category = target == null ? slotLabel : target.lynkCategory();
         return switch (category) {

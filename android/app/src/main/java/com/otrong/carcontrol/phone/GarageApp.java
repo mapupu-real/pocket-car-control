@@ -2025,7 +2025,7 @@ public final class GarageApp extends Application {
             if (!state.isEmpty()) states.put(id, state);
         }
         response.put("mapped", mapped);
-        if (lynk) response.put("controlLabels", labels);
+        if (lynk || labels.length() > 0) response.put("controlLabels", labels);
         if (states.length() > 0) response.put("controlStates", states);
     }
 }

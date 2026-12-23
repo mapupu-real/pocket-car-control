@@ -61,7 +61,7 @@ final class QuickSettingsTilePolicy {
                 && "车窗".equals(target.lynkCategory())) {
             label = "车窗";
         }
-        ControlDirection direction = target.direction();
+        ControlDirection direction = target.direction() != null ? target.direction() : control.wearDirection();
         if ((action == CarAction.LOCK || action.isWindow() || action.isSwitch())
                 && !action.acceptsDirection(direction)) {
             if ((target.brand() == BrandConfig.Brand.LYNKCO || control.statelessTap() || !switchStateCheck) && direction == null) {

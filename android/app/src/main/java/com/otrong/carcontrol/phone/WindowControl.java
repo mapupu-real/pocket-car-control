@@ -27,6 +27,8 @@ final class WindowControl {
         BrandAdapter.Control vent = controls.get(WINDOW_VENT);
         if (canClose(full)) return WINDOW_OPEN;
         if (canClose(vent)) return WINDOW_VENT;
+        BrandAdapter.Control toggle = controls.get(CarAction.WINDOW_TOGGLE);
+        if (toggle != null && toggle.ready() && toggle.wearDirection() == CLOSE) return CarAction.WINDOW_TOGGLE;
         // Let the caller report the existing block reason when neither button can close.
         return full == null && vent != null ? WINDOW_VENT : WINDOW_OPEN;
     }

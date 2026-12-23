@@ -11,7 +11,8 @@ interface VoiceAdapter {
                     ControlDirection direction, LynkConfirmation toggle, String label, String matchedField,
                     long postedAt) {
         String directionBlock(ControlDirection current) {
-            return direction == null || direction == current ? "" : "当前卡片没有「" + label + "」方向的按钮";
+            return direction == null || direction == current
+                    ? "" : MiHomeVoice.formatDirectionBlockMessage(namespace, action, direction, label);
         }
     }
 
