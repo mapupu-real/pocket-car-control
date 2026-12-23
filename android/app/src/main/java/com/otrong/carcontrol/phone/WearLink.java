@@ -33,6 +33,7 @@ final class WearLink {
     private final Map<ModuleRegistry.Wear, Long> generations = new EnumMap<>(ModuleRegistry.Wear.class);
     private final Map<Device, WearTransport.Session> sessions = new HashMap<>();
     private final Set<WearTransport.Session> confirmedSessions = new HashSet<>();
+    private final WearSessionRegistry sessionRegistry = new WearSessionRegistry();
     private final Runnable reconcileDiscovery = this::reconcileDiscovery;
     private final Runnable finishDiscovery = this::finishDiscovery;
     private XiaomiLink xiaomiTransport;
@@ -398,7 +399,35 @@ final class WearLink {
         transport.close();
     }
 
+    WearSessionRegistry sessions() {
+        return sessionRegistry;
+    }
+
+    static Set<WearTransport.Capability> capabilitiesOf(ModuleRegistry.Wear transport) {
+        if (transport == null) return Set.of();
+        return switch (transport) {
+            case VELA -> Set.of(
+                    WearTransport.Capability.VELA_AUTHORIZE,
+                    WearTransport.Capability.THEME_SYNC,
+                    WearTransport.Capability.BAND_DISPLAY);
+            case SPP -> Set.of(
+                    WearTransport.Capability.THEME_SYNC);
+            case BLUEOS_BLE -> Set.of(
+                    WearTransport.Capability.BLUEOS_TARGET_BINDING,
+                    WearTransport.Capability.BAND_DISPLAY,
+                    WearTransport.Capability.COMPACT_CONFIRM_ACK);
+            case ZEPP_LOOPBACK -> Set.of(
+                    WearTransport.Capability.ZEPP_PAIRING,
+                    WearTransport.Capability.BAND_DISPLAY);
+        };
+    }
+
+    static boolean supportsCapability(ModuleRegistry.Wear transport, WearTransport.Capability capability) {
+        return capability != null && capabilitiesOf(transport).contains(capability);
+    }
+
     private void disconnect(WearTransport.Session session) {
+        sessionRegistry.onDisconnected(session);
         if (confirmedSessions.remove(session) && discovery != null) queueDiscoveryUpdate();
         onDisconnect.accept(session);
     }
@@ -409,6 +438,7 @@ final class WearLink {
         main.removeCallbacks(finishDiscovery);
         main.removeCallbacks(reconcileDiscovery);
         for (ModuleRegistry.Wear entry : List.copyOf(active.keySet())) close(entry);
+        sessionRegistry.clear();
         refreshStatus();
     }
 
