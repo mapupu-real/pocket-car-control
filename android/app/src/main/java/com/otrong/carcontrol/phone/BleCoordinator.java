@@ -57,10 +57,13 @@ final class BleCoordinator {
             boolean accepted = BleCommandProcessor.STATUS_DISPATCHED.equals(outcome.status());
             if (accepted && "REFRESH".equals(outcome.action()) && current.getAsBoolean()) {
                 host.flushDirtyReadings();
+                long requestedAt = System.currentTimeMillis();
+                long previous = host.read().updatedAt();
                 String old = state(host, outcome.id(), true);
                 reads.request(finish -> {
                     host.refreshForBle((result, note) -> main.post(() -> finish.accept("refreshed".equals(result)
-                            && host.revision(card) > baseline && host.hasValidReading(card.id))));
+                            && host.revision(card) > baseline && host.hasValidReading(card.id)
+                            && BleReadback.freshMinute(previous, host.read().updatedAt(), requestedAt, System.currentTimeMillis()))));
                     host.supportWearRefresh(current);
                 }, fresh -> {
                     if (!current.getAsBoolean()) return;

@@ -3,6 +3,12 @@ import java.util.*;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public class BleReadbackTest {
+    @org.junit.Test public void staleRepaintCannotCertifyRefresh() {
+        org.junit.Assert.assertFalse(BleReadback.freshMinute(60000, 60000, 122000, 123000));
+        org.junit.Assert.assertFalse(BleReadback.freshMinute(60000, 180000, 122000, 123000));
+        org.junit.Assert.assertTrue(BleReadback.freshMinute(60000, 120000, 122000, 123000));
+        org.junit.Assert.assertTrue(BleReadback.freshMinute(120000, 120000, 122000, 123000));
+    }
     final TreeMap<Long,Runnable> jobs = new TreeMap<>();
     final BleReadback reads = new BleReadback((r, ms) -> jobs.put(ms, r));
     final List<Boolean> results = new ArrayList<>();

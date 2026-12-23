@@ -35,6 +35,11 @@ final class BleReadback {
         timer.after(() -> { if (ticket == sequence) stop(); }, 25000);
     }
 
+    static boolean freshMinute(long before, long after, long requestedAt, long now) {
+        return after > 0 && after >= before && after / 60000 >= requestedAt / 60000
+                && after <= now;
+    }
+
     static boolean confirmed(String action, Map<CarAction, BrandAdapter.Control> controls) {
         ControlDirection expected = switch (action) {
             case "UNLOCK" -> ControlDirection.LOCK;

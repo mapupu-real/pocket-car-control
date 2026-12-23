@@ -58,7 +58,9 @@ public final class LynkCardInstrumentation extends Instrumentation {
     private boolean brandCenterSmoke;
     private String brandPackPath;
 
+    private String bleProbe;
     @Override public void onCreate(Bundle arguments) {
+        bleProbe = arguments == null ? null : arguments.getString("bleProbe");
         super.onCreate(arguments);
         requireOfficial = arguments != null && "true".equals(arguments.getString("requireOfficial"));
         cacheSmoke = arguments != null && "true".equals(arguments.getString("wearCache"));
@@ -79,6 +81,46 @@ public final class LynkCardInstrumentation extends Instrumentation {
 
     @Override public void onStart() {
         Bundle result = new Bundle();
+        if (bleProbe != null) {
+            var app = (GarageApp) getTargetContext().getApplicationContext();
+            if (!app.getPackageName().equals("com.otrong.carcontrol.phone.mqtt")) { finish(0, result); return; }
+            var done = new java.util.concurrent.CountDownLatch(1);
+            runOnMainSync(() -> {
+                var h = app.widgets;
+                var c = h.primary();
+                View root = c.view;
+                var p = app.getSystemService(android.os.PowerManager.class);
+                var k = app.getSystemService(android.app.KeyguardManager.class);
+                long t = android.os.SystemClock.elapsedRealtime();
+                StringBuilder out = new StringBuilder();
+                new Runnable() {
+                    String last = "";
+                    public void run() {
+                        long ms = android.os.SystemClock.elapsedRealtime() - t;
+                        h.flushDirtyReadings();
+                        String s = h.revision(c) + "/" + java.time.Instant.ofEpochMilli(h.read().updatedAt()).atZone(java.time.ZoneId.systemDefault()).toLocalTime() + "/" + p.isInteractive() + "/" + k.isKeyguardLocked();
+                        if (!s.equals(last)) out.append(ms).append(':').append(s).append(' ');
+                        last = s;
+                        if (ms >= 12000) { result.putString("trace",out.toString()); done.countDown(); }
+                        else new Handler(Looper.getMainLooper()).postDelayed(this,100);
+                    }
+                }.run();
+                if (p.isInteractive() || !k.isKeyguardLocked() || !app.isArmed() || h.hasOfficialConfirmation()) return;
+                result.putInt("widget",c.id);
+                if (bleProbe.equals("refresh")) {
+                    result.putBoolean("button", h.hasRefreshButton());
+                    h.refreshForBle((status,note) -> result.putString("response",status));
+                    h.supportWearRefresh(() -> true);
+                } else if (root instanceof ViewGroup g && g.getChildCount()==1) {
+                    View body = g.getChildAt(0);
+                    result.putBoolean("body",body.hasOnClickListeners());
+                    if (bleProbe.equals("body") && body.hasOnClickListeners() && body instanceof ViewGroup) result.putBoolean("clicked",body.performClick());
+                }
+            });
+            try { done.await(16, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            finish(Activity.RESULT_OK,result);
+            return;
+        }
         if (brandPackSmoke && brandPackPath != null) {
             Activity setup = startActivitySync(new Intent(getTargetContext(), MainActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
