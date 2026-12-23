@@ -125,6 +125,34 @@ public final class ProximityMonitorRuntimeTest {
         assertFalse(runtime.hasDisconnectLockSignal(engine, 50_000L));
     }
 
+    @Test public void disconnectLockSignalCoversTrunkUnloadInMiddleBandAndQueuedLockProposal() {
+        var runtime = new ProximityMonitorRuntime();
+        var engine = new CarProximityEngine(GalaxyProximityPolicy.Tuning.VEHICLE_RESILIENT);
+        GalaxyUnlockProfiles.Choice profile = GalaxyUnlockProfiles.fallback(GalaxyProximityPolicy.NEAR_DBM);
+        engine.syncSettings(1, 1_000L);
+
+        // 1. Arrive in NEAR (-60 dBm)
+        long at = 1_500L;
+        for (int i = 0; i < 4; i++, at += 500L) {
+            engine.recordSample(new CarTransport.Sample("AA:BB:CC:DD:EE:FF", -60, at, at, "connection"),
+                    true, true, true, () -> profile);
+        }
+        assertEquals(GalaxyProximityPolicy.Visit.NEAR, engine.activePolicy(ControlDirection.LOCK).visit());
+
+        // 2. Stand by trunk in MIDDLE (-75 dBm) for >20s (beyond DISCONNECT_NEAR_MAX_AGE_MS), still in Visit.NEAR
+        for (int i = 0; i < 12; i++, at += 2_000L) {
+            engine.recordSample(new CarTransport.Sample("AA:BB:CC:DD:EE:FF", -75, at, at, "connection"),
+                    true, true, true, () -> profile);
+        }
+        // Walk away (-88 dBm) and disconnect before 2.0s farDwellMs completes
+        engine.recordSample(new CarTransport.Sample("AA:BB:CC:DD:EE:FF", -88, at, at, "connection"),
+                true, true, true, () -> profile);
+        at += 500L;
+        engine.recordSample(new CarTransport.Sample("AA:BB:CC:DD:EE:FF", -89, at, at, "connection"),
+                true, true, true, () -> profile);
+        assertTrue(runtime.hasDisconnectLockSignal(engine, at));
+    }
+
     @Test public void stalePreApproachUnlockedRefreshDoesNotWipeInferredLockOrTriggerFalseSkip() {
         var coordinator = new KeyLockRefreshCoordinator();
         var engine = new CarProximityEngine(GalaxyProximityPolicy.Tuning.VEHICLE_TUNED);
@@ -173,5 +201,47 @@ public final class ProximityMonitorRuntimeTest {
         assertTrue(coordinator.freshUnlockedDuringApproach(t1921_00 + 90_000L));
         assertTrue(ProximityMonitorRuntime.refreshSatisfiedUnlockReadback(
                 "refreshed", genuine.state(), genuine.observedWallMs(), approachWall));
+    }
+
+    @Test public void unifiedCarAudioToBleTakeoverCoversGalaxyLynkAndGenericModes() {
+        // 1. Connected / lock-capable BLE in active Visit.NEAR with recent near reading -> safe to hand off to BLE
+        assertTrue(ProximityMonitorRuntime.canBleTakeOverCarAudioDeparture(
+                true, 10_000L, 15_000L, true,
+                GalaxyProximityPolicy.Visit.NEAR, GalaxyProximityPolicy.Band.NEAR));
+        assertTrue(ProximityMonitorRuntime.canBleTakeOverCarAudioDeparture(
+                true, 10_000L, 15_000L, true,
+                GalaxyProximityPolicy.Visit.NEAR, GalaxyProximityPolicy.Band.MIDDLE));
+
+        // 2. Galaxy / Lynk when GATT already disconnected (bleCanProposeDepartureLock == false) -> must NOT hand off
+        assertFalse(ProximityMonitorRuntime.canBleTakeOverCarAudioDeparture(
+                false, 10_000L, 15_000L, true,
+                GalaxyProximityPolicy.Visit.NEAR, GalaxyProximityPolicy.Band.NEAR));
+
+        // 3. Generic / Galaxy / Lynk when mid-drive pocket attenuation drifted lockVisit to AWAY -> must NOT strand
+        assertFalse(ProximityMonitorRuntime.canBleTakeOverCarAudioDeparture(
+                true, 10_000L, 15_000L, true,
+                GalaxyProximityPolicy.Visit.AWAY, GalaxyProximityPolicy.Band.MIDDLE));
+
+        // 4. Already in FAR band or near reading expired (> 8s) -> must trigger departure lock
+        assertFalse(ProximityMonitorRuntime.canBleTakeOverCarAudioDeparture(
+                true, 10_000L, 15_000L, true,
+                GalaxyProximityPolicy.Visit.NEAR, GalaxyProximityPolicy.Band.FAR));
+        assertFalse(ProximityMonitorRuntime.canBleTakeOverCarAudioDeparture(
+                true, 5_000L, 15_000L, false,
+                GalaxyProximityPolicy.Visit.NEAR, GalaxyProximityPolicy.Band.MIDDLE));
+
+        // 5. Refresh lifecycle & binding detail line
+        var runtime = new ProximityMonitorRuntime();
+        assertEquals("", runtime.carAudioBindingDetailLine(""));
+        assertEquals("关联车机 · 未连接", runtime.carAudioBindingDetailLine("11:22:33:44:55:66"));
+        assertTrue(runtime.canStartCarAudioRefresh());
+        runtime.beginCarAudioRefresh();
+        assertTrue(runtime.carAudioRefreshInFlight());
+        assertFalse(runtime.canStartCarAudioRefresh());
+        runtime.finishCarAudioRefresh(false);
+        assertFalse(runtime.carAudioRefreshInFlight());
+        assertFalse(runtime.canStartCarAudioRefresh());
+        runtime.clearCarAudioDeparture();
+        assertTrue(runtime.canStartCarAudioRefresh());
     }
 }

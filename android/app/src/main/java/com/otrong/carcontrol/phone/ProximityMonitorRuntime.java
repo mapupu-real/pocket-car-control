@@ -15,11 +15,12 @@ import android.os.PowerManager;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
  * Shared foreground-service runtime coordinator for BLE proximity key monitors
- * ({@link GalaxyProximityService} and {@link LynkKeyService}).
+ * ({@link GalaxyProximityService}, {@link LynkKeyService}, and {@link GenericKeyService}).
  *
  * <p>Consolidates charging/Wi-Fi suppression gates, home proximity arbitration,
  * BLE peer encryption tracking, partial wake-lock renewal, Android 12+ foreground
@@ -32,6 +33,8 @@ final class ProximityMonitorRuntime {
     static final long DISCONNECT_LOCK_GRACE_MS = 12_000L;
     static final long DISCONNECT_NEAR_MAX_AGE_MS = 20_000L;
     static final String CHARGING_PAUSED_STATUS = "充电中 · 自动解闭锁已暂停";
+    static final String CAR_AUDIO_IN_CABIN_STATUS = "车机蓝牙已连接 · 在车防误锁生效中";
+    static final String CAR_AUDIO_DISCONNECTED_VERIFYING_STATUS = "车机蓝牙刚断开 · 正在确认离车补锁条件";
     static final String ACTION_TOGGLE_WASH = "com.otrong.carcontrol.phone.MONITOR_TOGGLE_WASH";
 
     enum GateOutcome { ACTIVE, PAUSED_CHARGING, PAUSED_NETWORK }
@@ -47,6 +50,12 @@ final class ProximityMonitorRuntime {
     final NetworkSuppressionGate network = new NetworkSuppressionGate();
     final NetworkProximityArbiter arbiter = new NetworkProximityArbiter();
     final KeyPeerEncryption peerEncryption = new KeyPeerEncryption();
+    final GenericKeyCarAudioMonitor carAudio = new GenericKeyCarAudioMonitor();
+
+    private String monitoredCarAudioAddress = "";
+    private long lastBleNearAtElapsedMs = -1L;
+    private boolean carAudioRefreshInFlight;
+    private boolean carAudioRefreshFailed;
 
     private boolean chargingPaused;
     private long chargingSuppressions;
@@ -80,12 +89,146 @@ final class ProximityMonitorRuntime {
     void stopEnvironmentObservers(Context context) {
         charging.stop(context);
         network.stop(context);
+        stopCarAudio(context);
         arbiter.reset();
         peerEncryption.stop(context);
         chargingPaused = false;
         chargingSuppressions = 0L;
         networkPaused = false;
         networkSuppressions = 0L;
+    }
+
+    boolean carAudioConnected() { return carAudio.connected(); }
+
+    boolean suppressesAutoLockForInCabinAudio() {
+        return GenericKeyCarAudioMonitor.suppressesAutoLock(carAudio.connected());
+    }
+
+    boolean hasPendingCarAudioDeparture() {
+        return carAudio.disconnectedAtElapsedMs() > 0L;
+    }
+
+    boolean carAudioRefreshInFlight() { return carAudioRefreshInFlight; }
+
+    boolean canStartCarAudioRefresh() {
+        return !carAudioRefreshInFlight && !carAudioRefreshFailed;
+    }
+
+    void beginCarAudioRefresh() { carAudioRefreshInFlight = true; }
+
+    void finishCarAudioRefresh(boolean refreshed) {
+        carAudioRefreshInFlight = false;
+        carAudioRefreshFailed = !refreshed;
+    }
+
+    void resetSessionCarAudioState() {
+        lastBleNearAtElapsedMs = -1L;
+        clearCarAudioDeparture();
+    }
+
+    void clearCarAudioDeparture() {
+        carAudio.clearPendingDisconnect();
+        carAudioRefreshInFlight = false;
+        carAudioRefreshFailed = false;
+    }
+
+    void syncCarAudio(Context context, Handler main, String targetAddress,
+                      Runnable onChanged, long nowElapsedMs) {
+        String normalized = targetAddress == null ? "" : GenericKeyProfile.normalizeMac(targetAddress);
+        if (!Objects.equals(monitoredCarAudioAddress, normalized)) {
+            carAudio.stop(context);
+            monitoredCarAudioAddress = normalized;
+            clearCarAudioDeparture();
+            if (!normalized.isEmpty()) {
+                carAudio.start(context, main, normalized, onChanged);
+            }
+        }
+        carAudio.pollNow(nowElapsedMs);
+    }
+
+    void stopCarAudio(Context context) {
+        carAudio.stop(context);
+        monitoredCarAudioAddress = "";
+        lastBleNearAtElapsedMs = -1L;
+        clearCarAudioDeparture();
+    }
+
+    void observeBleNearForCarAudio(int rssi, int farDbm, long sampleAtElapsedMs) {
+        if (rssi > farDbm + 3) {
+            lastBleNearAtElapsedMs = Math.max(lastBleNearAtElapsedMs, sampleAtElapsedMs);
+        }
+    }
+
+    /**
+     * Silently suppresses LOCK proposals while associated Car Audio Classic Bluetooth is connected,
+     * clearing any BLE disconnect-lock grace while preserving the proposal inside {@code lockPolicy}
+     * up to its {@code requestAgeMs} window so an imminent audio disconnect can lock without delay.
+     */
+    GalaxyProximityPolicy.Proposal filterProposalForInCabinAudio(GalaxyProximityPolicy.Proposal proposal,
+                                                                 Runnable clearBleDisconnectGrace) {
+        if (proposal != null && proposal.direction() == ControlDirection.LOCK
+                && suppressesAutoLockForInCabinAudio()) {
+            if (clearBleDisconnectGrace != null) clearBleDisconnectGrace.run();
+            return null;
+        }
+        return proposal;
+    }
+
+    /**
+     * Determines whether departure locking after a Car Audio Bluetooth disconnect can safely be
+     * handed off to BLE proximity ranging instead of firing {@code TRIGGER_DEPARTURE_LOCK}.
+     *
+     * <p>Handing off to BLE is safe only when:
+     * <ol>
+     *   <li>BLE is currently in a state capable of proposing future departure locks
+     *       ({@code bleCanProposeDepartureLock} — e.g. active bound GATT link on Galaxy/Lynk, or
+     *       active scan/GATT ranging on Generic),</li>
+     *   <li>a near-vehicle BLE reading was observed within {@code BLE_NEAR_FRESH_MS},</li>
+     *   <li>{@code lockPolicy} is actively armed in {@link GalaxyProximityPolicy.Visit#NEAR}
+     *       (preventing stranded handoffs when mid-drive pocket shielding shifted visit to AWAY), and</li>
+     *   <li>BLE is not already in {@link GalaxyProximityPolicy.Band#FAR}.</li>
+     * </ol>
+     */
+    static boolean canBleTakeOverCarAudioDeparture(boolean bleCanProposeDepartureLock,
+                                                   long lastBleNearAtElapsedMs,
+                                                   long nowElapsedMs,
+                                                   boolean sampleFresh,
+                                                   GalaxyProximityPolicy.Visit lockVisit,
+                                                   GalaxyProximityPolicy.Band lockBand) {
+        if (!bleCanProposeDepartureLock
+                || !GenericKeyCarAudioMonitor.isBleNearRecently(lastBleNearAtElapsedMs, nowElapsedMs)
+                || lockVisit != GalaxyProximityPolicy.Visit.NEAR) {
+            return false;
+        }
+        return !sampleFresh || lockBand != GalaxyProximityPolicy.Band.FAR;
+    }
+
+    GenericKeyCarAudioMonitor.DepartureDecision evaluateCarAudioDeparture(boolean lockEnabled,
+                                                                          boolean manualOverride,
+                                                                          CarProximityEngine engine,
+                                                                          boolean bleCanProposeDepartureLock,
+                                                                          long nowElapsedMs) {
+        long disconnectedAt = carAudio.disconnectedAtElapsedMs();
+        if (disconnectedAt <= 0L) return GenericKeyCarAudioMonitor.DepartureDecision.NONE;
+        var lockPolicy = engine.activePolicy(ControlDirection.LOCK);
+        boolean bleTakeover = canBleTakeOverCarAudioDeparture(
+                bleCanProposeDepartureLock,
+                lastBleNearAtElapsedMs,
+                nowElapsedMs,
+                engine.sampleFresh(nowElapsedMs),
+                lockPolicy.visit(),
+                lockPolicy.signalBand());
+        return GenericKeyCarAudioMonitor.evaluateDeparture(
+                lockEnabled && !manualOverride && !arbiter.home(),
+                carAudio.connected(),
+                disconnectedAt,
+                nowElapsedMs,
+                bleTakeover);
+    }
+
+    String carAudioBindingDetailLine(String configuredCarAudioAddress) {
+        if (configuredCarAudioAddress == null || configuredCarAudioAddress.isEmpty()) return "";
+        return "关联车机 · " + (carAudio.connected() ? "已连接（防车内误锁）" : "未连接");
     }
 
     boolean strictNetworkPause(GarageApp app) {
@@ -348,9 +491,12 @@ final class ProximityMonitorRuntime {
     boolean hasDisconnectLockSignal(CarProximityEngine engine, long nowElapsedMs) {
         if (arbiter.home()) return false;
         var lockPolicy = engine.activePolicy(ControlDirection.LOCK);
-        boolean pendingLock = engine.observed() != null && engine.observed().direction() == ControlDirection.LOCK;
-        boolean recentNear = lockPolicy.lastNearAt() >= 0L
-                && nowElapsedMs - lockPolicy.lastNearAt() <= DISCONNECT_NEAR_MAX_AGE_MS;
+        var queued = lockPolicy.pending(nowElapsedMs);
+        boolean pendingLock = (engine.observed() != null && engine.observed().direction() == ControlDirection.LOCK)
+                || (queued != null && queued.direction() == ControlDirection.LOCK);
+        boolean recentNear = (lockPolicy.lastNearAt() >= 0L
+                        && nowElapsedMs - lockPolicy.lastNearAt() <= DISCONNECT_NEAR_MAX_AGE_MS)
+                || (lockPolicy.visit() == GalaxyProximityPolicy.Visit.NEAR && engine.sampleFresh(nowElapsedMs));
         int smoothed = lockPolicy.smoothedRssi();
         boolean leavingSignal = lockPolicy.signalBand() == GalaxyProximityPolicy.Band.FAR
                 || (smoothed != Integer.MIN_VALUE && smoothed <= engine.farDbm() + 6);

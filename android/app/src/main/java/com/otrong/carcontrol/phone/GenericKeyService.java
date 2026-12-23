@@ -45,7 +45,6 @@ public final class GenericKeyService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final BleCarTransport transport = new BleCarTransport();
     private final ProximityMonitorRuntime runtime = new ProximityMonitorRuntime();
-    private final GenericKeyCarAudioMonitor carAudioMonitor = new GenericKeyCarAudioMonitor();
     private final Runnable tick = this::tick;
     private final GalaxyKeyScanHealthPolicy.StartBudget scanBudget = new GalaxyKeyScanHealthPolicy.StartBudget();
     private final KeyRangingWindow window = new KeyRangingWindow();
@@ -66,14 +65,10 @@ public final class GenericKeyService extends Service {
     private GalaxyUnlockProfiles profiles;
 
     private long lastBroadcastSampleAt = -1L;
-    private long lastBleNearAt = -1L;
     private long lastUiPublishAt = -1L;
     private boolean screenOn = true;
     private long screenOffSinceMs;
     private boolean gattConnected;
-    private String monitoredCarAudioAddress = "";
-    private boolean carAudioDisconnectRefreshInFlight;
-    private boolean carAudioDisconnectRefreshFailed;
 
     private record PendingDisconnectLock(long deadlineElapsedMs, long manualDispatchSeq,
                                          GalaxyUnlockProfiles.Choice plan) {}
@@ -218,7 +213,7 @@ public final class GenericKeyService extends Service {
         engine.syncSettings(run.id(), now);
         broadcast = new GenericKeyBroadcast(this, scanBudget, app.genericKey, selected, this::scheduleNow);
         lastBroadcastSampleAt = -1L;
-        lastBleNearAt = -1L;
+        runtime.resetSessionCarAudioState();
         lastUiPublishAt = -1L;
         activeSampleSource = SOURCE_BLE_SCAN;
         gattConnected = false;
@@ -260,7 +255,7 @@ public final class GenericKeyService extends Service {
 
             runtime.startEnvironmentObservers(this, main, this::tick, () -> main.post(this::scheduleNow));
             app.genericKey.setMonitorObserver(this::scheduleNow);
-            syncAuxiliaryMonitors();
+            syncAuxiliaryMonitors(now);
         } catch (SecurityException | IllegalStateException unavailable) {
             stop("请检查附近设备权限后重新启动监测");
             return false;
@@ -268,18 +263,9 @@ public final class GenericKeyService extends Service {
         return app.genericKey.current(run);
     }
 
-    private void syncAuxiliaryMonitors() {
+    private void syncAuxiliaryMonitors(long nowElapsedMs) {
         GenericKeyProfile profile = app.genericKey.profile();
-        String carAudioAddr = profile.carAudioAddress();
-        if (!Objects.equals(monitoredCarAudioAddress, carAudioAddr)) {
-            carAudioMonitor.stop(this);
-            monitoredCarAudioAddress = carAudioAddr;
-            carAudioDisconnectRefreshInFlight = false;
-            carAudioDisconnectRefreshFailed = false;
-            if (!carAudioAddr.isEmpty()) {
-                carAudioMonitor.start(this, main, carAudioAddr, this::scheduleNow);
-            }
-        }
+        runtime.syncCarAudio(this, main, profile.carAudioAddress(), this::scheduleNow, nowElapsedMs);
         String keyAddr = profile.activeScanAddress();
         if (!Objects.equals(observedAclAddress, keyAddr)) {
             transport.stop(this);
@@ -351,9 +337,8 @@ public final class GenericKeyService extends Service {
             stop("自动动作与近距离车锁通知已关闭");
             return;
         }
-        syncAuxiliaryMonitors();
         long nowCheck = SystemClock.elapsedRealtime();
-        carAudioMonitor.pollNow(nowCheck);
+        syncAuxiliaryMonitors(nowCheck);
 
         long phase = app.washMode.state();
         if (phase != washPhase) {
@@ -363,7 +348,7 @@ public final class GenericKeyService extends Service {
             runtime.arbiter.reset();
             engine.suspendAutomation(nowCheck);
             clearGattDisconnectLockGrace();
-            carAudioMonitor.clearPendingDisconnect();
+            runtime.clearCarAudioDeparture();
             refreshCoordinator.resetAll();
             pocket.reset();
             releaseWake();
@@ -378,7 +363,7 @@ public final class GenericKeyService extends Service {
         }
 
         boolean lockPending = pendingGattDisconnectLock != null
-                || carAudioMonitor.disconnectedAtElapsedMs() > 0L
+                || runtime.hasPendingCarAudioDeparture()
                 || (engine.observed() != null && engine.observed().direction() == ControlDirection.LOCK);
         var env = runtime.evaluateEnvironment(app, run.lock(), lockPending, nowCheck);
         if (env.outcome() == ProximityMonitorRuntime.GateOutcome.PAUSED_CHARGING) {
@@ -411,14 +396,14 @@ public final class GenericKeyService extends Service {
         if (!app.genericKey.current(run)) return;
         long nowElapsed = SystemClock.elapsedRealtime();
         boolean activeRanging = !runtime.arbiter.home() && (gattConnected
-                || carAudioMonitor.connected()
+                || runtime.carAudioConnected()
                 || pendingGattDisconnectLock != null
-                || carAudioMonitor.disconnectedAtElapsedMs() > 0L
+                || runtime.hasPendingCarAudioDeparture()
                 || engine.sampleFresh(nowElapsed));
         boolean awayIdle = GalaxyKeyPowerSavePolicy.isAwayIdle(
                 screenOn,
                 gattConnected && connectedRssi != null && connectedRssi.connected(),
-                pendingGattDisconnectLock != null || carAudioMonitor.disconnectedAtElapsedMs() > 0L,
+                pendingGattDisconnectLock != null || runtime.hasPendingCarAudioDeparture(),
                 lastBroadcastSampleAt,
                 screenOffSinceMs,
                 nowElapsed);
@@ -488,14 +473,14 @@ public final class GenericKeyService extends Service {
             updateConnectedRssi(btAdapter, now, liveGattAddress);
         }
 
-        boolean inVehicleLink = gattConnected || carAudioMonitor.connected();
+        boolean inVehicleLink = gattConnected || runtime.carAudioConnected();
         engine.observeBoundLink(inVehicleLink ? GalaxyKeyAcl.GattState.PRESENT : GalaxyKeyAcl.GattState.ABSENT, now);
         engine.onSignalTick(now, inVehicleLink, lastBroadcastSampleAt, System.currentTimeMillis());
         if (app.genericKey.noticeDismissed() && engine.currentlyAbsentForVisit(now)
                 && !inVehicleLink && !engine.sampleFresh(now)) {
             app.genericKey.setNoticeDismissed(false);
         }
-        if (engine.resetAfterSignalLoss(now, () -> gattConnected || carAudioMonitor.connected())) {
+        if (engine.resetAfterSignalLoss(now, () -> gattConnected || runtime.carAudioConnected())) {
             lastBroadcastSampleAt = -1L;
             refreshCoordinator.resetAll();
             clearGattDisconnectLockGrace();
@@ -622,8 +607,8 @@ public final class GenericKeyService extends Service {
         }
         boolean allowLockTracking = !runtime.arbiter.home() && lockChoice != null;
         if (engine.recordSample(sample, allowLockTracking, choice != null, true, () -> choice)) {
+            runtime.observeBleNearForCarAudio(sample.rssi(), engine.farDbm(), sample.atElapsedMs());
             if (sample.rssi() > engine.farDbm() + 3) {
-                lastBleNearAt = sample.atElapsedMs();
                 clearGattDisconnectLockGrace();
             }
             if (runtime.arbiter.home()) return;
@@ -644,7 +629,7 @@ public final class GenericKeyService extends Service {
     }
 
     private void onGattDisconnected(long now) {
-        if (gattConnected && !carAudioMonitor.connected()) {
+        if (gattConnected && !runtime.carAudioConnected()) {
             maybeArmGattDisconnectLockGrace(now);
         }
         gattConnected = false;
@@ -653,7 +638,7 @@ public final class GenericKeyService extends Service {
         engine.setAclConnected(false, now);
         engine.resetRangingAfterDisconnect(now);
         stopConnectedRssi();
-        if (pendingGattDisconnectLock == null && carAudioMonitor.disconnectedAtElapsedMs() <= 0L) {
+        if (pendingGattDisconnectLock == null && !runtime.hasPendingCarAudioDeparture()) {
             releaseWake();
         }
     }
@@ -669,6 +654,7 @@ public final class GenericKeyService extends Service {
             publishStatus(now);
             return;
         }
+        long evalWall = System.currentTimeMillis();
         var time = LocalDateTime.now();
         var choice = chooseUnlockProfile(time);
         engine.selectPocketPlan(choice);
@@ -678,7 +664,7 @@ public final class GenericKeyService extends Service {
             manualDispatchSeq = app.actions.nonProximityDispatchSeq();
             manualOverride = true;
             clearGattDisconnectLockGrace();
-            carAudioMonitor.clearPendingDisconnect();
+            runtime.clearCarAudioDeparture();
             refreshCoordinator.resetAll();
             var inProgress = engine.observed();
             if (inProgress != null) engine.recordUnlockEnd(inProgress, "其他车控操作已中断本轮解锁");
@@ -697,7 +683,7 @@ public final class GenericKeyService extends Service {
 
         boolean statefulLockMode = app.genericKey.lockMode() == GenericKeyEligibility.LockMode.STATEFUL_SINGLE;
         if (statefulLockMode && app.genericKey.cardState() == GenericKeyAutomation.CardState.READY) {
-            var snapshot = observeCurrentWidgetSnapshot(System.currentTimeMillis());
+            var snapshot = observeCurrentWidgetSnapshot(evalWall);
             if (snapshot.state() == KeyLockRefreshCoordinator.LockState.LOCKED) {
                 runtime.arbiter.observeLocked(snapshot.observedWallMs());
             }
@@ -718,8 +704,7 @@ public final class GenericKeyService extends Service {
         if (watch) engine.updatePocketCover(pocket.coveredSince());
         else engine.clearPocketApproach();
         if (statefulLockMode && engine.pocketUnlockDispatchWall() > 0L) {
-            long wall = System.currentTimeMillis();
-            engine.updatePocketDepartureEvidence(pocketLockEvidence(wall), wall);
+            engine.updatePocketDepartureEvidence(pocketLockEvidence(evalWall), evalWall);
         }
 
         var proposal = engine.nextProposal(now);
@@ -727,13 +712,7 @@ public final class GenericKeyService extends Service {
                 && proposal != null && proposal.direction() == ControlDirection.UNLOCK) {
             proposal = null;
         }
-        // In-cabin mislock suppression when associated Car Infotainment/Audio Bluetooth is connected.
-        if (proposal != null && proposal.direction() == ControlDirection.LOCK
-                && GenericKeyCarAudioMonitor.suppressesAutoLock(carAudioMonitor.connected())) {
-            engine.consumeProposal(proposal);
-            clearGattDisconnectLockGrace();
-            proposal = null;
-        }
+        proposal = runtime.filterProposalForInCabinAudio(proposal, this::clearGattDisconnectLockGrace);
 
         var previous = engine.observed();
         String ended = engine.observeProposal(proposal, now);
@@ -742,7 +721,7 @@ public final class GenericKeyService extends Service {
         }
 
         if (proposal != null) {
-            evaluateProposal(proposal, now);
+            evaluateProposal(proposal, now, evalWall);
         } else {
             refreshCoordinator.clearProposalOnly();
             if (statefulLockMode && !app.washMode.blocked() && !runtime.arbiter.blockUnlock()) {
@@ -757,7 +736,7 @@ public final class GenericKeyService extends Service {
                 || engine.observed() != null
                 || (gattConnected && connectedRssi != null && connectedRssi.measuring())
                 || pendingGattDisconnectLock != null
-                || carAudioMonitor.disconnectedAtElapsedMs() > 0L) {
+                || runtime.hasPendingCarAudioDeparture()) {
             keepAwakeForRanging(now);
         } else {
             releaseWake();
@@ -765,7 +744,7 @@ public final class GenericKeyService extends Service {
         publishStatus(now);
     }
 
-    private void evaluateProposal(GalaxyProximityPolicy.Proposal proposal, long now) {
+    private void evaluateProposal(GalaxyProximityPolicy.Proposal proposal, long now, long dispatchWall) {
         MiHomeNotificationListener.recoverIfNeeded(app);
         var card = app.genericKey.cardState();
         if (awaitingSameCardRefresh(card)) {
@@ -775,9 +754,8 @@ public final class GenericKeyService extends Service {
         }
         if (card != GenericKeyAutomation.CardState.READY) return;
         ControlDirection direction = proposal.direction();
-        if (direction == ControlDirection.LOCK && GenericKeyCarAudioMonitor.suppressesAutoLock(carAudioMonitor.connected())) {
+        if (direction == ControlDirection.LOCK && runtime.suppressesAutoLockForInCabinAudio()) {
             refreshCoordinator.resetAll();
-            engine.consumeProposal(proposal);
             return;
         }
         if (manualOverride || (direction == ControlDirection.LOCK ? !lockChoiceStillMatches()
@@ -800,7 +778,6 @@ public final class GenericKeyService extends Service {
         }
 
         boolean stateful = app.genericKey.lockMode() == GenericKeyEligibility.LockMode.STATEFUL_SINGLE;
-        long dispatchWall = System.currentTimeMillis();
         ProximityMonitorRuntime.WidgetSnapshot snapshot = stateful
                 ? observeCurrentWidgetSnapshot(dispatchWall)
                 : ProximityMonitorRuntime.WidgetSnapshot.UNKNOWN;
@@ -838,19 +815,19 @@ public final class GenericKeyService extends Service {
         boolean staleUnlockFallback = stateful && direction == ControlDirection.UNLOCK && widgetStaleAllowed
                 && (allowInferredStaleUnlock || needsStaleUnlockFallback(proposal, dispatchWall, now));
 
+        LocalDateTime evalTime = LocalDateTime.now();
         var result = app.actions.executeGenericAutoLock(
                 requestedRun,
                 direction,
                 stateful && (proposal.approachFallback() || proposal.pocketUnlock() || proposal.pocketResume() || proposal.lateConnection()),
-                stateful ? proposal.minimumLockObservedAt(dispatchWall, SystemClock.elapsedRealtime()) : 0L,
-                () -> eligible(proposal) && hasPocketDepartureEvidence(proposal, stateful)
-                        && engine.isProposalValid(direction, run.id(), SystemClock.elapsedRealtime(),
-                        proposal, LocalDateTime.now()),
+                stateful ? proposal.minimumLockObservedAt(dispatchWall, now) : 0L,
+                () -> eligible(proposal, now) && hasPocketDepartureEvidence(proposal, stateful, dispatchWall)
+                        && engine.isProposalValid(direction, run.id(), now, proposal, evalTime),
                 () -> app.genericKey.current(requestedRun) && run == requestedRun && engine == requestedEngine
                         && selectionRevision == profiles.selectionRevision()
                         && chargingSequence == runtime.chargingSuppressions()
                         && dispatchSequence == app.actions.nonProximityDispatchSeq()
-                        && eligible(proposal)
+                        && eligible(proposal, SystemClock.elapsedRealtime())
                         && canConfirmProposal(proposal, rangingRevision, departureDbm, widgetStaleAllowed,
                                 allowInferredStaleUnlock, stateful),
                 widgetStaleAllowed,
@@ -905,7 +882,7 @@ public final class GenericKeyService extends Service {
             engine.suppressPocketVisit(SystemClock.elapsedRealtime());
             runtime.arbiter.lockResult("satisfied".equals(result.state()), System.currentTimeMillis(), SystemClock.elapsedRealtime());
             engine.onLocalLockTriggered();
-            carAudioMonitor.clearPendingDisconnect();
+            runtime.clearCarAudioDeparture();
         }
         reportAction(action, result);
         if ((proposal.pocketUnlock() || proposal.pocketResume() || proposal.pocketDeparture() || proposal.lateConnection())
@@ -986,7 +963,7 @@ public final class GenericKeyService extends Service {
 
     private void maybeArmGattDisconnectLockGrace(long now) {
         if (!run.lock() || manualOverride || !app.genericKey.matchesWidget() || vehicleDriving()
-                || carAudioMonitor.connected()) {
+                || runtime.suppressesAutoLockForInCabinAudio()) {
             return;
         }
         var time = LocalDateTime.now();
@@ -1012,7 +989,7 @@ public final class GenericKeyService extends Service {
         if (grace == null) return;
         var time = LocalDateTime.now();
         var currentLock = chooseLockProfile(engine, time, chooseUnlockProfile(time));
-        if (!run.lock() || manualOverride || gattConnected || carAudioMonitor.connected()
+        if (!run.lock() || manualOverride || gattConnected || runtime.suppressesAutoLockForInCabinAudio()
                 || now > grace.deadlineElapsedMs()
                 || app.actions.nonProximityDispatchSeq() != grace.manualDispatchSeq()
                 || app.genericKey.cardState() != GenericKeyAutomation.CardState.READY
@@ -1031,7 +1008,7 @@ public final class GenericKeyService extends Service {
                 () -> !automationBlockedByEnvironment()
                         && pendingGattDisconnectLock == grace && !profiles.pausedByPlug(grace.plan())
                         && app.genericKey.current(requestedRun) && run == requestedRun
-                        && !manualOverride && !gattConnected && !carAudioMonitor.connected()
+                        && !manualOverride && !gattConnected && !runtime.suppressesAutoLockForInCabinAudio()
                         && SystemClock.elapsedRealtime() <= grace.deadlineElapsedMs()
                         && !vehicleDriving(),
                 () -> !automationBlockedByEnvironment()
@@ -1039,7 +1016,7 @@ public final class GenericKeyService extends Service {
                         && app.genericKey.current(requestedRun) && run == requestedRun
                         && selectionRevision == profiles.selectionRevision()
                         && grace.manualDispatchSeq() == app.actions.nonProximityDispatchSeq()
-                        && !gattConnected && !carAudioMonitor.connected()
+                        && !gattConnected && !runtime.suppressesAutoLockForInCabinAudio()
                         && !vehicleDriving(),
                 false,
                 true,
@@ -1061,36 +1038,22 @@ public final class GenericKeyService extends Service {
             engine.suppressPocketVisit(SystemClock.elapsedRealtime());
             runtime.arbiter.lockResult("satisfied".equals(result.state()), System.currentTimeMillis(), SystemClock.elapsedRealtime());
             engine.onLocalLockTriggered();
+            runtime.clearCarAudioDeparture();
         }
         reportAction("离车断连上锁", result);
     }
 
     private void evaluateCarAudioDepartureAssist(long now) {
-        long disconnectedAt = carAudioMonitor.disconnectedAtElapsedMs();
-        if (disconnectedAt <= 0L) return;
-        boolean bleFreshNear = GenericKeyCarAudioMonitor.isBleNearRecently(lastBleNearAt, now)
-                && (!engine.sampleFresh(now)
-                        || engine.activePolicy(ControlDirection.LOCK).signalBand() != GalaxyProximityPolicy.Band.FAR);
-        GenericKeyCarAudioMonitor.DepartureDecision decision = GenericKeyCarAudioMonitor.evaluateDeparture(
-                run.lock() && !manualOverride && !runtime.arbiter.home(),
-                carAudioMonitor.connected(),
-                disconnectedAt,
-                now,
-                bleFreshNear);
+        if (pendingGattDisconnectLock != null) return;
+        GenericKeyCarAudioMonitor.DepartureDecision decision = runtime.evaluateCarAudioDeparture(
+                run.lock(), manualOverride, engine, true, now);
         switch (decision) {
-            case NONE -> {
-                carAudioMonitor.clearPendingDisconnect();
-                carAudioDisconnectRefreshInFlight = false;
-                carAudioDisconnectRefreshFailed = false;
-            }
+            case NONE -> runtime.clearCarAudioDeparture();
             case WAIT_FOR_GRACE -> {
                 // Keep wake lock active via tick until 10s grace elapses.
             }
             case HANDOFF_TO_BLE_NEAR -> {
-                // BLE is actively advertising near the vehicle; hand off to normal BLE departure ranging.
-                carAudioMonitor.clearPendingDisconnect();
-                carAudioDisconnectRefreshInFlight = false;
-                carAudioDisconnectRefreshFailed = false;
+                runtime.clearCarAudioDeparture();
                 app.appendEvent("车机蓝牙断连", "检测到蓝牙钥匙仍在近场，交由近距远离测距接管上锁", false);
             }
             case TRIGGER_DEPARTURE_LOCK -> {
@@ -1099,10 +1062,10 @@ public final class GenericKeyService extends Service {
                 if (lockPlan == null || profiles.pausedByPlug(lockPlan)
                         || app.genericKey.cardState() != GenericKeyAutomation.CardState.READY
                         || vehicleDriving()) {
-                    carAudioMonitor.clearPendingDisconnect();
+                    runtime.clearCarAudioDeparture();
                     return;
                 }
-                if (carAudioDisconnectRefreshInFlight) return;
+                if (runtime.carAudioRefreshInFlight()) return;
                 var requestedRun = run;
                 long selectionRevision = profiles.selectionRevision();
                 long expectedManualSeq = app.actions.nonProximityDispatchSeq();
@@ -1112,11 +1075,11 @@ public final class GenericKeyService extends Service {
                         false,
                         0L,
                         () -> !automationBlockedByEnvironment()
-                                && !carAudioMonitor.connected()
+                                && !runtime.suppressesAutoLockForInCabinAudio()
                                 && app.genericKey.current(requestedRun) && run == requestedRun
                                 && !manualOverride && !vehicleDriving(),
                         () -> !automationBlockedByEnvironment()
-                                && !carAudioMonitor.connected()
+                                && !runtime.suppressesAutoLockForInCabinAudio()
                                 && app.genericKey.current(requestedRun) && run == requestedRun
                                 && selectionRevision == profiles.selectionRevision()
                                 && expectedManualSeq == app.actions.nonProximityDispatchSeq()
@@ -1126,19 +1089,16 @@ public final class GenericKeyService extends Service {
                         false);
                 if ("waiting".equals(result.state())) return;
                 if ("readback".equals(result.state())) {
-                    if (!carAudioDisconnectRefreshFailed) {
-                        carAudioDisconnectRefreshInFlight = true;
+                    if (runtime.canStartCarAudioRefresh()) {
+                        runtime.beginCarAudioRefresh();
                         app.actions.refresh((state, note) -> {
-                            carAudioDisconnectRefreshInFlight = false;
-                            carAudioDisconnectRefreshFailed = !"refreshed".equals(state);
+                            runtime.finishCarAudioRefresh("refreshed".equals(state));
                             if (app.genericKey.current(requestedRun) && run == requestedRun) scheduleNow();
                         });
                     }
                     return;
                 }
-                carAudioMonitor.clearPendingDisconnect();
-                carAudioDisconnectRefreshInFlight = false;
-                carAudioDisconnectRefreshFailed = false;
+                runtime.clearCarAudioDeparture();
                 if ("dispatched".equals(result.state()) || "satisfied".equals(result.state())) {
                     engine.suppressPocketVisit(SystemClock.elapsedRealtime());
                     runtime.arbiter.lockResult("satisfied".equals(result.state()),
@@ -1167,13 +1127,13 @@ public final class GenericKeyService extends Service {
             status = "解锁时段即将开始 · 正在提前扫描";
         } else if (awaitingSameCardRefresh(app.genericKey.cardState())) {
             status = "等待" + app.brand.name + "小组件回传车况";
-        } else if (carAudioMonitor.connected()) {
-            status = "车机蓝牙已连接 · 在车防误锁生效中";
+        } else if (runtime.carAudioConnected()) {
+            status = ProximityMonitorRuntime.CAR_AUDIO_IN_CABIN_STATUS;
             if (fresh) {
                 status += "\n" + BluetoothKeyDisplay.distanceStatus(engine, now, false, unlockInWindow);
             }
-        } else if (carAudioMonitor.disconnectedAtElapsedMs() > 0L) {
-            status = "车机蓝牙刚断开 · 正在确认离车补锁条件";
+        } else if (runtime.hasPendingCarAudioDeparture()) {
+            status = ProximityMonitorRuntime.CAR_AUDIO_DISCONNECTED_VERIFYING_STATUS;
         } else if (fresh) {
             status = BluetoothKeyDisplay.distanceStatus(engine, now, run.lock(), unlockInWindow);
         } else if (gattConnected) {
@@ -1195,10 +1155,8 @@ public final class GenericKeyService extends Service {
             details.append("\n上锁方案 · ").append(BluetoothKeyDisplay.planMatchStatus(ControlDirection.LOCK,
                     true, profiles, chooseLockProfile(engine, time, choice), runtime.location(), this, time));
         }
-        GenericKeyProfile boundProfile = app.genericKey.profile();
-        if (boundProfile.hasCarAudio()) {
-            details.append("\n关联车机 · ").append(carAudioMonitor.connected() ? "已连接（防车内误锁）" : "未连接");
-        }
+        String carAudioDetail = runtime.carAudioBindingDetailLine(app.genericKey.profile().carAudioAddress());
+        if (!carAudioDetail.isEmpty()) details.append('\n').append(carAudioDetail);
         if (!broadcast.error().isEmpty()) {
             details.append('\n').append(broadcast.error());
         }
@@ -1380,18 +1338,17 @@ public final class GenericKeyService extends Service {
         return choice != null && choice.equals(chooseLockProfile(engine, time, chooseUnlockProfile(time)));
     }
 
-    private boolean eligible(GalaxyProximityPolicy.Proposal proposal) {
+    private boolean eligible(GalaxyProximityPolicy.Proposal proposal, long nowElapsedMs) {
         ControlDirection direction = proposal.direction();
-        long now = SystemClock.elapsedRealtime();
         return !app.washMode.active()
                 && !automationBlockedByEnvironment()
                 && !runtime.arbiter.home()
                 && (direction == ControlDirection.LOCK || (!app.washMode.blocked() && !runtime.arbiter.blockUnlock()))
-                && (direction != ControlDirection.LOCK || !carAudioMonitor.connected())
+                && (direction != ControlDirection.LOCK || !runtime.suppressesAutoLockForInCabinAudio())
                 && app.genericKey.current(run) && run.enabled(direction) && !manualOverride
                 && (!(proposal.pocketUnlock() || proposal.pocketResume() || proposal.lateConnection())
                         || manualDispatchSeq == app.actions.nonProximityDispatchSeq())
-                && engine.sampleFresh(now) && !vehicleDriving()
+                && engine.sampleFresh(nowElapsedMs) && !vehicleDriving()
                 && (direction == ControlDirection.LOCK ? lockChoiceStillMatches() : unlockChoiceStillMatches(proposal.pocketUnlock()));
     }
 
@@ -1414,10 +1371,9 @@ public final class GenericKeyService extends Service {
                 : new GalaxyKeyLockDeliveryPolicy.LockEvidence(true, check.locked(), check.observedAt());
     }
 
-    private boolean hasPocketDepartureEvidence(GalaxyProximityPolicy.Proposal proposal, boolean stateful) {
+    private boolean hasPocketDepartureEvidence(GalaxyProximityPolicy.Proposal proposal, boolean stateful, long wall) {
         if (!proposal.pocketDeparture()) return true;
         if (!stateful) return manualDispatchSeq == app.actions.nonProximityDispatchSeq();
-        long wall = System.currentTimeMillis();
         return manualDispatchSeq == app.actions.nonProximityDispatchSeq()
                 && GalaxyKeyLockDeliveryPolicy.confirmsUnlockedAfter(
                         pocketLockEvidence(wall, null), engine.pocketUnlockDispatchWall(), wall);
@@ -1513,7 +1469,7 @@ public final class GenericKeyService extends Service {
             engine.suspendAutomation(now);
             refreshCoordinator.resetAll();
             clearGattDisconnectLockGrace();
-            carAudioMonitor.clearPendingDisconnect();
+            runtime.clearCarAudioDeparture();
             if (pocket != null) pocket.reset();
             stopConnectedRssi();
             if (broadcast != null) broadcast.pause(GalaxyProximity.ScanState.PAUSED);
@@ -1533,8 +1489,6 @@ public final class GenericKeyService extends Service {
 
     private void endRanging() {
         runtime.stopEnvironmentObservers(this);
-        carAudioMonitor.stop(this);
-        monitoredCarAudioAddress = "";
         main.removeCallbacks(tick);
         if (pocket != null) pocket.reset();
         if (app != null && app.genericKey != null) app.genericKey.setMonitorObserver(null);

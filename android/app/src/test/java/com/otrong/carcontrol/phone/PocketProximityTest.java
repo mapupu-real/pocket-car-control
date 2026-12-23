@@ -270,6 +270,24 @@ public class PocketProximityTest {
         assertTrue(rig.engine.nextProposal(rig.now).pocketUnlock());
     }
 
+    @Test public void pocketDepartureHonorsResilientSampleAgeWindowInsteadOfHardcodedThreeSeconds() {
+        var rig = new Ranging(true, GalaxyProximityPolicy.Tuning.VEHICLE_RESILIENT);
+        rig.engine.markPocketUnlocked(rig.approach(), rig.now, DISPATCH_WALL, false);
+        rig.send(-83, 6);
+        rig.confirmAt(DISPATCH_WALL + 1);
+
+        // Feed departure samples spaced 3.8s apart (> 3s DEFAULT SAMPLE_AGE_MS, <= 5s VEHICLE_RESILIENT sampleAgeMs)
+        for (int i = 0; i < 4; i++) {
+            rig.now += 3_800L;
+            var sample = new CarTransport.Sample("bound", -91, rig.now, rig.now, rig.source);
+            assertTrue(rig.engine.recordSample(sample, true, true, true, () -> rig.choice));
+        }
+        var lock = rig.engine.nextProposal(rig.now + 4_500L);
+        assertNotNull(lock);
+        assertTrue(lock.pocketDeparture());
+        assertTrue(rig.engine.isProposalValid(ControlDirection.LOCK, 1L, rig.now + 4_500L, lock, LocalDateTime.now()));
+    }
+
     private static final class Ranging {
         final CarProximityEngine engine;
         long coveredAt;

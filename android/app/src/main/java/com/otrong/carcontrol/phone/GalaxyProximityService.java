@@ -69,8 +69,6 @@ public final class GalaxyProximityService extends Service {
     private final KeyReconnectDiscovery reconnectDiscovery = new KeyReconnectDiscovery();
     private final VehicleBeaconVerifier vehicleBeacons = new VehicleBeaconVerifier();
     private final GalaxyKeyWakePolicy.Backoff wakeBackoff = new GalaxyKeyWakePolicy.Backoff();
-    private final GenericKeyCarAudioMonitor carAudioMonitor = new GenericKeyCarAudioMonitor();
-    private String monitoredCarAudioAddress = "";
     private final BroadcastReceiver keyLinkReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { onKeyLinkChanged(intent); }
     };
@@ -398,7 +396,8 @@ public final class GalaxyProximityService extends Service {
             wakeForegroundRevision = app.phoneForegroundRevision();
             wakeBackoff.reset();
         }
-        return callback != null && wakeBackoff.ready(SystemClock.elapsedRealtime())
+        return callback != null && !runtime.carAudioConnected()
+                && wakeBackoff.ready(SystemClock.elapsedRealtime())
                 && !engine.unlockPathChosenThisApproach() && hasWakeAuthorization(localNow);
     }
 
@@ -923,6 +922,7 @@ public final class GalaxyProximityService extends Service {
         runtime.arbiter.sample(source.name(), rssi, liveUnlock == null ? GalaxyUnlockProfiles.DEFAULT_DBM : liveUnlock.dbm(), at, now);
         if (!engine.recordSample(sample, !runtime.arbiter.home() && lockChoice != null, unlock, source == SampleSource.CONNECTION,
                 automationBlockedByEnvironment(), () -> liveUnlock)) return;
+        runtime.observeBleNearForCarAudio(rssi, engine.farDbm(), at);
         if (runtime.arbiter.home()) return;
         quickNoticeRssi.receive(rssi, at, now);
         if (washPhase == GalaxyWashMode.WAIT_FOR_EXIT && at >= washSampleFloor && quickNoticeRssi.sustainedFarAt(now)) {
@@ -964,6 +964,7 @@ public final class GalaxyProximityService extends Service {
         if (pocketManualSequence != sequence) {
             pocketManualSequence = sequence;
             clearDisconnectLockGrace();
+            runtime.clearCarAudioDeparture();
             engine.stopWaitingForOfficialLock();
             engine.suppressPocketVisit(SystemClock.elapsedRealtime());
             ControlDirection manualDir = app.actions.lastNonProximityLockDirection();
@@ -987,14 +988,7 @@ public final class GalaxyProximityService extends Service {
 
     private void syncCarAudioMonitor(long now) {
         String target = proximity == null ? "" : proximity.carAudioAddress();
-        if (!Objects.equals(monitoredCarAudioAddress, target)) {
-            carAudioMonitor.stop(this);
-            monitoredCarAudioAddress = target;
-            if (!target.isEmpty()) {
-                carAudioMonitor.start(this, main, target, this::requestEvaluation);
-            }
-        }
-        carAudioMonitor.pollNow(now);
+        runtime.syncCarAudio(this, main, target, this::requestEvaluation, now);
     }
 
     private void resetDistanceEvidence() {
@@ -1267,6 +1261,7 @@ public final class GalaxyProximityService extends Service {
             GalaxyKeyBridge.unbindKeepAlive(this);
             preScan.clear();
             clearDisconnectLockGrace();
+            runtime.clearCarAudioDeparture();
             cancelLockRetry();
             refreshCoordinator.resetAll();
             pocket.reset();
@@ -1292,6 +1287,7 @@ public final class GalaxyProximityService extends Service {
                 app,
                 proximity.enabled(ControlDirection.LOCK),
                 pendingDisconnectLock != null || pendingLockRetry != null
+                        || runtime.hasPendingCarAudioDeparture()
                         || (engine.observed() != null && engine.observed().direction() == ControlDirection.LOCK),
                 SystemClock.elapsedRealtime());
         if (env.outcome() == ProximityMonitorRuntime.GateOutcome.PAUSED_CHARGING) {
@@ -1356,13 +1352,15 @@ public final class GalaxyProximityService extends Service {
             checkConnectedKey(unlock, nameRecoveryAllowed, nameRecoveryAllowed || fullNameDiscovery);
         }
         long evalWall = System.currentTimeMillis();
-        engine.onSignalTick(lastEvaluatedAt, hasLiveKeyLink() || keyAcl.recentlyConnected(lastEvaluatedAt),
-                lastAcceptedBroadcastAtMs, evalWall);
+        boolean inVehiclePresence = hasLiveKeyLink() || keyAcl.recentlyConnected(lastEvaluatedAt)
+                || runtime.carAudioConnected();
+        engine.onSignalTick(lastEvaluatedAt, inVehiclePresence, lastAcceptedBroadcastAtMs, evalWall);
         if (proximity.noticeDismissed() && engine.currentlyAbsentForVisit(lastEvaluatedAt)
-                && callback != null && !sampleFresh(lastEvaluatedAt)) {
+                && !inVehiclePresence && callback != null && !sampleFresh(lastEvaluatedAt)) {
             proximity.setNoticeDismissed(false);
         }
-        if (engine.resetAfterSignalLoss(lastEvaluatedAt, this::hasLiveKeyLink)) {
+        if (engine.resetAfterSignalLoss(lastEvaluatedAt,
+                () -> hasLiveKeyLink() || runtime.carAudioConnected())) {
             clearDisconnectLockGrace();
             cancelLockRetry();
             refreshCoordinator.resetAll();
@@ -1381,7 +1379,8 @@ public final class GalaxyProximityService extends Service {
         }
         boolean discoveryBoostActive = discoveryBoost.active(lastEvaluatedAt);
         boolean awayIdle = !discoveryBoostActive && GalaxyKeyPowerSavePolicy.isAwayIdle(
-                screenOn, connectedRssi.connected(), engine.observed() != null || pendingDisconnectLock != null,
+                screenOn, connectedRssi.connected(),
+                engine.observed() != null || pendingDisconnectLock != null || runtime.hasPendingCarAudioDeparture(),
                 lastVehicleActivityAtMs, screenOffSinceMs, lastEvaluatedAt);
         evaluateScanHealth(false, lastEvaluatedAt);
         if (awayIdle || scanRecovery != GalaxyKeyScanHealthPolicy.Action.NONE
@@ -1487,10 +1486,7 @@ public final class GalaxyProximityService extends Service {
         }
         GalaxyProximityPolicy.Proposal proposal = engine.nextProposal(lastEvaluatedAt);
         if ((app.washMode.blocked() || runtime.arbiter.blockUnlock()) && proposal != null && proposal.direction() == ControlDirection.UNLOCK) proposal = null;
-        if (proposal != null && proposal.direction() == ControlDirection.LOCK
-                && GalaxyProximity.shouldSuppressAutoLock(carAudioMonitor.connected())) {
-            proposal = null;
-        }
+        proposal = runtime.filterProposalForInCabinAudio(proposal, this::clearDisconnectLockGrace);
         GalaxyProximityPolicy.Proposal previous = engine.observed();
         String cancelled = engine.observeProposal(proposal, lastEvaluatedAt);
         if (previous != null && !cancelled.isEmpty()) {
@@ -1501,10 +1497,14 @@ public final class GalaxyProximityService extends Service {
             if (!app.washMode.blocked() && !runtime.arbiter.blockUnlock()) maybePreRefreshUnlockCard(unlock, cardState, lastEvaluatedAt);
             evaluatePendingDisconnectLock(lastEvaluatedAt, lock, cardState);
             if (!proximity.current(session)) return;
+            evaluateCarAudioDepartureAssist(lastEvaluatedAt, lock, cardState);
+            if (!proximity.current(session)) return;
             if (pendingDisconnectLock != null) {
                 showStatus("离开自动上锁 · 正在复核断开前车锁");
-            } else if (lock && GalaxyProximity.shouldSuppressAutoLock(carAudioMonitor.connected())) {
-                showStatus("关联车机蓝牙已连接 · 已抑制车内误锁");
+            } else if (lock && runtime.suppressesAutoLockForInCabinAudio()) {
+                showStatus(ProximityMonitorRuntime.CAR_AUDIO_IN_CABIN_STATUS);
+            } else if (lock && runtime.hasPendingCarAudioDeparture()) {
+                showStatus(ProximityMonitorRuntime.CAR_AUDIO_DISCONNECTED_VERIFYING_STATUS);
             } else {
                 showStatus(BluetoothKeyDisplay.distanceStatus(engine, lastEvaluatedAt, lock, unlock));
             }
@@ -1524,10 +1524,13 @@ public final class GalaxyProximityService extends Service {
         if (proximity.current(session)) {
             updateQuickControlNotice(unlock, lock, cardState);
             boolean activeRanging = sampleFresh(lastEvaluatedAt) || connectedRssi.measuring()
-                    || keyAcl.recentlyConnected(lastEvaluatedAt) || pendingDisconnectLock != null;
-            updateWakeLock(activeRanging && !awayIdle, proposal != null || pendingDisconnectLock != null,
+                    || keyAcl.recentlyConnected(lastEvaluatedAt) || pendingDisconnectLock != null
+                    || runtime.carAudioConnected() || runtime.hasPendingCarAudioDeparture();
+            updateWakeLock(activeRanging && !awayIdle,
+                    proposal != null || pendingDisconnectLock != null || runtime.hasPendingCarAudioDeparture(),
                     lastEvaluatedAt);
-            long delay = pendingDisconnectLock != null ? Math.min(TICK_MS, 500L)
+            long delay = (pendingDisconnectLock != null || runtime.hasPendingCarAudioDeparture())
+                    ? Math.min(TICK_MS, 500L)
                     : GalaxyKeyPowerSavePolicy.tickIntervalMs(activeRanging, awayIdle);
             if (!sampleFresh(lastEvaluatedAt) && nextWaitingLinkCheckAt > lastEvaluatedAt) {
                 delay = Math.min(delay, Math.max(1L, nextWaitingLinkCheckAt - lastEvaluatedAt));
@@ -1616,7 +1619,7 @@ public final class GalaxyProximityService extends Service {
             app.note(actionLabel(direction) + "未点按", "当前地点、时段或距离方案已变化", false);
             return;
         }
-        if (!hasLiveKeyLink()) {
+        if (!hasLiveKeyLink() && !(direction == ControlDirection.LOCK && canDispatchDisconnectedLock())) {
             waitFor(direction, "等待系统复核已绑定车机的蓝牙连接");
             return;
         }
@@ -1721,13 +1724,15 @@ public final class GalaxyProximityService extends Service {
         int departureDbm = proposal.pocketDeparture() ? engine.pocketDepartureDbm() : Integer.MAX_VALUE;
         ActionRouter.DispatchResult result = !check.ready()
                 ? new ActionRouter.DispatchResult("blocked", check.reason())
-                : app.actions.executeGalaxyProximityLock(selected, direction, preferNotification, this::hasLiveKeyLink,
+                : app.actions.executeGalaxyProximityLock(selected, direction, preferNotification,
+                        () -> hasLiveKeyLink() || (direction == ControlDirection.LOCK && canDispatchDisconnectedLock()),
                         () -> !app.washMode.active() && !automationBlockedByEnvironment()
+                                && !(direction == ControlDirection.LOCK && runtime.suppressesAutoLockForInCabinAudio())
                                 && !runtime.arbiter.home() && (direction == ControlDirection.LOCK || !app.washMode.blocked() && !runtime.arbiter.blockUnlock())
                                 && supplementalDispatchEvidence(proposal, widgetStaleAllowed, directNotifUnlock,
                                         allowInferredStaleUnlock, notifExplicitlyUnlocked)
                                 && engine.isProposalValid(direction, proximity.revision(),
-                                SystemClock.elapsedRealtime(), proposal, LocalDateTime.now())
+                                lastEvaluatedAt, proposal, LocalDateTime.now())
                          && (direction == ControlDirection.LOCK ? canDispatchLock() : engine.unlockSelectionRevision()
                                 == proximity.unlockProfiles().selectionRevision()
                                  && (proposal.pocketUnlock() ? pocketUnlockRangeValid() : canDispatchUnlock(policy.sensitivity(), LocalDateTime.now()))),
@@ -1753,6 +1758,8 @@ public final class GalaxyProximityService extends Service {
         }
         long noticePostedAt = app.actions.consumeLastNotificationLockPostedAt();
         if (direction == ControlDirection.LOCK && (delivered || "satisfied".equals(result.state()))) {
+            clearDisconnectLockGrace();
+            runtime.clearCarAudioDeparture();
             engine.suppressPocketVisit(postDispatchElapsedMs);
             runtime.arbiter.lockResult("satisfied".equals(result.state()), System.currentTimeMillis(), SystemClock.elapsedRealtime());
             engine.onLocalLockTriggered();
@@ -1841,7 +1848,7 @@ public final class GalaxyProximityService extends Service {
     private void maybeArmDisconnectLockGrace(long now) {
         if (app.washMode.active()) return;
         if (proximity == null || !proximity.enabled(ControlDirection.LOCK) || !app.isArmed()
-                || GalaxyProximity.shouldSuppressAutoLock(carAudioMonitor.connected())) return;
+                || runtime.suppressesAutoLockForInCabinAudio()) return;
         if (ProximityMonitorRuntime.isVehicleDriving(app.widgets, System.currentTimeMillis(), false)) {
             return;
         }
@@ -1864,7 +1871,7 @@ public final class GalaxyProximityService extends Service {
         PendingDisconnectLock grace = pendingDisconnectLock;
         if (grace == null) return;
         if (!lockEnabled || now > grace.deadlineElapsedMs() || !keyAcl.disconnected()
-                || GalaxyProximity.shouldSuppressAutoLock(carAudioMonitor.connected())
+                || runtime.suppressesAutoLockForInCabinAudio()
                 || app.actions.nonProximityDispatchSeq() != grace.manualDispatchSeq()
                 || cardState == GalaxyProximity.SignatureState.CHANGED
                 || proximity.hasConflictingVehicle(selected, false)
@@ -1915,11 +1922,88 @@ public final class GalaxyProximityService extends Service {
         clearDisconnectLockGrace();
         app.actions.consumeLastNotificationLockPostedAt();
         if ("dispatched".equals(result.state()) || "satisfied".equals(result.state())) {
+            runtime.clearCarAudioDeparture();
             engine.suppressPocketVisit(SystemClock.elapsedRealtime());
             runtime.arbiter.lockResult("satisfied".equals(result.state()), System.currentTimeMillis(), SystemClock.elapsedRealtime());
             engine.onLocalLockTriggered();
         }
         finishDispatchOutcome("离车断连自动上锁", result);
+    }
+
+    private void evaluateCarAudioDepartureAssist(long now, boolean lockEnabled,
+                                                 GalaxyProximity.SignatureState cardState) {
+        if (pendingDisconnectLock != null) return;
+        GenericKeyCarAudioMonitor.DepartureDecision decision = runtime.evaluateCarAudioDeparture(
+                lockEnabled, false, engine, hasLiveKeyLink(), now);
+        switch (decision) {
+            case NONE -> runtime.clearCarAudioDeparture();
+            case WAIT_FOR_GRACE -> {
+                // Keep wake lock active via tick until 10s grace elapses.
+            }
+            case HANDOFF_TO_BLE_NEAR -> {
+                runtime.clearCarAudioDeparture();
+                app.note("车机蓝牙断连", "检测到银河钥匙仍在近场，交由近距远离测距接管上锁", false);
+            }
+            case TRIGGER_DEPARTURE_LOCK -> {
+                var lockPlan = chooseLockProfile(LocalDateTime.now());
+                if (lockPlan == null || proximity == null || !proximity.current(session)
+                        || proximity.unlockProfiles().pausedByPlug(lockPlan)
+                        || cardState == GalaxyProximity.SignatureState.CHANGED
+                        || proximity.hasConflictingVehicle(selected, false)
+                        || ProximityMonitorRuntime.isVehicleDriving(app.widgets, System.currentTimeMillis(), false)) {
+                    runtime.clearCarAudioDeparture();
+                    return;
+                }
+                if (cardState != GalaxyProximity.SignatureState.MATCHED
+                        || app.actions.controlPause() != ActionRouter.ControlPause.NONE
+                        || runtime.carAudioRefreshInFlight()) {
+                    return;
+                }
+                boolean preferNotification = lockPlan.preferNotification();
+                ActionRouter.ProximityLockCheck check = app.actions.checkGalaxyProximityLock(
+                        selected, ControlDirection.LOCK, preferNotification);
+                if (check.needsRefresh()) {
+                    if (runtime.canStartCarAudioRefresh()) {
+                        runtime.beginCarAudioRefresh();
+                        app.actions.refresh((state, note) -> {
+                            runtime.finishCarAudioRefresh("refreshed".equals(state));
+                            lastWidgetLockReadAtMs = 0L;
+                            if (proximity != null && proximity.current(session)) requestEvaluation();
+                        });
+                    }
+                    return;
+                }
+                if (!check.ready()) {
+                    runtime.clearCarAudioDeparture();
+                    finishDispatchOutcome("车机蓝牙断连自动上锁",
+                            new ActionRouter.DispatchResult("blocked", check.reason()));
+                    return;
+                }
+                long expectedManualSeq = app.actions.nonProximityDispatchSeq();
+                ActionRouter.DispatchResult result = app.actions.executeGalaxyProximityLock(
+                        selected,
+                        ControlDirection.LOCK,
+                        preferNotification,
+                        () -> proximity != null && proximity.running()
+                                && proximity.matchesAuthorizedCard(selected)
+                                && !proximity.hasConflictingVehicle(selected, false),
+                        () -> !app.washMode.active() && !automationBlockedByEnvironment()
+                                && !runtime.arbiter.home()
+                                && !runtime.suppressesAutoLockForInCabinAudio()
+                                && !proximity.unlockProfiles().pausedByPlug(lockPlan)
+                                && expectedManualSeq == app.actions.nonProximityDispatchSeq());
+                if ("waiting".equals(result.state())) return;
+                runtime.clearCarAudioDeparture();
+                app.actions.consumeLastNotificationLockPostedAt();
+                if ("dispatched".equals(result.state()) || "satisfied".equals(result.state())) {
+                    engine.suppressPocketVisit(SystemClock.elapsedRealtime());
+                    runtime.arbiter.lockResult("satisfied".equals(result.state()),
+                            System.currentTimeMillis(), SystemClock.elapsedRealtime());
+                    engine.onLocalLockTriggered();
+                }
+                finishDispatchOutcome("车机蓝牙断连自动上锁", result);
+            }
+        }
     }
 
     private void updateWakeLock(boolean activeRanging, boolean waiting, long now) {
@@ -2152,6 +2236,15 @@ public final class GalaxyProximityService extends Service {
         return keyAcl.allowsConnectedRssi(false, false);
     }
 
+    private boolean canDispatchDisconnectedLock() {
+        return proximity != null && proximity.current(session)
+                && selected != null && selected == proximity.binding()
+                && proximity.matchesAuthorizedCard(selected)
+                && (connectedRssi == null || !connectedRssi.checkingOriginalBond())
+                && !proximity.hasConflictingVehicle(selected, false)
+                && !proximity.hasConnectedKey(selected.address());
+    }
+
     private boolean hasLiveKeyLink() {
         if (keyAcl.disconnected() || selected != proximity.binding()) return false;
         boolean recovered = sampleSource == SampleSource.CONNECTION && sampleFresh(SystemClock.elapsedRealtime())
@@ -2205,6 +2298,8 @@ public final class GalaxyProximityService extends Service {
         if (proximity.enabled(ControlDirection.LOCK)) details.add("上锁方案 · "
                 + BluetoothKeyDisplay.planMatchStatus(ControlDirection.LOCK, true, proximity.unlockProfiles(),
                 engine.lockProfile(), runtime.location(), this, localTime));
+        String carAudioDetail = runtime.carAudioBindingDetailLine(proximity.carAudioAddress());
+        if (!carAudioDetail.isEmpty()) details.add(carAudioDetail);
         if (runtime.location().locating() && !"正在定位".equals(profile)) details.add("正在定位");
         if (currentPocketChoice() != null) {
             details.add("口袋靠近解锁 · " + pocket.status(now));
@@ -2269,8 +2364,7 @@ public final class GalaxyProximityService extends Service {
         }
         stopRanging();
         hideQuickControlNotice();
-        carAudioMonitor.stop(this);
-        monitoredCarAudioAddress = "";
+        runtime.stopCarAudio(this);
         GalaxyKeyBridge.unbindKeepAlive(this);
         lastVehicleScanResult = null;
         if (proximity != null) proximity.updateTransitions(session, engine.recentTransitions());
@@ -2347,6 +2441,7 @@ public final class GalaxyProximityService extends Service {
         cancelLockRetry();
         refreshCoordinator.resetAll();
         clearDisconnectLockGrace();
+        runtime.clearCarAudioDeparture();
         releaseWakeLock();
         nextWaitingLinkCheckAt = 0;
         scanner = null;

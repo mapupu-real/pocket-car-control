@@ -149,8 +149,60 @@ final class LynkKeyAutomation {
         return raw == null ? "" : raw.trim();
     }
 
+    enum ProposalLinkDecision {
+        PROCEED,
+        HANDOFF_DISCONNECT_LOCK,
+        WAIT_FOR_LINK
+    }
+
     static boolean shouldSuppressAutoLock(boolean carAudioConnected) {
         return GenericKeyCarAudioMonitor.suppressesAutoLock(carAudioConnected);
+    }
+
+    static ProposalLinkDecision evaluateProposalLink(ControlDirection direction,
+                                                     boolean connectedForControl,
+                                                     boolean readyForDisconnectLock) {
+        if (connectedForControl) return ProposalLinkDecision.PROCEED;
+        if (direction == ControlDirection.LOCK && readyForDisconnectLock) {
+            return ProposalLinkDecision.HANDOFF_DISCONNECT_LOCK;
+        }
+        return ProposalLinkDecision.WAIT_FOR_LINK;
+    }
+
+    static boolean isBleNearForCarAudioHandoff(boolean sameVehicle,
+                                               boolean bleNearRecently,
+                                               boolean sampleFresh,
+                                               GalaxyProximityPolicy.Visit lockVisit,
+                                               GalaxyProximityPolicy.Band lockBand) {
+        return ProximityMonitorRuntime.canBleTakeOverCarAudioDeparture(
+                sameVehicle,
+                bleNearRecently ? 1_000L : -1L,
+                1_000L,
+                sampleFresh,
+                lockVisit,
+                lockBand);
+    }
+
+    /**
+     * Evaluates whether a Lynk secondary widget confirmation overlay ("确认上锁车辆？") may be
+     * submitted after the initial lock tap was already dispatched from a verified FAR proposal.
+     *
+     * <p>If the owner keeps walking out of BLE range between the first tap and the confirmation
+     * dialog (either dropping the GATT connection with {@code readyForDisconnectLock} or ceasing
+     * new RSSI reads while still nominally connected), confirmation should proceed rather than
+     * aborting departure lock — whereas a fresh reading showing movement back into MIDDLE/NEAR
+     * aborts confirmation safely.
+     */
+    static boolean canConfirmAutoLockAfterFirstTap(boolean baseSessionAndEnvironmentReady,
+                                                   boolean liveConnectedRangeReady,
+                                                   boolean sampleFresh,
+                                                   boolean readyForDisconnectLock,
+                                                   boolean connectedForControl,
+                                                   GalaxyProximityPolicy.Band currentLockBand) {
+        if (!baseSessionAndEnvironmentReady) return false;
+        if (liveConnectedRangeReady) return true;
+        if (sampleFresh || currentLockBand == GalaxyProximityPolicy.Band.NEAR) return false;
+        return readyForDisconnectLock || connectedForControl;
     }
 
     static GenericKeyProfile.MatchMode defaultPickerMatchMode(String savedName, String savedAddress) {
