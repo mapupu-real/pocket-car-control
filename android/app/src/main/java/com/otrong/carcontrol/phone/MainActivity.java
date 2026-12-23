@@ -149,6 +149,7 @@ public final class MainActivity extends Activity {
     private Button lynkManualMark;
     private Button voiceConfirmation;
     private ThemeClock themeClock;
+    private DemoCockpitController demoCockpit;
     private final ThemeStyles themeStyles = new ThemeStyles();
     private final ThemeDialogs dialogs = new ThemeDialogs(this, themeStyles);
     private FrameLayout homeRoot;
@@ -646,7 +647,16 @@ public final class MainActivity extends Activity {
         addWidget = button(addWidgetLabel, this::bindWidget);
         addWidget.setActivated(true);
         add(setupPanel, addWidget, 12);
+        demoCockpit = new DemoCockpitController(
+                this,
+                app,
+                ui,
+                this::bindWidget,
+                () -> wearableSection.openWearDialStudio(this::updateScreen),
+                this::updateScreen);
+        add(setupPanel, button("体验虚拟演示座驾（免绑卡预览）", () -> demoCockpit.setInlineActive(true)), 8);
         add(screen, setupPanel, 18);
+        add(screen, demoCockpit.homeContainer(), 14);
         add(screen, ledger.homePanel(), 12);
         ledger.setEnabled(settingsController.showsHomeLedger());
 
@@ -1590,7 +1600,8 @@ public final class MainActivity extends Activity {
         cockpitStage.updateStageState(card != null, targetHeight, showCockpit);
         lynkSample.setVisibility(card != null && !showCockpit && app.brand == BrandConfig.LYNKCO
                 ? View.VISIBLE : View.GONE);
-        setupPanel.setVisibility(card == null ? View.VISIBLE : View.GONE);
+        boolean showingDemo = demoCockpit != null && demoCockpit.syncHomeState(card != null);
+        setupPanel.setVisibility(card == null && !showingDemo ? View.VISIBLE : View.GONE);
         if (card == shownWidget && (card == null || card.view.getParent() == widgetContainer)) return;
         widgetContainer.removeAllViews();
         shownWidget = card;

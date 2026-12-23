@@ -159,6 +159,8 @@ final class SettingsPageController {
         LinearLayout homeDisplayGroup = ui.addSettingsGroup(fields, "首页功能展示", 12);
         ui.add(homeDisplayGroup, buildNativeCockpitDisplaySetting(), 5);
         ui.add(homeDisplayGroup, buildLedgerDisplaySetting(), 8);
+        ui.addSettingsRow(homeDisplayGroup, "虚拟演示座驾", "免绑卡沙盒体验原生座舱、四类车况与控车反馈",
+                () -> DemoCockpitController.showPreviewDialog(activity, app, dialogs, ui, null));
         ui.add(homeDisplayGroup, ui.text("按住右侧把手拖动下方功能排序", 13, PhoneUiKit.MUTED, false), 8);
         homeFeatureSettings = new ReorderableRows(activity, scroll, this::moveHomeFeature);
         ui.add(homeDisplayGroup, homeFeatureSettings, 6);
