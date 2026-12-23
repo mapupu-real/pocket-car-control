@@ -22,17 +22,48 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
- * Pure vendor detection, ColorOS (OPPO / OnePlus / realme) background keep-alive jump helpers,
- * one-tap battery optimization exemption requests, and foreground service notification checks.
+ * Pure vendor detection across domestic Android ROM families (Xiaomi HyperOS/MIUI, ColorOS,
+ * vivo OriginOS, Honor MagicOS, Huawei EMUI), background auto-start jump helpers with graceful
+ * App Info fallbacks, one-tap battery optimization exemption requests, and foreground service
+ * notification checks.
  */
 final class VendorKeepAlive {
+    enum RomFamily {
+        GENERIC,
+        XIAOMI_HYPEROS,
+        COLOROS,
+        VIVO_ORIGINOS,
+        HONOR_MAGICOS,
+        HUAWEI_EMUI;
+
+        boolean requiresVendorChecklist() {
+            return this != GENERIC;
+        }
+    }
+
     record ComponentTarget(String packageName, String className) {}
 
     static final String BATTERY_RESTRICTED_HINT_LABEL = "省电策略受限（锁屏易冻结蓝牙）· 设为无限制";
     static final String COLOROS_KEEPALIVE_HINT_LABEL = "ColorOS 后台保活待核对（防锁屏断连）· 点击设置";
+    static final String XIAOMI_KEEPALIVE_HINT_LABEL = "澎湃/MIUI 后台保活待核对（防锁屏断连）· 点击设置";
+    static final String VIVO_KEEPALIVE_HINT_LABEL = "OriginOS 后台保活待核对（防锁屏断连）· 点击设置";
+    static final String HONOR_KEEPALIVE_HINT_LABEL = "荣耀应用启动管理待核对（防锁屏断连）· 点击设置";
+    static final String HUAWEI_KEEPALIVE_HINT_LABEL = "华为应用启动管理待核对（防锁屏断连）· 点击设置";
     static final String FOREGROUND_NOTIFICATION_HINT_LABEL = "常驻通知未开启 · 点击开启防后台断连";
+
     static final String COLOROS_AUTO_START_FALLBACK_TOAST =
             "未直接打开自启动页，请在「手机管家 → 权限隐私 → 自启动」中开启口袋车控";
+    static final String XIAOMI_AUTO_START_FALLBACK_TOAST =
+            "未直接打开自启动页，请在「手机管家 → 应用管理 → 权限 → 自启动」及应用信息「后台自启动」中开启口袋车控";
+    static final String XIAOMI_PERMISSIONS_FALLBACK_TOAST =
+            "请在当前应用信息页打开「权限管理」，开启后台自启动、锁屏显示与后台弹出界面";
+    static final String VIVO_AUTO_START_FALLBACK_TOAST =
+            "未直接打开自启动页，请在「i管家 → 应用管理 → 权限管理 → 自启动」及应用信息「允许后台高耗电」中开启";
+    static final String HONOR_AUTO_START_FALLBACK_TOAST =
+            "未直接打开应用启动管理，请在「系统管家 → 应用启动管理」关闭口袋车控自动管理并手动开启三项开关";
+    static final String HUAWEI_AUTO_START_FALLBACK_TOAST =
+            "未直接打开应用启动管理，请在「手机管家 → 应用启动管理」关闭口袋车控自动管理并手动开启三项开关";
+
     static final String COLOROS_RECENTS_HIDE_WARNING_TOAST =
             "ColorOS 开启隐藏后无法在多任务锁定卡片，更容易被后台冻结清理";
 
@@ -45,7 +76,67 @@ final class VendorKeepAlive {
                     "com.coloros.safecenter.startupapp.StartupAppListActivity")
     );
 
+    static final List<ComponentTarget> XIAOMI_AUTO_START_TARGETS = List.of(
+            new ComponentTarget("com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity")
+    );
+
+    static final List<ComponentTarget> XIAOMI_PERMISSIONS_TARGETS = List.of(
+            new ComponentTarget("com.miui.securitycenter",
+                    "com.miui.permcenter.permissions.PermissionsEditorActivity"),
+            new ComponentTarget("com.miui.securitycenter",
+                    "com.miui.permcenter.permissions.AppPermissionsEditorActivity")
+    );
+
+    static final List<ComponentTarget> VIVO_AUTO_START_TARGETS = List.of(
+            new ComponentTarget("com.vivo.permissionmanager",
+                    "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
+            new ComponentTarget("com.iqoo.secure",
+                    "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"),
+            new ComponentTarget("com.vivo.permissionmanager",
+                    "com.vivo.permissionmanager.activity.PurviewTabActivity"),
+            new ComponentTarget("com.iqoo.secure",
+                    "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity")
+    );
+
+    static final List<ComponentTarget> HONOR_AUTO_START_TARGETS = List.of(
+            new ComponentTarget("com.hihonor.systemmanager",
+                    "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+            new ComponentTarget("com.hihonor.systemmanager",
+                    "com.hihonor.systemmanager.appcontrol.activity.StartupAppControlActivity")
+    );
+
+    static final List<ComponentTarget> HUAWEI_AUTO_START_TARGETS = List.of(
+            new ComponentTarget("com.huawei.systemmanager",
+                    "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+            new ComponentTarget("com.huawei.systemmanager",
+                    "com.huawei.systemmanager.optimize.process.ProtectActivity"),
+            new ComponentTarget("com.huawei.systemmanager",
+                    "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity")
+    );
+
     private VendorKeepAlive() {}
+
+    static RomFamily currentRomFamily() {
+        return detectRomFamily(Build.MANUFACTURER, Build.BRAND);
+    }
+
+    static RomFamily detectRomFamily(String manufacturer, String brand) {
+        if (isColorOsFamily(manufacturer, brand)) return RomFamily.COLOROS;
+        if (matchesAny(manufacturer, brand, "xiaomi", "redmi", "poco", "blackshark")) {
+            return RomFamily.XIAOMI_HYPEROS;
+        }
+        if (matchesAny(manufacturer, brand, "vivo", "iqoo")) {
+            return RomFamily.VIVO_ORIGINOS;
+        }
+        if (matchesAny(manufacturer, brand, "honor")) {
+            return RomFamily.HONOR_MAGICOS;
+        }
+        if (matchesAny(manufacturer, brand, "huawei")) {
+            return RomFamily.HUAWEI_EMUI;
+        }
+        return RomFamily.GENERIC;
+    }
 
     static boolean isColorOsFamily() {
         return isColorOsFamily(Build.MANUFACTURER, Build.BRAND);
@@ -61,32 +152,106 @@ final class VendorKeepAlive {
         return "oppo".equals(token) || "oneplus".equals(token) || "realme".equals(token);
     }
 
+    private static boolean matchesAny(String manufacturer, String brand, String... tokens) {
+        return matchesToken(manufacturer, tokens) || matchesToken(brand, tokens);
+    }
+
+    private static boolean matchesToken(String raw, String... tokens) {
+        if (raw == null) return false;
+        String normalized = raw.trim().toLowerCase(Locale.ROOT);
+        if (normalized.isEmpty()) return false;
+        for (String token : tokens) {
+            if (token.equals(normalized)) return true;
+        }
+        return false;
+    }
+
+    static String vendorDisplayName(RomFamily rom) {
+        return switch (rom == null ? RomFamily.GENERIC : rom) {
+            case XIAOMI_HYPEROS -> "小米澎湃 OS / MIUI";
+            case COLOROS -> "ColorOS（OPPO / 一加 / 真我）";
+            case VIVO_ORIGINOS -> "OriginOS（vivo / iQOO）";
+            case HONOR_MAGICOS -> "荣耀 MagicOS";
+            case HUAWEI_EMUI -> "华为系统";
+            case GENERIC -> "Android 系统";
+        };
+    }
+
+    static List<ComponentTarget> autoStartTargetsFor(RomFamily rom) {
+        return switch (rom == null ? RomFamily.GENERIC : rom) {
+            case COLOROS -> COLOROS_AUTO_START_TARGETS;
+            case XIAOMI_HYPEROS -> XIAOMI_AUTO_START_TARGETS;
+            case VIVO_ORIGINOS -> VIVO_AUTO_START_TARGETS;
+            case HONOR_MAGICOS -> HONOR_AUTO_START_TARGETS;
+            case HUAWEI_EMUI -> HUAWEI_AUTO_START_TARGETS;
+            case GENERIC -> List.of();
+        };
+    }
+
     static boolean isIgnoringBatteryOptimizations(Context context) {
         PowerManager power = context.getSystemService(PowerManager.class);
         return power != null && power.isIgnoringBatteryOptimizations(context.getPackageName());
     }
 
     static String batterySettingsSubtitle(boolean batteryOptimizationExempt, boolean colorOsFamily) {
-        if (colorOsFamily) {
-            return (batteryOptimizationExempt ? "电池优化已豁免" : "电池优化未豁免")
-                    + " · 还需核对自启动与完全允许后台行为";
-        }
-        return batteryOptimizationExempt ? "Android 电池优化已豁免" : "Android 电池优化未豁免";
+        return batterySettingsSubtitle(
+                batteryOptimizationExempt,
+                colorOsFamily ? RomFamily.COLOROS : RomFamily.GENERIC);
+    }
+
+    static String batterySettingsSubtitle(boolean batteryOptimizationExempt, RomFamily rom) {
+        RomFamily family = rom == null ? RomFamily.GENERIC : rom;
+        String prefix = batteryOptimizationExempt ? "电池优化已豁免" : "电池优化未豁免";
+        return switch (family) {
+            case COLOROS -> prefix + " · 还需核对自启动与完全允许后台行为";
+            case XIAOMI_HYPEROS -> prefix + " · 还需核对自启动、后台自启动与锁屏显示";
+            case VIVO_ORIGINOS -> prefix + " · 还需核对自启动与允许后台高耗电";
+            case HONOR_MAGICOS, HUAWEI_EMUI -> prefix + " · 还需核对应用启动管理手动三项";
+            case GENERIC -> batteryOptimizationExempt ? "Android 电池优化已豁免" : "Android 电池优化未豁免";
+        };
     }
 
     static String lockGuideSubtitle(boolean hideFromRecents, boolean colorOsFamily) {
+        return lockGuideSubtitle(hideFromRecents, colorOsFamily ? RomFamily.COLOROS : RomFamily.GENERIC);
+    }
+
+    static String lockGuideSubtitle(boolean hideFromRecents, RomFamily rom) {
+        RomFamily family = rom == null ? RomFamily.GENERIC : rom;
         if (hideFromRecents) {
-            return colorOsFamily ? "请先关闭隐藏（ColorOS 隐藏后无法锁定）" : "请先关闭隐藏";
+            return family == RomFamily.COLOROS ? "请先关闭隐藏（ColorOS 隐藏后无法锁定）" : "请先关闭隐藏";
         }
-        return colorOsFamily ? "多任务点卡片右上角 ⋮ → 锁定" : "在最近任务中锁定应用";
+        return switch (family) {
+            case COLOROS -> "多任务点卡片右上角 ⋮ → 锁定";
+            case XIAOMI_HYPEROS -> "最近任务长按卡片点锁形图标（或手机管家锁定任务）";
+            case VIVO_ORIGINOS -> "最近任务点卡片上方菜单 → 锁定";
+            case HONOR_MAGICOS, HUAWEI_EMUI -> "最近任务下拉口袋车控卡片出现锁头图标";
+            case GENERIC -> "在最近任务中锁定应用";
+        };
     }
 
     static String wearableKeepAliveHintLabel(boolean serviceRunning, boolean batteryOptimizationExempt,
                                              boolean colorOsFamily, boolean colorOsKeepAliveConfirmed) {
+        return wearableKeepAliveHintLabel(
+                serviceRunning,
+                batteryOptimizationExempt,
+                colorOsFamily ? RomFamily.COLOROS : RomFamily.GENERIC,
+                colorOsKeepAliveConfirmed);
+    }
+
+    static String wearableKeepAliveHintLabel(boolean serviceRunning, boolean batteryOptimizationExempt,
+                                             RomFamily rom, boolean vendorKeepAliveConfirmed) {
         if (!serviceRunning) return "";
         if (!batteryOptimizationExempt) return BATTERY_RESTRICTED_HINT_LABEL;
-        if (colorOsFamily && !colorOsKeepAliveConfirmed) return COLOROS_KEEPALIVE_HINT_LABEL;
-        return "";
+        RomFamily family = rom == null ? RomFamily.GENERIC : rom;
+        if (!family.requiresVendorChecklist() || vendorKeepAliveConfirmed) return "";
+        return switch (family) {
+            case COLOROS -> COLOROS_KEEPALIVE_HINT_LABEL;
+            case XIAOMI_HYPEROS -> XIAOMI_KEEPALIVE_HINT_LABEL;
+            case VIVO_ORIGINOS -> VIVO_KEEPALIVE_HINT_LABEL;
+            case HONOR_MAGICOS -> HONOR_KEEPALIVE_HINT_LABEL;
+            case HUAWEI_EMUI -> HUAWEI_KEEPALIVE_HINT_LABEL;
+            case GENERIC -> "";
+        };
     }
 
     static String hideFromRecentsSummary(boolean colorOsFamily) {
@@ -166,7 +331,13 @@ final class VendorKeepAlive {
     }
 
     static void openColorOsAutoStart(Activity activity, Consumer<String> toast) {
-        boolean opened = tryLaunchTargets(COLOROS_AUTO_START_TARGETS, target -> {
+        openVendorAutoStart(activity, RomFamily.COLOROS, toast);
+    }
+
+    static void openVendorAutoStart(Activity activity, RomFamily rom, Consumer<String> toast) {
+        RomFamily family = rom == null ? RomFamily.GENERIC : rom;
+        List<ComponentTarget> targets = autoStartTargetsFor(family);
+        boolean opened = !targets.isEmpty() && tryLaunchTargets(targets, target -> {
             try {
                 Intent intent = new Intent()
                         .setComponent(new ComponentName(target.packageName(), target.className()));
@@ -178,7 +349,34 @@ final class VendorKeepAlive {
         });
         if (!opened) {
             openApplicationDetails(activity, toast);
-            toast.accept(COLOROS_AUTO_START_FALLBACK_TOAST);
+            String fallback = switch (family) {
+                case COLOROS -> COLOROS_AUTO_START_FALLBACK_TOAST;
+                case XIAOMI_HYPEROS -> XIAOMI_AUTO_START_FALLBACK_TOAST;
+                case VIVO_ORIGINOS -> VIVO_AUTO_START_FALLBACK_TOAST;
+                case HONOR_MAGICOS -> HONOR_AUTO_START_FALLBACK_TOAST;
+                case HUAWEI_EMUI -> HUAWEI_AUTO_START_FALLBACK_TOAST;
+                case GENERIC -> "";
+            };
+            if (!fallback.isEmpty()) toast.accept(fallback);
+        }
+    }
+
+    static void openXiaomiPermissionsEditor(Activity activity, Consumer<String> toast) {
+        String pkg = activity.getPackageName();
+        boolean opened = tryLaunchTargets(XIAOMI_PERMISSIONS_TARGETS, target -> {
+            try {
+                Intent intent = new Intent("miui.intent.action.APP_PERM_EDITOR")
+                        .setComponent(new ComponentName(target.packageName(), target.className()))
+                        .putExtra("extra_pkgname", pkg);
+                activity.startActivity(intent);
+                return true;
+            } catch (ActivityNotFoundException | SecurityException unavailable) {
+                return false;
+            }
+        });
+        if (!opened) {
+            openApplicationDetails(activity, toast);
+            toast.accept(XIAOMI_PERMISSIONS_FALLBACK_TOAST);
         }
     }
 

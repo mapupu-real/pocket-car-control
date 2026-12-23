@@ -37,10 +37,15 @@
         <package android:name="com.zeekrlife.mobile" />
         <package android:name="com.lynkco.customer" />
         <package android:name="com.xiaomi.smarthome" />
+        <package android:name="com.miui.securitycenter" />
         <package android:name="com.coloros.shortcuts" />
         <package android:name="com.oplus.safecenter" />
         <package android:name="com.coloros.safecenter" />
         <package android:name="com.coloros.oppoguardelf" />
+        <package android:name="com.vivo.permissionmanager" />
+        <package android:name="com.iqoo.secure" />
+        <package android:name="com.hihonor.systemmanager" />
+        <package android:name="com.huawei.systemmanager" />
         <package android:name="com.otrong.carcontrol.installer" />
     </queries>
 

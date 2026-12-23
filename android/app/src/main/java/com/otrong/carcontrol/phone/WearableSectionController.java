@@ -489,9 +489,10 @@ final class WearableSectionController {
                 VendorKeepAlive.isWearNotificationBlocked(activity, wearActive)
                         ? View.VISIBLE : View.GONE);
         boolean batteryExempt = VendorKeepAlive.isIgnoringBatteryOptimizations(activity);
+        VendorKeepAlive.RomFamily currentRom = VendorKeepAlive.currentRomFamily();
         String keepAliveLabel = VendorKeepAlive.wearableKeepAliveHintLabel(
                 serviceRunning, batteryExempt,
-                VendorKeepAlive.isColorOsFamily(), app.colorOsKeepAliveConfirmed());
+                currentRom, app.vendorKeepAliveConfirmed(currentRom));
         if (!keepAliveLabel.isEmpty()) {
             batteryKeepAliveHint.setText(keepAliveLabel);
             batteryKeepAliveHint.setVisibility(View.VISIBLE);
