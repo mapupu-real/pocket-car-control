@@ -295,8 +295,7 @@ enum WearableProfile {
                     "「S5」易与「Watch 5」混淆：Watch S5 为 B 类 Vela 普通 RPK（蓝牙直装，待验证），Watch 5 为 A 类安卓手表 APK（无线 ADB）。请二选一：",
                     List.of(WATCH_S5, WATCH_5));
         }
-        if (normalized.matches(".*(手环|band)8(标准版|nfc版?)?$") && !normalized.contains("pro")) {
-        if (normalized.matches(".*(手环|band)8(标准版|nfc)?$")
+        if (normalized.matches(".*(手环|band)8(标准版|nfc版?)?$")
                 && !normalized.contains("pro")
                 && !normalized.contains("huawei") && !normalized.contains("华为")) {
             return new DisambiguationHint(
