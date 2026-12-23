@@ -61,6 +61,14 @@ public final class ThemeDialogs {
         return miuixBottomSheetEnabled;
     }
 
+    public boolean isDay() {
+        return styles.isDay();
+    }
+
+    public static boolean isDayPalette(ThemeStyles.Palette palette) {
+        return palette == ThemeStyles.DAY || palette == MIUIX_DAY;
+    }
+
     public Context context() {
         return styles.dialogContext(owner);
     }
@@ -90,7 +98,7 @@ public final class ThemeDialogs {
         container.setPadding(dp(22), dp(10), dp(22), dp(10));
 
         View handle = new View(context);
-        handle.setBackground(rounded(colors == MIUIX_DAY ? 0x2611141C : 0x38FFFFFF, 99));
+        handle.setBackground(rounded(isDayPalette(colors) ? 0x2611141C : 0x38FFFFFF, 99));
         handle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(38), dp(4));
         handleLp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -131,7 +139,7 @@ public final class ThemeDialogs {
             if (miuixBottomSheetEnabled) {
                 GradientDrawable sheetBg = rounded(surface, 28);
                 sheetBg.setStroke(Math.max(1, dp(1)),
-                        colors == MIUIX_DAY ? 0x1411141C : 0x20FFFFFF);
+                        isDayPalette(colors) ? 0x1411141C : 0x20FFFFFF);
                 window.setBackgroundDrawable(sheetBg);
                 window.setDimAmount(0.48f);
                 window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -246,7 +254,7 @@ public final class ThemeDialogs {
         ThemeStyles.Palette colors = palette();
         int fill = primary ? colors.accent() : quiet ? Color.TRANSPARENT : colors.control();
         int ink = primary
-                ? (miuixBottomSheetEnabled || colors == ThemeStyles.DAY ? Color.WHITE : colors.background())
+                ? (miuixBottomSheetEnabled || isDayPalette(colors) ? Color.WHITE : colors.background())
                 : colors.ink();
         button.setTextColor(ink);
         button.setAllCaps(false);

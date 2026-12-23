@@ -19,12 +19,15 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.OvershootInterpolator;
 
+import com.otrong.carcontrol.appearance.ThemeDialogs;
+import com.otrong.carcontrol.appearance.ThemeStyles;
+
 /**
  * Pure-Java Xiaomi HyperOS / MIUIX visual primitives (zero Kotlin, zero Compose, zero 3rd-party dependencies).
  *
  * <p>Provides G2-approximated superellipse ({@code miuix-squircle}) drawables, 46x26dp HyperOS
  * capsule {@code SuperSwitch} track/thumb drawables, HyperOS day/dark/glass color tokens, and
- * non-intercepting {@code 0.96x} spring press feedback compatible with API 28+.
+ * non-intercepting {@code 0.965x} spring press feedback compatible with API 28+.
  */
 final class MiuixUiPrimitives {
     static final float SMOOTHNESS_FACTOR = 0.62f;
@@ -42,6 +45,7 @@ final class MiuixUiPrimitives {
     static final int DARK_INK = 0xFFF3F5F9;
     static final int DARK_MUTED = 0xFF8F98A8;
     static final int DARK_STROKE = 0x16FFFFFF;
+    static final int DARK_BORDER = 0xFF2D3344;
     static final int DARK_SWITCH_OFF = 0xFF363C4A;
 
     // HyperOS Light / Day Wallpaper Tokens (palette == ThemeStyles.DAY)
@@ -52,6 +56,7 @@ final class MiuixUiPrimitives {
     static final int LIGHT_INK = 0xFF11141C;
     static final int LIGHT_MUTED = 0xFF646E80;
     static final int LIGHT_STROKE = 0x12111622;
+    static final int LIGHT_BORDER = 0xFFDCE2EC;
     static final int LIGHT_SWITCH_OFF = 0xFFD6DCE6;
 
     // HyperOS Night Glass Wallpaper Tokens (palette == ThemeStyles.NIGHT)
@@ -62,8 +67,57 @@ final class MiuixUiPrimitives {
     static final int NIGHT_GLASS_INK = 0xFFF4F7FC;
     static final int NIGHT_GLASS_MUTED = 0xFF9BA8BE;
     static final int NIGHT_GLASS_STROKE = 0x22FFFFFF;
+    static final int NIGHT_GLASS_BORDER = 0xFF303C54;
+
+    static final ThemeStyles.Palette PALETTE_DARK = new ThemeStyles.Palette(
+            DARK_BG, DARK_CARD, DARK_TILE, DARK_PRIMARY_TILE,
+            DARK_INK, DARK_MUTED, HYPER_BLUE_DARK, DARK_BORDER);
+
+    static final ThemeStyles.Palette PALETTE_LIGHT = new ThemeStyles.Palette(
+            LIGHT_BG, LIGHT_CARD, LIGHT_TILE, LIGHT_PRIMARY_TILE,
+            LIGHT_INK, LIGHT_MUTED, HYPER_BLUE_DAY, LIGHT_BORDER);
+
+    static final ThemeStyles.Palette PALETTE_NIGHT_GLASS = new ThemeStyles.Palette(
+            NIGHT_GLASS_BG, NIGHT_GLASS_CARD, NIGHT_GLASS_TILE, NIGHT_GLASS_PRIMARY_TILE,
+            NIGHT_GLASS_INK, NIGHT_GLASS_MUTED, HYPER_BLUE_NIGHT_GLASS, NIGHT_GLASS_BORDER);
 
     private MiuixUiPrimitives() {}
+
+    static boolean isDayPalette(ThemeStyles.Palette palette) {
+        return ThemeDialogs.isDayPalette(palette) || palette == PALETTE_LIGHT;
+    }
+
+    static ThemeStyles.Palette paletteFor(ThemeStyles.Palette themePalette) {
+        if (isDayPalette(themePalette)) return PALETTE_LIGHT;
+        if (themePalette == ThemeStyles.NIGHT
+                || themePalette == PALETTE_NIGHT_GLASS
+                || (themePalette != null && themePalette.accent() == HYPER_BLUE_NIGHT_GLASS)) {
+            return PALETTE_NIGHT_GLASS;
+        }
+        return PALETTE_DARK;
+    }
+
+    static int cardStrokeFor(ThemeStyles.Palette themePalette) {
+        if (isDayPalette(themePalette)) return LIGHT_STROKE;
+        if (themePalette == ThemeStyles.NIGHT
+                || themePalette == PALETTE_NIGHT_GLASS
+                || (themePalette != null && themePalette.accent() == HYPER_BLUE_NIGHT_GLASS)) {
+            return NIGHT_GLASS_STROKE;
+        }
+        return DARK_STROKE;
+    }
+
+    static int rippleFor(ThemeStyles.Palette themePalette) {
+        ThemeStyles.Palette resolved = paletteFor(themePalette);
+        return (resolved.accent() & 0x00FFFFFF) | 0x26000000;
+    }
+
+    static int upgradedCardRadiusDp(int requestedDp) {
+        if (requestedDp >= 18) return 23;
+        if (requestedDp == 16) return 20;
+        if (requestedDp == 14) return 18;
+        return requestedDp;
+    }
 
     /**
      * Pure JVM-testable clamped corner radius for G2 squircle geometry.
@@ -108,7 +162,7 @@ final class MiuixUiPrimitives {
     }
 
     /**
-     * Attaches MIUIX {@code 0.96x} spring press feedback without consuming touch events,
+     * Attaches MIUIX {@code 0.965x} spring press feedback without consuming touch events,
      * preserving click, long-click, ripple hotspot, and parent ScrollView interception.
      */
     static void attachSpringPress(View target) {

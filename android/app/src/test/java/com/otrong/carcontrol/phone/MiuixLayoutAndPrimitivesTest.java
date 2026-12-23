@@ -1,5 +1,8 @@
 package com.otrong.carcontrol.phone;
 
+import com.otrong.carcontrol.appearance.ThemeDialogs;
+import com.otrong.carcontrol.appearance.ThemeStyles;
+
 import org.junit.Test;
 
 import java.util.List;
@@ -18,6 +21,28 @@ public final class MiuixLayoutAndPrimitivesTest {
         // Pill clamping when requested radius exceeds half of shortest side
         assertEquals(24f, MiuixUiPrimitives.clampedCornerRadius(200f, 48f, 30f), 0.001f);
         assertEquals(23f * 0.62f, MiuixUiPrimitives.controlArmOffset(23f), 0.001f);
+    }
+
+    @Test
+    public void paletteMapperAndDayDetectionUnifyPrimaryAndSecondaryScreens() {
+        assertEquals(MiuixUiPrimitives.PALETTE_DARK, MiuixUiPrimitives.paletteFor(null));
+        assertEquals(MiuixUiPrimitives.HYPER_BLUE_DARK, MiuixUiPrimitives.paletteFor(null).accent());
+
+        assertEquals(MiuixUiPrimitives.PALETTE_LIGHT, MiuixUiPrimitives.paletteFor(ThemeStyles.DAY));
+        assertEquals(MiuixUiPrimitives.HYPER_BLUE_DAY, MiuixUiPrimitives.paletteFor(ThemeStyles.DAY).accent());
+        assertTrue(MiuixUiPrimitives.isDayPalette(ThemeStyles.DAY));
+        assertTrue(MiuixUiPrimitives.isDayPalette(MiuixUiPrimitives.PALETTE_LIGHT));
+        assertTrue(ThemeDialogs.isDayPalette(ThemeStyles.DAY));
+
+        assertEquals(MiuixUiPrimitives.PALETTE_NIGHT_GLASS, MiuixUiPrimitives.paletteFor(ThemeStyles.NIGHT));
+        assertEquals(MiuixUiPrimitives.HYPER_BLUE_NIGHT_GLASS, MiuixUiPrimitives.paletteFor(ThemeStyles.NIGHT).accent());
+        assertFalse(MiuixUiPrimitives.isDayPalette(ThemeStyles.NIGHT));
+        assertFalse(MiuixUiPrimitives.isDayPalette(null));
+
+        assertEquals(23, MiuixUiPrimitives.upgradedCardRadiusDp(18));
+        assertEquals(23, MiuixUiPrimitives.upgradedCardRadiusDp(20));
+        assertEquals(20, MiuixUiPrimitives.upgradedCardRadiusDp(16));
+        assertEquals(18, MiuixUiPrimitives.upgradedCardRadiusDp(14));
     }
 
     @Test

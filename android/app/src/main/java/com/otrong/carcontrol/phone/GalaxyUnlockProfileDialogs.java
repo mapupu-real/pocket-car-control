@@ -524,7 +524,7 @@ final class GalaxyUnlockProfileDialogs {
         }, null)), 6);
         Button remove = original == null ? null : button("删除方案", null);
         if (remove != null) {
-            remove.setTextColor(dialogs.palette() == ThemeStyles.DAY ? 0xff9f3543 : 0xffffb1b8);
+            remove.setTextColor(dialogs.isDay() ? 0xff9f3543 : 0xffffb1b8);
             add(content, remove, 12);
         }
 

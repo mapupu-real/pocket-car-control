@@ -626,16 +626,13 @@ final class FeedbackDialog {
         btn.setAllCaps(false);
         btn.setTextSize(13f);
         btn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        int textInk = palette == ThemeStyles.DAY ? Color.WHITE : palette.background();
-        btn.setTextColor(textInk);
+        btn.setTextColor(Color.WHITE);
         btn.setMinHeight(dp(activity, 38));
         btn.setMinimumHeight(dp(activity, 38));
         btn.setStateListAnimator(null);
         btn.setPadding(dp(activity, 14), dp(activity, 6), dp(activity, 14), dp(activity, 6));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(activity, 10));
-        bg.setColor(palette.accent());
-        btn.setBackground(bg);
+        btn.setBackground(new MiuixUiPrimitives.SquircleDrawable(palette.accent(), 0, dp(activity, 13), 0f));
+        MiuixUiPrimitives.attachSpringPress(btn);
         return btn;
     }
 
@@ -663,20 +660,16 @@ final class FeedbackDialog {
         for (int i = 0; i < chipViews.size(); i++) {
             TextView chip = chipViews.get(i);
             boolean selected = all[i] == active;
-            GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(dp(activity, 10));
             if (selected) {
-                bg.setColor(palette.accent());
-                int textInk = palette == ThemeStyles.DAY ? Color.WHITE : palette.background();
-                chip.setTextColor(textInk);
+                chip.setTextColor(Color.WHITE);
                 chip.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                chip.setBackground(new MiuixUiPrimitives.SquircleDrawable(palette.accent(), 0, dp(activity, 13), 0f));
             } else {
-                bg.setColor(palette.control());
-                bg.setStroke(dp(activity, 1), palette.border());
                 chip.setTextColor(palette.ink());
                 chip.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
+                chip.setBackground(new MiuixUiPrimitives.SquircleDrawable(
+                        palette.control(), palette.border(), dp(activity, 13), Math.max(1f, dp(activity, 1))));
             }
-            chip.setBackground(bg);
         }
     }
 
