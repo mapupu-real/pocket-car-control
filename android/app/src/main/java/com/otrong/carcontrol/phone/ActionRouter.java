@@ -576,17 +576,17 @@ final class ActionRouter {
     }
 
     /**
-     * Signed MQTT gateway entry. Reuses the existing direction check, master switch, in-flight
+     * Signed BLE gateway entry. Reuses the existing direction check, master switch, in-flight
      * guard and Galaxy dispatch path without changing the voice or brand adapters.
      */
-    void onMqttCommand(String id, CarAction requestedAction, ControlDirection requiredDirection, String label,
+    void onBleCommand(String id, CarAction requestedAction, ControlDirection requiredDirection, String label,
                        java.util.function.Consumer<DispatchResult> reply) {
         if (app.widgets == null) {
             reply.accept(new DispatchResult("blocked", "请先绑定官方小组件"));
             return;
         }
-        if (!app.mqttEnabled()) {
-            reply.accept(new DispatchResult("blocked", "MQTT 网关未启用"));
+        if (!app.bleControlEnabled()) {
+            reply.accept(new DispatchResult("blocked", "BLE 网关未启用"));
             return;
         }
         if (!app.isArmed()) {
@@ -600,7 +600,7 @@ final class ActionRouter {
         CarAction action = resolved.action();
         BrandAdapter.Control control = resolved.control();
         String blocked = voiceBlockedReason(action, control);
-        if (blocked.isEmpty() && mqttDirectionBlocked(requiredDirection, control == null ? null : control.wearDirection())) {
+        if (blocked.isEmpty() && bleControlDirectionBlocked(requiredDirection, control == null ? null : control.wearDirection())) {
             blocked = MiHomeVoice.formatDirectionBlockMessage(app.brand.namespace, requestedAction,
                     requiredDirection, label);
         }
@@ -610,18 +610,18 @@ final class ActionRouter {
         }
         if (blocked.isEmpty() && control != null && control.target() != null
                 && confirmations.confirmationSettings(action, control.target()).voice()) {
-            blocked = "该动作已开启手机二次确认，MQTT 指令未执行";
+            blocked = "该动作已开启手机二次确认，BLE 指令未执行";
         }
         LegacyEntry entry = LegacyEntry.PHONE_WIDGET;
         if (!blocked.isEmpty()) {
             recordDispatch(entry.name(), action.id, "blocked", blocked);
-            Log.i(TAG, "event=dispatch_result id=" + id + " type=mqtt action=" + action.id + " result=blocked");
+            Log.i(TAG, "event=dispatch_result id=" + id + " type=bleControl action=" + action.id + " result=blocked");
             reply.accept(new DispatchResult("blocked", blocked));
             return;
         }
         if (app.brand.controls != null) {
-            confirmLi(app.brand, action, control, entry, app::mqttEnabled, (state, note) -> {
-                Log.i(TAG, "event=dispatch_result id=" + id + " type=mqtt action=" + action.id + " result=" + state);
+            confirmLi(app.brand, action, control, entry, app::bleControlEnabled, (state, note) -> {
+                Log.i(TAG, "event=dispatch_result id=" + id + " type=bleControl action=" + action.id + " result=" + state);
                 reply.accept(new DispatchResult(state, note));
             });
             return;
@@ -631,11 +631,11 @@ final class ActionRouter {
                 ? dispatchOwnerControl(new AuthorizedTarget(entry, null, action, control.target(), null, title))
                 : dispatchControl(new AuthorizedTarget(entry, null, action, control.target(),
                         lynkConfirmation(control.target()), title));
-        Log.i(TAG, "event=dispatch_result id=" + id + " type=mqtt action=" + action.id + " result=" + result.state());
+        Log.i(TAG, "event=dispatch_result id=" + id + " type=bleControl action=" + action.id + " result=" + result.state());
         reply.accept(result);
     }
 
-    static boolean mqttDirectionBlocked(ControlDirection required, ControlDirection actual) {
+    static boolean bleControlDirectionBlocked(ControlDirection required, ControlDirection actual) {
         return required != null && required != actual;
     }
 

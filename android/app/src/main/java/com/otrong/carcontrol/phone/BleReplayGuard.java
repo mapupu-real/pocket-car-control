@@ -10,14 +10,14 @@ import java.util.Map;
  * Bounded in-memory replay cache keyed by both command id and nonce.
  * Serialization lets the gateway keep rejecting within the timestamp window after a process restart.
  */
-final class MqttReplayGuard {
+final class BleReplayGuard {
     static final long TTL_MS = 10 * 60_000L;
     static final int LIMIT = 512;
 
     private final Map<String, Long> seen = new LinkedHashMap<>();
     private Runnable onChange;
 
-    MqttReplayGuard() {}
+    BleReplayGuard() {}
 
     void setOnChange(Runnable onChange) {
         this.onChange = onChange;

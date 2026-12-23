@@ -90,7 +90,7 @@ final class SettingsPageController {
     private TextView batteryStatus;
     private TextView lockGuideStatus;
     private TextView reclaimDiagStatus;
-    private TextView mqttGatewaySetting;
+    private TextView bleControlGatewaySetting;
     private TextView updateVersionStatus;
 
     SettingsPageController(Activity activity, GarageApp app, SharedPreferences homeDisplay,
@@ -222,8 +222,8 @@ final class SettingsPageController {
         reclaimDiagStatus = ui.addSettingsRow(background, "通知监听与受限解锁", "后台重绑或侧载灰开关解锁引导",
                 host::showNotificationKeepAliveGuide);
 
-        LinearLayout gateway = ui.addSettingsGroup(fields, "远程网关", 12);
-        mqttGatewaySetting = ui.addSettingsRow(gateway, "MQTT 网关", "", this::showMqttGatewayDialog);
+        LinearLayout gateway = ui.addSettingsGroup(fields, "蓝牙网关", 12);
+        bleControlGatewaySetting = ui.addSettingsRow(gateway, "BLE 网关", "", this::showBleCoordinatorDialog);
 
         LinearLayout about = ui.addSettingsGroup(fields, AppNotices.SUPPORT_GROUP_TITLE, 12);
         updateVersionStatus = ui.addSettingsRow(about, "检查更新", currentVersionSubtitle(),
@@ -427,71 +427,49 @@ final class SettingsPageController {
         if (updateVersionStatus != null) {
             updateVersionStatus.setText(currentVersionSubtitle());
         }
-        if (mqttGatewaySetting != null && app.mqtt != null) {
-            mqttGatewaySetting.setText(app.mqtt.subtitle());
+        if (bleControlGatewaySetting != null && app.bleControl != null) {
+            bleControlGatewaySetting.setText(app.bleControl.subtitle());
         }
     }
 
-    private void showMqttGatewayDialog() {
-        if (app.mqtt == null) return;
-        MqttGatewayConfig.Values current = app.mqtt.config();
+    private void showBleCoordinatorDialog() {
+        if (app.bleControl == null) return;
+        BleGatewayConfig.Values current = app.bleControl.config();
         ScrollView scroll = new ScrollView(dialogs.context());
         LinearLayout box = ui.column();
         box.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(8));
         scroll.addView(box, new ScrollView.LayoutParams(-1, -2));
-        ui.add(box, ui.text("当前状态：" + app.mqtt.subtitle(), 14, PhoneUiKit.MUTED, false), 0);
-        ui.add(box, ui.text("手机主动连接 MQTT 服务器，订阅 galaxy_e5/cmd，"
-                + "发布 result / state / availability。", 13, PhoneUiKit.MUTED, false), 4);
-
-        Switch enabled = ui.styledSwitch("启用 MQTT 网关");
+        ui.add(box, ui.text("当前状态：" + app.bleControl.subtitle(), 14, PhoneUiKit.MUTED, false), 0);
+        Switch enabled = ui.styledSwitch("启用 BLE 网关");
         enabled.setChecked(current.enabled());
         ui.add(box, enabled, 10);
-        Switch tls = ui.styledSwitch("启用 TLS（请填写证书匹配的域名）");
-        tls.setChecked(current.tls());
-        ui.add(box, tls, 8);
         Switch highRisk = ui.styledSwitch("允许高风险动作（解锁/后备箱）");
         highRisk.setChecked(current.highRisk());
         ui.add(box, highRisk, 8);
-        EditText host = mqttInput(box, "服务器域名或 IP", current.host(), false);
-        EditText port = mqttInput(box, "端口（TLS 通常为 8883）", String.valueOf(current.port()), false);
-        port.setInputType(InputType.TYPE_CLASS_NUMBER);
-        EditText username = mqttInput(box, "MQTT 用户名（留空保留）", "", true);
-        EditText password = mqttInput(box, "MQTT 密码（留空保留）", "", true);
-        EditText secret = mqttInput(box, "共享密钥（留空保留）", "", true);
-        ui.add(box, ui.text("保存后立即按新配置连接；总开关「允许车控」关闭时所有 MQTT 指令都会被拒绝。",
-                12, PhoneUiKit.MUTED, false), 8);
+        EditText secret = bleControlInput(box, "共享密钥（留空保留）", "", true);
 
         AlertDialog dialog = dialogs.builder()
-                .setTitle("MQTT 远程网关")
+                .setTitle("蓝牙网关")
                 .setView(scroll)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("保存", null)
                 .show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            int parsedPort;
-            try {
-                parsedPort = Integer.parseInt(port.getText().toString().trim());
-            } catch (NumberFormatException invalid) {
-                parsedPort = -1;
-            }
-            MqttGatewayConfig.Values next = new MqttGatewayConfig.Values(
-                    enabled.isChecked(), host.getText().toString(), parsedPort,
-                    username.getText().toString().trim().isEmpty() ? current.username() : username.getText().toString(),
-                    password.getText().toString().trim().isEmpty() ? current.password() : password.getText().toString(),
-                    secret.getText().toString().trim().isEmpty() ? current.sharedSecret() : secret.getText().toString(),
-                    highRisk.isChecked(), tls.isChecked());
-            String error = app.mqtt.saveConfig(next);
+            BleGatewayConfig.Values next = new BleGatewayConfig.Values(enabled.isChecked(),
+                    secret.getText().toString().trim().isEmpty() ? current.sharedSecret() : secret.getText().toString().trim(),
+                highRisk.isChecked());
+            String error = app.bleControl.saveConfig(next);
             if (!error.isEmpty()) {
                 Toast.makeText(activity, error, Toast.LENGTH_SHORT).show();
                 return;
             }
             dialog.dismiss();
             updateSettingsSummary();
-            Toast.makeText(activity, app.mqtt.subtitle(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(activity, app.bleControl.subtitle(), Toast.LENGTH_SHORT).show();
         });
     }
 
-    private EditText mqttInput(LinearLayout parent, String hint, String value, boolean secret) {
+    private EditText bleControlInput(LinearLayout parent, String hint, String value, boolean secret) {
         EditText input = new EditText(dialogs.context());
         dialogs.styleInput(input);
         input.setSingleLine(true);

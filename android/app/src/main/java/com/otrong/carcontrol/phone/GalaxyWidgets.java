@@ -259,6 +259,9 @@ class GalaxyWidgets implements BrandAdapter {
 
         @Override public void updateAppWidget(RemoteViews views) {
             long receivedAt = System.currentTimeMillis();
+            if (views != null && android.util.Log.isLoggable("BleWidget", android.util.Log.DEBUG)) {
+                android.util.Log.d("BleWidget", "remote revision=" + (revision+1));
+            }
             super.updateAppWidget(views);
             layout = layoutName(views);
             revision++;
@@ -2419,6 +2422,19 @@ class GalaxyWidgets implements BrandAdapter {
                     ? tree.stalledRefreshTarget(pending.card.view) : refreshButton(pending.card);
             if (button != null) clickRefresh(button);
         }, 4_000L);
+    }
+
+    void refreshForBle(RefreshResult result) {
+        Card card = primary();
+        if (card != null && config == BrandConfig.GALAXY && refresh == null && canBypassMissingRefreshButton()
+                && !hasOfficialConfirmation() && !isConfiguring()) {
+            android.util.Log.d("BleWidget", "provider request");
+            startRefresh(card, REFRESH_TIMEOUT_MS).waiters.add(result);
+            if (!requestProviderWidgetUpdate(card)) finishRefresh("cached", "无刷新入口");
+        } else {
+            android.util.Log.d("BleWidget", "refresh button=" + hasRefreshButton());
+            refresh(result);
+        }
     }
 
     void refresh(RefreshResult result) {

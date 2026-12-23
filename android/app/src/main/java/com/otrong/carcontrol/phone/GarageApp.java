@@ -75,7 +75,7 @@ public final class GarageApp extends Application {
     GalaxyWidgets widgets;
     WearLink link;
     ActionRouter actions;
-    MqttGateway mqtt;
+    BleCoordinator bleControl;
     MiHomeVoiceStatus miHomeVoiceStatus;
     private MiHomeCustomCommands miHomeCustomCommands;
     private GalaxyProximity carKey;
@@ -182,8 +182,8 @@ public final class GarageApp extends Application {
         ProcessExitDiagnostics.inspectOnStartup(this, prefs,
                 (title, detail) -> appendEvent(title, detail, true));
         actions = new ActionRouter(this, prefs, main);
-        mqtt = new MqttGateway(this, prefs);
-        main.post(mqtt::onAppStarted);
+        bleControl = new BleCoordinator(this, prefs);
+        main.post(bleControl::onAppStarted);
         main.post(this::tryResumeWearCommunication);
         if (modules.hasBrand()) {
             widgets = createWidgets();
@@ -205,7 +205,7 @@ public final class GarageApp extends Application {
         var host = ModuleRegistry.openBrand(brand, this, prefs, main, id -> {
             if (generation == widgetGeneration) onWidgetChange(id);
         });
-        host.setImmediateParsePolicy(() -> (mqtt != null && mqtt.online()) || ControlPolicy.shouldParseWidgetImmediately(
+        host.setImmediateParsePolicy(() -> bleControlEnabled() || ControlPolicy.shouldParseWidgetImmediately(
                 screenVisible,
                 host.isConfiguring(),
                 hasDeferredControlAuthorization(),
@@ -510,7 +510,7 @@ public final class GarageApp extends Application {
         return !brand.readOnly() && MiHomeVoice.supported(brand.namespace) && modules.voiceEnabled(source, brand);
     }
     boolean voiceListenerConnected() { return voiceListenerConnected; }
-    boolean mqttEnabled() { return mqtt != null && mqtt.isEnabled(); }
+    boolean bleControlEnabled() { return bleControl != null && bleControl.isEnabled(); }
     void runOnMain(Runnable action) { main.post(action); }
     String oppoTestResult() { return oppoTestResult; }
     String vehicleName() { return vehicleName; }
@@ -1416,7 +1416,7 @@ public final class GarageApp extends Application {
         if (widgets == null) return;
         boolean armed = isArmed() || hasDeferredControlAuthorization();
         boolean keyMonitoringRunning = wantsAnyKeyMonitoring();
-        widgets.setListening(ControlPolicy.shouldListenWidgets(
+        widgets.setListening(bleControlEnabled() || ControlPolicy.shouldListenWidgets(
                 screenVisible, serviceRunning, voiceEnabled() && voiceListenerConnected,
                 keyMonitoringRunning, armed, widgets.isConfiguring()));
     }
@@ -1607,7 +1607,7 @@ public final class GarageApp extends Application {
         actions.onWidgetChange(id);
         tryResumeKeyMonitoring();
         changed();
-        if (mqtt != null) mqtt.publishStateIfActive();
+        if (bleControl != null) bleControl.onWidget();
     }
 
     OfficialAppUpgradeDetector.UpgradeAlert activeOfficialUpgradeAlert() {

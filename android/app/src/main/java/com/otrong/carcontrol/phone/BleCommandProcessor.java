@@ -5,11 +5,11 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
- * Pure admission state machine for MQTT commands.
+ * Pure admission state machine for BLE commands.
  * Order: signature/time/whitelist -> master switch -> replay guard -> dispatch (or TEST receipt).
  * Every rejection finishes before {@link Dispatcher#dispatch} is called, so click count stays zero.
  */
-final class MqttCommandProcessor {
+final class BleCommandProcessor {
     static final String STATUS_DISPATCHED = "dispatched";
     static final String STATUS_REJECTED = "rejected";
     static final String STATUS_UNKNOWN = "unknown";
@@ -25,7 +25,7 @@ final class MqttCommandProcessor {
         boolean test() { return "TEST".equals(action); }
     }
 
-    private final MqttReplayGuard replay;
+    private final BleReplayGuard replay;
     private final Dispatcher dispatcher;
     private final BooleanSupplier masterSwitch;
     private final Runnable onTest;
@@ -34,10 +34,10 @@ final class MqttCommandProcessor {
     private final java.util.Set<String> pending = new java.util.HashSet<>();
     static boolean highRisk(String action) { return "UNLOCK".equals(action) || "TRUNK".equals(action); }
 
-    MqttCommandProcessor(MqttReplayGuard replay, Dispatcher dispatcher, BooleanSupplier masterSwitch, Runnable onTest) {
+    BleCommandProcessor(BleReplayGuard replay, Dispatcher dispatcher, BooleanSupplier masterSwitch, Runnable onTest) {
         this(replay, dispatcher, masterSwitch, onTest, () -> false);
     }
-    MqttCommandProcessor(MqttReplayGuard replay, Dispatcher dispatcher, BooleanSupplier masterSwitch, Runnable onTest, BooleanSupplier highRisk) {
+    BleCommandProcessor(BleReplayGuard replay, Dispatcher dispatcher, BooleanSupplier masterSwitch, Runnable onTest, BooleanSupplier highRisk) {
         this.highRisk = highRisk;
         this.replay = replay;
         this.dispatcher = dispatcher;
@@ -46,7 +46,7 @@ final class MqttCommandProcessor {
     }
 
     void handle(String payload, String sharedSecret, long nowMs, Consumer<Outcome> reply) {
-        MqttProtocol.Verification verified = MqttProtocol.verifyCommand(payload, sharedSecret, nowMs);
+        BleProtocol.Verification verified = BleProtocol.verifyCommand(payload, sharedSecret, nowMs);
         if (!verified.accepted()) {
             reply.accept(new Outcome(verified.id(), "", STATUS_REJECTED, verified.reason()));
             return;
@@ -59,6 +59,10 @@ final class MqttCommandProcessor {
         }
         if (!replay.accept(id, verified.nonce(), nowMs)) {
             reply.accept(new Outcome(id, action, STATUS_REJECTED, "重复的指令 id 或 nonce"));
+            return;
+        }
+        if ("REFRESH".equals(action)) {
+            reply.accept(new Outcome(id, action, STATUS_DISPATCHED, "刷新中"));
             return;
         }
         if ("TEST".equals(action)) {

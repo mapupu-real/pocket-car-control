@@ -10,26 +10,19 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * Pure Java wire contract and verification for the signed MQTT command entry.
+ * Pure Java wire contract and verification for the signed BLE command entry.
  * Keep this class free of Android imports so it can be unit tested on the JVM.
  */
-final class MqttProtocol {
-    static final String TOPIC_CMD = "galaxy_e5/cmd";
-    static final String TOPIC_RESULT = "galaxy_e5/result";
-    static final String TOPIC_STATE = "galaxy_e5/state";
-    static final String TOPIC_AVAILABILITY = "galaxy_e5/availability";
-    static final String AVAILABILITY_ONLINE = "online";
-    static final String AVAILABILITY_OFFLINE = "offline";
-
+final class BleProtocol {
     static final long MAX_CLOCK_SKEW_MS = 30_000L;
-    static final Set<String> ALLOWED_ACTIONS = Set.of("TEST", "CLIMATE", "FIND", "LOCK", "WINDOW_CLOSE", "UNLOCK", "TRUNK", "WINDOW_VENT", "HEAT_ON", "HEAT_OFF");
+    static final Set<String> ALLOWED_ACTIONS = Set.of("REFRESH", "TEST", "CLIMATE", "FIND", "LOCK", "WINDOW_CLOSE", "UNLOCK", "TRUNK", "WINDOW_VENT", "HEAT_ON", "HEAT_OFF");
     /** Known control vocabulary that this gateway deliberately does not expose in v1. */
     static final Set<String> NOT_OPEN_ACTIONS = Set.of("WINDOW_OPEN");
 
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9._-]{1,64}");
     private static final Pattern ACTION = Pattern.compile("[A-Z][A-Z_]{0,31}");
 
-    private MqttProtocol() {}
+    private BleProtocol() {}
 
     record Verification(boolean accepted, String id, String action, String nonce, long timestampMs, String reason) {
         static Verification reject(String id, String reason) {
@@ -70,7 +63,7 @@ final class MqttProtocol {
 
     /**
      * Verifies structure, HMAC signature, clock window and action whitelist.
-     * Replay protection (id/nonce) and the master switch are enforced by {@link MqttCommandProcessor}.
+     * Replay protection (id/nonce) and the master switch are enforced by {@link BleCommandProcessor}.
      */
     static Verification verifyCommand(String payload, String sharedSecret, long nowMs) {
         if (payload == null || payload.trim().isEmpty()) return Verification.reject("", "指令为空");

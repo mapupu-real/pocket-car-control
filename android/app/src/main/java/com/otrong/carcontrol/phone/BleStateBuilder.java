@@ -6,12 +6,12 @@ import org.json.JSONObject;
 import java.util.List;
 import java.util.Map;
 
-/** Builds the retained galaxy_e5/state payload from the parsed widget snapshot. */
-final class MqttStateBuilder {
+/** Builds the BLE state payload from the parsed widget snapshot. */
+final class BleStateBuilder {
     static final List<String> GALAXY_SLOTS = List.of(
             "wgFun1Container", "wgFun2Container", "wgFun3Container", "wgFun4Container");
 
-    private MqttStateBuilder() {}
+    private BleStateBuilder() {}
 
     static String build(VehicleStatus status, Map<CarAction, BrandAdapter.Control> controls,
                         List<String> slots, long publishedAt) {
@@ -20,6 +20,11 @@ final class MqttStateBuilder {
 
     static String build(VehicleStatus status, Map<CarAction, BrandAdapter.Control> controls,
                         List<String> slots, long publishedAt, String requestId) {
+        return build(status, controls, slots, publishedAt, requestId, false);
+    }
+
+    static String build(VehicleStatus status, Map<CarAction, BrandAdapter.Control> controls,
+                        List<String> slots, long publishedAt, String requestId, boolean cached) {
         VehicleStatus current = status == null ? VehicleStatus.EMPTY : status;
         JSONObject root = new JSONObject();
         try {
@@ -38,6 +43,7 @@ final class MqttStateBuilder {
             root.put("widgetUpdatedLabel", current.updatedLabel() == null ? "" : current.updatedLabel());
             root.put("publishedAt", publishedAt);
             root.put("readAt", publishedAt);
+            root.put("cached", cached);
             if (requestId != null) root.put("requestId", requestId);
         } catch (Exception ignored) {
             // JSONObject.put with primitive/null values above cannot fail for valid keys.

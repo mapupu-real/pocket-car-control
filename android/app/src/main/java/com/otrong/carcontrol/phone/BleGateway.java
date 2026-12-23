@@ -16,17 +16,18 @@ final class BleGateway {
     private static final UUID CCC = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Context context;
-    private final MqttGateway gateway;
+    private final BleCoordinator gateway;
     private BluetoothGattServer server;
     private BluetoothLeAdvertiser advertiser;
     private final AdvertiseCallback ads = new AdvertiseCallback() {
         @Override public void onStartFailure(int error) { main.post(BleGateway.this::stop); }
     };
-    BleGateway(Context context, MqttGateway gateway) { this.context=context; this.gateway=gateway; }
+    BleGateway(Context context, BleCoordinator gateway) { this.context=context; this.gateway=gateway; }
+    boolean running() { return server != null; }
     void start() {
         if (server != null) return;
-        if (Build.VERSION.SDK_INT >= 31 && (context.checkSelfPermission("android.permission.BLUETOOTH_ADVERTISE") != 0
-                || context.checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != 0)) return;
+        if (Build.VERSION.SDK_INT >= 31 && (context.checkSelfPermission("android.permission.BLUETOOTH_ADVERTISE") != android.content.pm.PackageManager.PERMISSION_GRANTED
+                || context.checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != android.content.pm.PackageManager.PERMISSION_GRANTED)) return;
         try {
             BluetoothManager manager=context.getSystemService(BluetoothManager.class);
             if (manager == null || manager.getAdapter()==null) return;
@@ -107,7 +108,7 @@ final class BleGateway {
         @SuppressWarnings("deprecation") void send(BluetoothDevice d,BleFrames f) {
             if (f.sending || f.queue.isEmpty() || d.getBondState()!=BluetoothDevice.BOND_BONDED) return;
             byte[] bytes=f.queue.remove();
-            if (Build.VERSION.SDK_INT>=33) f.sending=owner.notifyCharacteristicChanged(d,pipe,false,bytes)==0;
+            if (Build.VERSION.SDK_INT>=33) f.sending=owner.notifyCharacteristicChanged(d,pipe,false,bytes)==BluetoothStatusCodes.SUCCESS;
             else { pipe.setValue(bytes); f.sending=owner.notifyCharacteristicChanged(d,pipe,false); }
             if (!f.sending) peers.remove(d);
         }

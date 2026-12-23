@@ -2,54 +2,37 @@ package com.otrong.carcontrol.phone;
 
 import java.util.Map;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
 
 /** Main-thread only. Invalidate old timers and refresh callbacks on session changes. */
-final class MqttReadback {
+final class BleReadback {
     interface Timer { void after(Runnable task, long ms); }
     private final Timer timer;
-    private final Predicate<String> publish;
-    private final Consumer<Runnable> refresh;
-    private int session, sequence;
-    private boolean active;
-    String action = "";
+    private int sequence;
+    private Runnable check;
+    BleReadback(Timer timer) { this.timer = timer; }
+    void stop() { sequence++; check = null; }
+    void changed() { if (check != null) check.run(); }
 
-    MqttReadback(Timer timer, Predicate<String> publish, Consumer<Runnable> refresh) {
-        this.timer = timer;
-        this.publish = publish;
-        this.refresh = refresh;
+    void request(Consumer<Consumer<Boolean>> trigger, Consumer<Boolean> reply) {
+        var done = new java.util.concurrent.atomic.AtomicBoolean();
+        Consumer<Boolean> finish = fresh -> { if (done.compareAndSet(false, true)) reply.accept(fresh); };
+        timer.after(() -> finish.accept(false), 9500);
+        trigger.accept(finish);
     }
 
-    void stop() { active = false; session++; sequence++; }
-    void start() {
-        stop();
-        active = true;
-        beat(session);
-    }
-    private void beat(int generation) {
-        if (generation != session) return;
-        publish.test(null);
-        timer.after(() -> beat(generation), 60_000);
-    }
-
-    void result(MqttCommandProcessor.Outcome outcome) {
-        if (!active || !MqttCommandProcessor.STATUS_DISPATCHED.equals(outcome.status())) return;
-        int generation = session;
-        if (outcome.test()) {
-            publish.test(outcome.id());
-            return;
-        }
+    void watch(java.util.function.BooleanSupplier flipped, Runnable refresh, Runnable push) {
         int ticket = ++sequence;
-        action = outcome.action();
+        check = () -> {
+            if (ticket == sequence && flipped.getAsBoolean()) { stop(); push.run(); }
+        };
         for (long delay : new long[]{3000, 8000, 15000}) {
             timer.after(() -> {
                 if (ticket != sequence) return;
-                if (publish.test(outcome.id())) { sequence++; return; }
-                refresh.accept(() -> {
-                    if (ticket == sequence && publish.test(outcome.id())) sequence++;
-                });
+                changed();
+                if (ticket == sequence) refresh.run();
             }, delay);
         }
+        timer.after(() -> { if (ticket == sequence) stop(); }, 25000);
     }
 
     static boolean confirmed(String action, Map<CarAction, BrandAdapter.Control> controls) {
