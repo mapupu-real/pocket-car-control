@@ -932,6 +932,139 @@ public final class GarageApp extends Application {
         changed();
     }
 
+    record BackupInventory(int installedPackCount, int customImageCount) {}
+    record BackupRestoreSummary(String activeBrandName, int restoredPackCount, int restoredImageCount) {}
+
+    BackupInventory inspectBackupInventory() {
+        int packs = brandPacks == null ? 0 : brandPacks.installed().size();
+        int images = customCarImages == null ? 0 : customCarImages.listCustomBrandIds().size();
+        return new BackupInventory(packs, images);
+    }
+
+    byte[] exportConfigBackupBytes(SharedPreferences homeDisplayPrefs) throws java.io.IOException {
+        var packItems = new ArrayList<AppConfigBackup.BrandPackItem>();
+        if (brandPacks != null) {
+            for (BrandPack pack : brandPacks.installed()) {
+                byte[] envelope = brandPacks.readInstalledEnvelope(pack.id());
+                if (envelope != null && envelope.length > 0) {
+                    packItems.add(new AppConfigBackup.BrandPackItem(pack.id(), envelope));
+                }
+            }
+        }
+        var imageItems = new ArrayList<AppConfigBackup.CustomImageItem>();
+        if (customCarImages != null) {
+            for (String brandId : customCarImages.listCustomBrandIds()) {
+                byte[] png = customCarImages.readCustomPngBytes(brandId);
+                if (png != null && png.length > 0) {
+                    imageItems.add(new AppConfigBackup.CustomImageItem(brandId, png));
+                }
+            }
+        }
+        return AppConfigBackup.serializeBackup(
+                System.currentTimeMillis(),
+                BuildConfig.VERSION_NAME,
+                BuildConfig.VERSION_CODE,
+                AppConfigBackup.safeAll(prefs),
+                AppConfigBackup.safeAll(lynkPlanPreferences()),
+                AppConfigBackup.safeAll(genericPlanPreferences()),
+                AppConfigBackup.safeAll(homeDisplayPrefs),
+                packItems,
+                imageItems);
+    }
+
+    BackupRestoreSummary importConfigBackupBytes(byte[] rawBytes, SharedPreferences homeDisplayPrefs)
+            throws java.io.IOException {
+        AppConfigBackup.ParsedBackup parsed = AppConfigBackup.parseBackup(rawBytes);
+
+        // 1. Safely disarm and tear down active widget/key/voice sessions on this device.
+        actions.revoke();
+        disarm();
+        suspendCarKey();
+        carKey = null;
+        voiceIngress.stop();
+        miHomeVoiceStatus.cancelTest(brand);
+        oppoTestResult = "";
+        if (widgets != null) {
+            widgets.cancelRefresh("正在从备份恢复配置");
+            widgets.setListening(false);
+            int guard = 0;
+            while (widgets.primary() != null && guard++ < 16) {
+                widgets.remove(widgets.primary().id);
+            }
+        }
+
+        // 2. Restore signed online .brandpack envelopes (skipping if local version is already >= incoming).
+        int installedOrUpdatedPacks = 0;
+        if (brandPacks != null) {
+            for (AppConfigBackup.BrandPackItem item : parsed.brandPacks()) {
+                BrandPack incoming = BrandPackStore.verified(item.envelopeBytes());
+                BrandPack local = brandPacks.installed(incoming.id());
+                if (local != null && local.version() >= incoming.version()) {
+                    continue;
+                }
+                BrandResourceCenter.commit(this, brandPacks, brandPacks.prepare(item.envelopeBytes()), null);
+                installedOrUpdatedPacks++;
+            }
+            loadExternalBrands();
+        }
+
+        // 3. Apply sanitized preference maps (forcing disarmed state & preserving local logs/pairing secrets).
+        AppConfigBackup.applyRestoredSecondaryPrefs(lynkPlanPreferences(), parsed.lynkPlanPrefs());
+        AppConfigBackup.applyRestoredSecondaryPrefs(genericPlanPreferences(), parsed.genericPlanPrefs());
+        if (homeDisplayPrefs != null) {
+            AppConfigBackup.applyRestoredSecondaryPrefs(homeDisplayPrefs, parsed.homeDisplayPrefs());
+        }
+        AppConfigBackup.applyRestoredGaragePrefs(prefs, parsed.garagePrefs());
+
+        // 4. Restore custom cutout car images.
+        int restoredImages = 0;
+        if (customCarImages != null) {
+            customCarImages.clearAllCustomImages();
+            for (AppConfigBackup.CustomImageItem img : parsed.customImages()) {
+                try {
+                    customCarImages.saveCustomPngBytes(img.brandId(), img.pngBytes());
+                    restoredImages++;
+                } catch (java.io.IOException ignored) {
+                    // Skip unpackageable images without failing the whole config restore.
+                }
+            }
+        }
+
+        // 5. Reload all in-memory fields cleanly.
+        loadExternalBrands();
+        brand = modules.brand();
+        reloadBrandScopedPreferences();
+        ThemeConfig savedWearTheme = ThemeConfig.parse(prefs.getString(WEARABLE_THEME_KEY, ""));
+        wearableTheme = savedWearTheme != null ? savedWearTheme : ThemeConfig.CLASSIC_SYSTEM;
+        ThemeConfig savedPhoneTheme = ThemeConfig.parse(prefs.getString(PHONE_THEME_KEY, ""));
+        phoneTheme = savedPhoneTheme != null ? savedPhoneTheme : ThemeConfig.CLASSIC_SYSTEM;
+        bandDisplay = new BandDisplay(
+                prefs.getBoolean(BAND_DISPLAY_TWO_PAGE, false),
+                prefs.getLong(BAND_DISPLAY_REV, 0));
+        wearableHaptics = prefs.getBoolean(HAPTICS_ENABLED_KEY, true);
+        wearableTriggerMode = BandMessage.normalizeTrigger(prefs.getString(TRIGGER_MODE_KEY, TRIGGER_DIALOG));
+        wearableAutoExitSeconds = normalizeAutoExitSeconds(
+                prefs.getInt(AUTO_EXIT_SECONDS_KEY, DEFAULT_AUTO_EXIT_SECONDS));
+        lynkKey.reload();
+        genericKey.reload();
+        widgets = modules.hasBrand() ? createWidgets() : null;
+        actions.onBrandChanged();
+        loggedMissingCarImage = false;
+        lastLoggedCarImageKey = "";
+        OppoVoiceShortcut.sync(this, oppoEnabled());
+        syncNotificationListener();
+        updateWidgetListening();
+        pushWearableConfig();
+
+        String activeLabel = modules.hasBrand() ? brand.name : "待选品牌";
+        String detail = "当前座驾：" + activeLabel
+                + " · 适配包 +" + installedOrUpdatedPacks
+                + " · 自定义车图 " + restoredImages + " 张（车控默认未启用，请重新绑定本机小组件）";
+        appendEvent("已恢复配置备份", detail, false);
+        changed();
+        return new BackupRestoreSummary(activeLabel, installedOrUpdatedPacks, restoredImages);
+    }
+
     void appendEvent(String title, String detail, boolean warning) {
         appendEvent(new UiEvent(System.currentTimeMillis(), title, detail, warning));
     }
