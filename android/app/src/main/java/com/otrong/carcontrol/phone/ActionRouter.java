@@ -93,7 +93,7 @@ final class ActionRouter {
             this.dispatch = dispatch;
             lynkRun = dispatch.entry() == LegacyEntry.LYNK_PROXIMITY ? app.lynkKey.run() : null;
             genericRun = dispatch.entry() == LegacyEntry.GENERIC_PROXIMITY ? app.genericKey.run() : null;
-            manualSequence = nonProximityDispatchSeq;
+            manualSequence = ledger.nonProximityDispatchSeq();
             this.function = function;
             this.exclusive = exclusive;
             this.clicked = clicked;
@@ -107,18 +107,13 @@ final class ActionRouter {
         boolean ready() { return widget != null || notice != null; }
     }
     record DispatchHistoryEntry(long timeMs, String entry, String action, String state, String note) {}
-    private record RequestKey(ModuleRegistry.Wear transport, String device, String id) {}
-    private record Receipt(BandMessage request, String state, String note) {}
+    private final ActionDispatchLedger ledger = new ActionDispatchLedger();
 
     private final GarageApp app;
     private final Handler main;
     final ConfirmationCoordinator confirmations;
     private final LegacyLynkConfirmation legacyLynk;
-    private final Map<RequestKey, Receipt> receipts = new LinkedHashMap<>();
     private final ControlDispatches<PendingControl> inFlight = new ControlDispatches<>();
-    private final List<DispatchHistoryEntry> dispatchHistory = new ArrayList<>();
-    private long nonProximityDispatchSeq;
-    private ControlDirection lastNonProximityLockDirection;
     private boolean confirmationVisible;
     private int handledConfirmation = AppWidgetManager.INVALID_APPWIDGET_ID;
 
@@ -348,7 +343,7 @@ final class ActionRouter {
         resetLi();
         for (PendingControl pending : inFlight.snapshot()) main.removeCallbacks(pending.timeout);
         inFlight.clear();
-        receipts.clear();
+        ledger.clearReceipts();
         handledConfirmation = AppWidgetManager.INVALID_APPWIDGET_ID;
         updateConfirmationNotice();
     }
@@ -916,7 +911,7 @@ final class ActionRouter {
                 app.reply(session, request, "blocked", "正在等待" + externalCarApp() + "确认");
             return;
         }
-        Receipt previous = receipts.get(receiptKey(session, request));
+        ActionDispatchLedger.Receipt previous = ledger.findReceipt(receiptKey(session, request));
         if (previous != null) {
             if (previous.request().equals(request)) {
                 Log.i(TAG, "event=receipt_replayed" + requestFields(request) + " result=" + previous.state());
@@ -1648,26 +1643,19 @@ if (app.brand.externalControl())
     }
 
     private void recordDispatch(String entry, String action, String state, String note) {
-        if (!LegacyEntry.PROXIMITY.name().equals(entry)
-                && !LegacyEntry.LYNK_PROXIMITY.name().equals(entry)
-                && !LegacyEntry.GENERIC_PROXIMITY.name().equals(entry)) {
-            nonProximityDispatchSeq++;
-        }
-        dispatchHistory.add(new DispatchHistoryEntry(System.currentTimeMillis(), entry, action, state,
-                note == null ? "" : note));
-        if (dispatchHistory.size() > 20) dispatchHistory.remove(0);
+        ledger.recordDispatch(System.currentTimeMillis(), entry, action, state, note);
     }
 
     long nonProximityDispatchSeq() {
-        return nonProximityDispatchSeq;
+        return ledger.nonProximityDispatchSeq();
     }
 
     ControlDirection lastNonProximityLockDirection() {
-        return lastNonProximityLockDirection;
+        return ledger.lastNonProximityLockDirection();
     }
 
     List<DispatchHistoryEntry> recentDispatches() {
-        return List.copyOf(dispatchHistory);
+        return ledger.recentDispatches();
     }
 
     private DispatchResult executeDispatchControl(AuthorizedTarget authorized) {
@@ -1772,7 +1760,7 @@ if (app.brand.externalControl())
                     : (target.direction() != null ? target.direction()
                             : (action == CarAction.LYNK_UNLOCK || action == CarAction.UNLOCK ? ControlDirection.UNLOCK : null));
             if (resolved == ControlDirection.LOCK || resolved == ControlDirection.UNLOCK) {
-                lastNonProximityLockDirection = resolved;
+                ledger.recordManualLockDirection(resolved);
             }
         }
         if (!app.brand.requiresSecondTap(action)) {
@@ -2275,7 +2263,7 @@ if (app.brand.externalControl())
 
     private boolean lynkObservationCurrent(PendingControl pending) {
         return pending.dispatch == lastLynkAutoDispatch && app.lynkKey.current(pending.lynkRun)
-                && pending.manualSequence == nonProximityDispatchSeq
+                && ledger.matchesManualSequence(pending.manualSequence)
                 && app.lynkKey.matchesWidget();
     }
 
@@ -2292,7 +2280,7 @@ if (app.brand.externalControl())
     private boolean genericObservationCurrent(PendingControl pending) {
         return pending.dispatch == lastGenericAutoDispatch
                 && app.genericKey.current(pending.genericRun)
-                && pending.manualSequence == nonProximityDispatchSeq
+                && ledger.matchesManualSequence(pending.manualSequence)
                 && app.genericKey.matchesWidget();
     }
 
@@ -2307,8 +2295,8 @@ if (app.brand.externalControl())
                 + (sent.phoneLockDirection() == ControlDirection.LOCK ? "已锁" : "已解锁"));
     }
 
-    private static RequestKey receiptKey(WearTransport.Session session, BandMessage request) {
-        return new RequestKey(session.transport(), session.node(), request.id());
+    private static ActionDispatchLedger.RequestKey receiptKey(WearTransport.Session session, BandMessage request) {
+        return ActionDispatchLedger.keyOf(session, request.id());
     }
 
     private static boolean targetChanged(BrandAdapter.Control updated, Dispatch dispatched) {
@@ -2319,8 +2307,7 @@ if (app.brand.externalControl())
     }
 
     private void receipt(WearTransport.Session session, BandMessage request, String state, String note) {
-        receipts.put(receiptKey(session, request), new Receipt(request, state, note));
-        if (receipts.size() > 24) receipts.remove(receipts.keySet().iterator().next());
+        ledger.recordReceipt(receiptKey(session, request), request, state, note);
         app.setResult(note);
         dispatchReply(session, request, state, note);
     }
