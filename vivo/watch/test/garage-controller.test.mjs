@@ -461,6 +461,22 @@ test('screen-off disconnect over shared vivo Health BLE link self-heals and re-h
   function cancelSchedule(id) {
     timers.delete(id)
   }
+  function flushAsync() {
+    while (true) {
+      let pick = null
+      let best = Infinity
+      for (const [id, item] of timers.entries()) {
+        if (item.due <= nowMs && item.due < best) {
+          best = item.due
+          pick = id
+        }
+      }
+      if (pick === null) break
+      const task = timers.get(pick)
+      timers.delete(pick)
+      task.fn()
+    }
+  }
 
   let controller = null
   const server = createBleMailboxServer({
@@ -535,6 +551,7 @@ test('screen-off disconnect over shared vivo Health BLE link self-heals and re-h
   }))) {
     phoneWriteFrame(chunk)
   }
+  flushAsync()
   const status1 = phoneReadMessage()
   assert.equal(status1.type, 'status')
   assert.equal(lastState.connectionOnline, true)
@@ -565,6 +582,7 @@ test('screen-off disconnect over shared vivo Health BLE link self-heals and re-h
   }))) {
     phoneWriteFrame(chunk)
   }
+  flushAsync()
   assert.equal(lastState.connectionOnline, true)
   assert.equal(phoneReadMessage().type, 'status')
   controller.onDestroy()
@@ -727,4 +745,67 @@ test('proactive brand-switch config push clears stale old-brand slots/confirmati
   h.controller.tapSlot('lock')
   assert.equal(h.outbound.at(-1).type, 'prepare')
   assert.equal(h.outbound.at(-1).brand, 'DEEPAL')
+})
+
+test('deduplicates unchanged Flash snapshot/prefs writes and avoids redundant storage reads on repeated onShow', () => {
+  let getCalls = 0
+  let setCalls = 0
+  const store = new Map()
+  const outbound = []
+  let lastRender = null
+  const controller = createGarageController({
+    transport: {
+      sendJson(obj) { outbound.push(obj); return outbound.length },
+      resumeForeground() { return true },
+      prepareExit() {},
+      close() {},
+      isServiceReady() { return true },
+      lastError() { return '' }
+    },
+    storage: {
+      get(key, cb) { getCalls += 1; cb(store.get(key) || '') },
+      set(key, val) { setCalls += 1; store.set(key, String(val)) }
+    },
+    onRender(s) { lastRender = s },
+    schedule() { return 1 },
+    cancelSchedule() {},
+    now: () => 20000
+  })
+
+  controller.onShow()
+  assert.equal(getCalls, 2, 'first onShow loads prefs + snapshot once')
+  controller.onHide()
+  controller.onShow()
+  assert.equal(getCalls, 2, 'subsequent onShow must not re-read storage redundantly')
+
+  controller.onConnectionChange(true)
+  controller.onPhoneMessage({
+    v: 1,
+    id: outbound[0].id,
+    type: 'hello-reply',
+    protocol: 1,
+    phoneApp: '0.7.9',
+    brand: 'DEEPAL',
+    brandName: '深蓝汽车',
+    features: ['confirm', 'cancel', 'refresh', 'compact_execute_ack']
+  })
+  const setsAfterHello = setCalls
+  const replyPayload = {
+    v: 1,
+    id: outbound[1].id,
+    type: 'reply',
+    status: 'ready',
+    brand: 'DEEPAL',
+    brandName: '深蓝汽车',
+    vehicleName: '深蓝 S07',
+    mapped: ['lock', 'climate'],
+    available: ['lock', 'climate'],
+    controlDirections: { lock: 'unlock', climate: 'open' },
+    vehicle: { totalKm: 500, electricPercent: 80, motion: '已锁车', updatedLabel: '10:00', updatedAt: 1700000000000 }
+  }
+  controller.onPhoneMessage(replyPayload)
+  assert.equal(setCalls, setsAfterHello + 1, 'first vehicle reading persists snapshot once')
+  controller.onPhoneMessage(replyPayload)
+  assert.equal(setCalls, setsAfterHello + 1, 'identical vehicle reading must NOT rewrite Flash')
+  assert.equal(lastRender.heroValue, '500')
 })

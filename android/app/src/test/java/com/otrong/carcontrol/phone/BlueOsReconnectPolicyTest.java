@@ -235,9 +235,15 @@ public final class BlueOsReconnectPolicyTest {
                         BlueOsWatchLink.isGattRefreshOnCooldown(18_500L, firstRefreshAt, true, false), gatt));
         assertEquals(1, gatt.calls);
 
-        // Deep background (no recent session, phone screen off) enforces 25s cooldown
-        assertTrue(BlueOsWatchLink.isGattRefreshOnCooldown(30_000L, firstRefreshAt, false, false));
-        assertFalse(BlueOsWatchLink.isGattRefreshOnCooldown(35_500L, firstRefreshAt, false, false));
+        // Deep background (no recent session, phone screen off) enforces 120s cooldown to avoid thrashing BlueOS GATT stack
+        assertTrue(BlueOsWatchLink.isGattRefreshOnCooldown(35_500L, firstRefreshAt, false, false));
+        assertTrue(BlueOsWatchLink.isGattRefreshOnCooldown(125_000L, firstRefreshAt, false, false));
+        assertFalse(BlueOsWatchLink.isGattRefreshOnCooldown(130_500L, firstRefreshAt, false, false));
+
+        // Consecutive BLE chunk writes are paced (18ms) to protect BlueOS RTOS GATT callback thread
+        assertEquals(BlueOsWatchLink.CHUNK_WRITE_PACING_MS, BlueOsWatchLink.nextWritePacingDelayMs(true, true));
+        assertEquals(0L, BlueOsWatchLink.nextWritePacingDelayMs(true, false));
+        assertEquals(0L, BlueOsWatchLink.nextWritePacingDelayMs(false, true));
 
         // 2. Within 2 minutes of an active session, reconnect probes stay fast (<= 3.5s) even with phone screen off
         assertTrue(BlueOsWatchLink.isWithinRecentSessionWindow(120_000L, 10_000L));
