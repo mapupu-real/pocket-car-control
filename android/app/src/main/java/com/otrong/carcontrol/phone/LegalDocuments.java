@@ -132,7 +132,7 @@ final class LegalDocuments {
         legalLinks.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         legalLinks.setLineSpacing(Math.round(3 * density), 1f);
         legalLinks.setTextColor(PhoneUiKit.MUTED);
-        legalLinks.setLinkTextColor(PhoneUiKit.ACCENT);
+        legalLinks.setLinkTextColor(PhoneUiKit.MINT);
         legalLinks.setMovementMethod(LinkMovementMethod.getInstance());
         legalLinks.setHighlightColor(0x00000000);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -152,7 +152,7 @@ final class LegalDocuments {
         view.setText(sb);
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         view.setTextColor(PhoneUiKit.MUTED);
-        view.setLinkTextColor(PhoneUiKit.ACCENT);
+        view.setLinkTextColor(PhoneUiKit.MINT);
         view.setMovementMethod(LinkMovementMethod.getInstance());
         view.setHighlightColor(0x00000000);
         return view;
