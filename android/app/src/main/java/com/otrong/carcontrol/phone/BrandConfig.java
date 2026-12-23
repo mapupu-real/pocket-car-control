@@ -335,6 +335,9 @@ final class BrandConfig {
     static final String NISSAN_NAMESPACE = "NISSAN_EXTERNAL";
     static final String NETA_NAMESPACE = "NETA_EXTERNAL";
     static final String CHERYQQ_NAMESPACE = "CHERYQQ_EXTERNAL";
+    static final String LANDIAN_NAMESPACE = "LANDIAN_EXTERNAL";
+    static final String FENGYUNXING_NAMESPACE = "FENGYUNXING_EXTERNAL";
+    static final String FAWVW_NAMESPACE = "FAWVW_EXTERNAL";
 
     static boolean knownVoiceNamespace(String namespace) {
         return namespace != null
