@@ -1710,10 +1710,12 @@ if (app.brand.externalControl())
         Dispatch dispatch = new Dispatch(target.cardId(), target.revision(), System.currentTimeMillis(), action,
                 target.slot(), target.key(), attempt, voice,
                 phoneLock, authorized.entry(), foregroundLaunch, foregroundWakeAttempt);
+        boolean perActionOfficialConfirm = requiresPerActionOfficialAppConfirmation(app.brand, action, target);
         PowerManager.WakeLock wakeLock = foregroundWakeAttempt ? acquireForegroundWakeLock() : null;
         boolean clicked = false;
         try {
-            clicked = app.widgets.clickAuthorizedControl(action, target, authorized.allowStaleLock(), foregroundLaunch);
+            clicked = app.widgets.clickAuthorizedControl(
+                    action, target, authorized.allowStaleLock(), foregroundLaunch || perActionOfficialConfirm);
             if (!clicked) {
                 return new DispatchResult("blocked", "官方按钮当前不可点击");
             }
@@ -1761,11 +1763,33 @@ if (app.brand.externalControl())
                 ? LockedActionQueue.queuedDispatchNote(externalCarApp(), action)
                 : foregroundLaunch
                 ? ForegroundLaunchPolicy.dispatchedNote(externalCarApp(), foregroundWakeAttempt)
+                : perActionOfficialConfirm
+                ? perActionOfficialConfirmationNote(externalCarApp(), action, target)
                 : switch (authorized.entry()) {
                     case PROXIMITY, LYNK_PROXIMITY, GENERIC_PROXIMITY -> "已点按官方小组件，等待锁态回读";
                     default -> DISPATCHED;
                 };
         return new DispatchResult("dispatched", note);
+    }
+
+    static boolean requiresPerActionOfficialAppConfirmation(BrandConfig brand,
+                                                            CarAction action,
+                                                            BrandAdapter.Target target) {
+        return brand != null
+                && "XIAOMI".equals(brand.id)
+                && action == CarAction.LOCK
+                && target != null
+                && target.direction() == ControlDirection.UNLOCK;
+    }
+
+    static String perActionOfficialConfirmationNote(String appName,
+                                                    CarAction action,
+                                                    BrandAdapter.Target target) {
+        String resolvedApp = (appName == null || appName.isEmpty()) ? "官方" : appName;
+        if (action == CarAction.LOCK && target != null && target.direction() == ControlDirection.UNLOCK) {
+            return "已发起解锁，请在" + resolvedApp + " App 二次确认";
+        }
+        return "已发起操作，请在" + resolvedApp + " App 二次确认";
     }
 
     private void scheduleOfficialAppForegroundLaunch(String packageName, String appName, CarAction action) {

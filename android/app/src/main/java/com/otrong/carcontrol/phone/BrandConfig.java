@@ -1,7 +1,9 @@
 package com.otrong.carcontrol.phone;
 
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /** Resource and host identities for the supported official widgets. */
@@ -26,6 +28,18 @@ final class BrandConfig {
                 && controls.actionLabels().containsKey(CarAction.TRUNK)
                 && !controls.requiresOverlayConfirm(CarAction.TRUNK)) {
             return LiAuto.DoubleTapConfirm.xpengDefault();
+        }
+        if ("XIAOMI".equals(id)) {
+            Set<CarAction> defaults = EnumSet.noneOf(CarAction.class);
+            for (CarAction candidate : List.of(CarAction.TRUNK, CarAction.LI_FRUNK)) {
+                if (controls.actionLabels().containsKey(candidate)
+                        && !controls.requiresOverlayConfirm(candidate)) {
+                    defaults.add(candidate);
+                }
+            }
+            if (!defaults.isEmpty()) {
+                return LiAuto.DoubleTapConfirm.ofDefaults(defaults);
+            }
         }
         return null;
     }

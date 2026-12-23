@@ -113,6 +113,20 @@ class GalaxyWidgets implements BrandAdapter {
             }
             return true;
         }
+
+        boolean hasAnySlotDispatchSettling(long nowElapsed) {
+            if (slotDispatchSettle.isEmpty()) return false;
+            var it = slotDispatchSettle.values().iterator();
+            boolean active = false;
+            while (it.hasNext()) {
+                if (nowElapsed >= it.next().untilElapsed()) {
+                    it.remove();
+                } else {
+                    active = true;
+                }
+            }
+            return active;
+        }
         private long carImageRevision = -1;
         private boolean carImageRejected;
         private CarImage.Packaged carImage;
@@ -1027,9 +1041,12 @@ class GalaxyWidgets implements BrandAdapter {
             update = card.latest;
         }
         if (config.external() && update.updatedAt() == 0) {
+            boolean transientTipOrSettling = normal && (tree.externalTransientTimeTipVisible(card.view)
+                    || (tree.externalOwnerContainerActive(card.view)
+                            && card.hasAnySlotDispatchSettling(SystemClock.elapsedRealtime())));
             if (shouldPreserveExternalReading(true, normal, false,
                     card.validReading && card.latest.updatedAt() > 0L, refresh != null && refresh.card == card,
-                    normal && tree.externalTransientTimeTipVisible(card.view))) {
+                    transientTipOrSettling)) {
                 return null;
             }
             card.latest = VehicleStatus.EMPTY;

@@ -202,7 +202,50 @@ final class WidgetTree {
         if (raw == null) return false;
         String trimmed = raw.trim();
         return !trimmed.isEmpty() && !isTimeLoadingText(trimmed)
-                && trimmed.matches(".*(指令执行(完成|失败|超时)|请.*再次点击|不支持远程).*");
+                && trimmed.matches(
+                        ".*(指令执行(完成|失败|超时)|再次点击|再[点按]一次|确认.*安全|不支持远程|(开启|关闭|打开|解锁|上锁|闭锁|寻车|操作)(成功|失败|超时|完成)).*");
+    }
+
+    static boolean shouldTreatAsExternalTransientTip(boolean ownerContainerActive,
+                                                     List<String> visibleTimeTexts,
+                                                     List<String> visibleChargeTexts) {
+        if (!ownerContainerActive) return false;
+        boolean hasAnyTimeText = false;
+        if (visibleTimeTexts != null) {
+            for (String timeText : visibleTimeTexts) {
+                if (timeText == null || timeText.trim().isEmpty()) continue;
+                hasAnyTimeText = true;
+                if (isTransientTimeTipText(timeText) || isTimeLoadingText(timeText)) {
+                    return true;
+                }
+            }
+        }
+        boolean hasAnyChargeText = false;
+        if (visibleChargeTexts != null) {
+            for (String chargeText : visibleChargeTexts) {
+                if (chargeText == null || chargeText.trim().isEmpty()) continue;
+                hasAnyChargeText = true;
+                if (isTransientTimeTipText(chargeText) || isTimeLoadingText(chargeText)) {
+                    return true;
+                }
+            }
+        }
+        // Widgets like Xiaomi Car hide tv_widget_desc (time) and reveal sibling tv_widget_warning_desc (charge)
+        // during in-card safety double-tap confirmation or transient command feedback.
+        return !hasAnyTimeText && hasAnyChargeText;
+    }
+
+    boolean externalOwnerContainerActive(View root) {
+        if (root == null || !config.external() || config.pack == null) return false;
+        String loginName = config.pack.login();
+        if (!loginName.isEmpty() && named(root, loginName) != null) return false;
+        for (String noCarName : config.pack.noCars()) {
+            if (!noCarName.isEmpty() && named(root, noCarName) != null) return false;
+        }
+        if (config.controls != null && !config.controls.vehicleContainer().isEmpty()) {
+            return named(root, config.controls.vehicleContainer()) != null;
+        }
+        return true;
     }
 
     boolean transientStatusBannerVisible(View root) {
@@ -210,12 +253,22 @@ final class WidgetTree {
     }
 
     boolean externalTransientTimeTipVisible(View root) {
-        if (!config.external() || config.pack == null) return false;
+        if (!externalOwnerContainerActive(root)) return false;
+        List<String> timeTexts = new ArrayList<>(config.pack.times().size());
         for (String timeName : config.pack.times()) {
             View view = named(root, timeName);
-            if (view instanceof TextView && isTransientTimeTipText(text(view))) return true;
+            if (view instanceof TextView) {
+                timeTexts.add(text(view));
+            }
         }
-        return false;
+        List<String> chargeTexts = new ArrayList<>(config.pack.charges().size());
+        for (String chargeName : config.pack.charges()) {
+            String content = packFieldText(root, chargeName, 0L, ZoneId.systemDefault());
+            if (!content.isEmpty()) {
+                chargeTexts.add(content);
+            }
+        }
+        return shouldTreatAsExternalTransientTip(true, timeTexts, chargeTexts);
     }
 
     View stalledRefreshTarget(ViewGroup root) {

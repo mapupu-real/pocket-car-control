@@ -149,7 +149,10 @@ final class MiHomeVoice implements VoiceAdapter {
             default -> false;
         };
         if (BrandConfig.XIAOMI_NAMESPACE.equals(namespace)) return switch (command) {
-            case TEST, LOCK_TOGGLE, LOCK, UNLOCK, CLIMATE, TRUNK, LI_FRUNK, DEFROST, SENTRY,
+            case TEST, LOCK_TOGGLE, LOCK, UNLOCK,
+                    CLIMATE, CLIMATE_OPEN, CLIMATE_CLOSE,
+                    TRUNK, TRUNK_OPEN, TRUNK_CLOSE,
+                    LI_FRUNK, DEFROST, SENTRY,
                     WINDOW_VENT, WINDOW_TOGGLE, WINDOW_OPEN, WINDOW_CLOSE, FIND -> true;
             default -> false;
         };

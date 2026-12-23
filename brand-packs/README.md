@@ -128,7 +128,7 @@
 
 ## 小米汽车 v1
 
-官方 App 2.11.2（26120810，`com.mi.car.mobile`），支持官方 4×2 中号小组件 `com.mi.car.mobile.homewidget.HomeWidgetMiddleProvider`（同时兼容标准 `home_widget_middle_layout` 与小米系统 `home_widget_middle_layout_mi` 布局）；不要绑定 2×2 小号组件（`HomeWidgetSmallProvider`）。支持主读数在「续航里程（`km`）」与「电量百分比（`%`）」两种官方显示模式间自动切换解析，同时支持增程纯电/燃油分项续航（`tv_car_ev_mile` / `tv_car_fuel_mile`）、挡位/车位状态（`tv_car_status`）、充电提示与中英文相对时间（含 `Updated just now`）回读，并在未登录层（`fl_no_login`）、维修保养信息层（`ll_car_info_maintenance`）或未初始化四把静态锁模板态下自动拦截。四槽 `icon_buttons`（`fl_car_control_first..fourth`）识别车锁、空调、后备箱、前备厢、除霜、哨兵模式、车窗通风、车窗、寻车九项细线条矢量图标（自动隔离 `*_disable` 灰态图标；充电口与远程启动保持排除，前/后备箱若官方触发安全二次点击提示请以实车测试为准）。官方签名证书 SHA-256 为 `b66337476ba58a70c33841fbc652c67e6a385c3d166b8ae4c9142109245b6504`。
+官方 App 2.11.2（26120810，`com.mi.car.mobile`），支持官方 4×2 中号小组件 `com.mi.car.mobile.homewidget.HomeWidgetMiddleProvider`（同时兼容标准 `home_widget_middle_layout` 与小米系统 `home_widget_middle_layout_mi` 布局）；不要绑定 2×2 小号组件（`HomeWidgetSmallProvider`）。支持主读数在「续航里程（`km`）」与「电量百分比（`%`）」两种官方显示模式间自动切换解析，同时支持增程纯电/燃油分项续航（`tv_car_ev_mile` / `tv_car_fuel_mile`）、挡位/车位状态（`tv_car_status`）、充电提示与中英文相对时间（含 `Updated just now`）回读，并在未登录层（`fl_no_login`）、维修保养信息层（`ll_car_info_maintenance`）或未初始化四把静态锁模板态下自动拦截。四槽 `icon_buttons`（`fl_car_control_first..fourth`）识别车锁、空调、后备箱、前备厢、除霜、哨兵模式、车窗通风、车窗、寻车九项细线条矢量图标（自动隔离 `*_disable` 灰态图标；充电口与远程启动保持排除；实车验证前备厢与后备箱支持同槽位自动二次点按后台直达、并在 `tv_widget_warning_desc` 瞬态提示替换时间栏期间保持穿戴端车况不断流，解锁则按官方安全机制拉起小米汽车 App 完成二次确认）。官方签名证书 SHA-256 为 `b66337476ba58a70c33841fbc652c67e6a385c3d166b8ae4c9142109245b6504`。
 
 ## 长安启源 v1
 
