@@ -68,12 +68,24 @@ final class WidgetSnapshotDumper {
         }
     }
 
-    record TargetMeta(String source, String brandId, String packageName,
+    record TargetMeta(String source, String brandId, String appLabel, String packageName,
                       long officialVersionCode, String officialVersionName, String certificateSha256,
                       String provider, String configure, int minWidthDp, int minHeightDp,
                       String initialLayout) {
+        TargetMeta(String source, String brandId, String packageName,
+                   long officialVersionCode, String officialVersionName, String certificateSha256,
+                   String provider, String configure, int minWidthDp, int minHeightDp,
+                   String initialLayout) {
+            this(source, brandId, "", packageName, officialVersionCode, officialVersionName,
+                    certificateSha256, provider, configure, minWidthDp, minHeightDp, initialLayout);
+        }
+
+        TargetMeta {
+            appLabel = appLabel == null ? "" : appLabel.trim();
+        }
+
         JSONObject toJson() throws JSONException {
-            return new JSONObject()
+            JSONObject out = new JSONObject()
                     .put("source", source)
                     .put("brandId", brandId)
                     .put("packageName", packageName)
@@ -85,6 +97,10 @@ final class WidgetSnapshotDumper {
                     .put("minWidthDp", minWidthDp)
                     .put("minHeightDp", minHeightDp)
                     .put("initialLayout", initialLayout);
+            if (!appLabel.isEmpty()) {
+                out.put("appLabel", appLabel);
+            }
+            return out;
         }
     }
 
@@ -566,6 +582,7 @@ final class WidgetSnapshotDumper {
             initialLayout = resolveExternalEntryName(pm, pkg, info.initialLayout);
         }
 
+        String appLabel = "";
         long versionCode = 0L;
         String versionName = "";
         String certSha256 = "";
@@ -575,11 +592,17 @@ final class WidgetSnapshotDumper {
                 versionCode = pkgInfo.getLongVersionCode();
                 versionName = pkgInfo.versionName == null ? "" : pkgInfo.versionName;
                 certSha256 = extractSigningCertSha256(pkgInfo.signingInfo);
+                if (pkgInfo.applicationInfo != null) {
+                    CharSequence loadedLabel = pm.getApplicationLabel(pkgInfo.applicationInfo);
+                    if (loadedLabel != null && !loadedLabel.toString().isBlank()) {
+                        appLabel = loadedLabel.toString().trim();
+                    }
+                }
             } catch (PackageManager.NameNotFoundException ignored) {
                 // Target app might have been uninstalled while inspecting stale binding.
             }
         }
-        return new TargetMeta(source, brandId == null ? "" : brandId, pkg, versionCode, versionName,
+        return new TargetMeta(source, brandId == null ? "" : brandId, appLabel, pkg, versionCode, versionName,
                 certSha256, providerName, configureName, minW, minH, initialLayout);
     }
 

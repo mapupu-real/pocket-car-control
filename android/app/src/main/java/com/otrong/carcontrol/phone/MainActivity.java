@@ -207,7 +207,7 @@ public final class MainActivity extends Activity {
 
     private void initControllers() {
         runtimeLogs = new RuntimeLogSectionController(this, app, dialogs, ui,
-                EXPORT_DIAGNOSTICS_REQUEST, () -> resumed, this::toast);
+                probeSandbox, EXPORT_DIAGNOSTICS_REQUEST, () -> resumed, this::toast);
         quickTilesSection = new QuickTilesSectionController(this, app, dialogs, ui);
         voiceSection = new VoiceSectionController(this, app, dialogs, ui,
                 VOICE_NOTIFICATIONS_REQUEST, new VoiceSectionController.Host() {
@@ -981,9 +981,11 @@ public final class MainActivity extends Activity {
         dialogs.builder()
                 .setTitle("官方 App 升级兼容提示")
                 .setMessage(alert.logDetail()
-                        + "\n\n建议先点「打开官方 App」确认登录态并刷新桌面小组件；若卡片仍无法解析，可点「导出适配快照」协助快速适配新版布局。")
-                .setPositiveButton("导出适配快照", (d, w) -> {
-                    if (probeSandbox != null) probeSandbox.openActiveBrandSnapshot();
+                        + "\n\n建议先点「打开官方 App」确认登录态并刷新桌面小组件；若卡片仍无法解析，可点「反馈异常快照」自动附带当前组件快照一键上报。")
+                .setPositiveButton("反馈异常快照", (d, w) -> {
+                    if (probeSandbox != null) {
+                        probeSandbox.openFeedback(FeedbackUploader.Category.CONTROL, alert.logDetail());
+                    }
                 })
                 .setNeutralButton("打开" + alert.appName(), (d, w) -> {
                     if (!OfficialAppUpgradeDetector.launchOfficialApp(this, app.brand.packageName)) {
@@ -1585,6 +1587,12 @@ public final class MainActivity extends Activity {
 
     void openProbeSandbox() {
         if (probeSandbox != null) probeSandbox.openProbeSandbox();
+    }
+
+    void openNewBrandAdaptationFlow() {
+        if (probeSandbox != null) {
+            probeSandbox.openFeedback(FeedbackUploader.Category.BRAND_ADAPT, "");
+        }
     }
 
     void bindActiveBrandWidgetFromSettings() {
