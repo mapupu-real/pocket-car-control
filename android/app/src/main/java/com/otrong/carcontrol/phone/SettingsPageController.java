@@ -73,6 +73,7 @@ final class SettingsPageController {
     private TextView brandSetting;
     private TextView vehicleNameSetting;
     private TextView widgetManageSetting;
+    private TextView smartAlertsSetting;
     private TextView phoneThemeSetting;
     private TextView launcherIconSetting;
     private Switch nativeCockpitSwitch;
@@ -149,6 +150,8 @@ final class SettingsPageController {
         brandSetting = ui.addSettingsRow(vehicle, "车辆品牌", app.brand.name, host::chooseBrand);
         vehicleNameSetting = ui.addSettingsRow(vehicle, "车辆名称", app.vehicleName(), this::editVehicleName);
         widgetManageSetting = ui.addSettingsRow(vehicle, "官方小组件", "", this::showWidgetManagement);
+        smartAlertsSetting = ui.addSettingsRow(vehicle, "离车主动提醒", "",
+                () -> app.smartAlerts().showSettingsDialog(activity, dialogs, ui, this::updateSettingsSummary));
         ui.addSettingsRow(vehicle, "适配快照与探测沙盒", "导出零隐私结构快照或采样未收录品牌", this::showSnapshotAndSandboxMenu);
 
         LinearLayout appearance = ui.addSettingsGroup(fields, "外观", 12);
@@ -323,6 +326,9 @@ final class SettingsPageController {
 
     void updateSettingsSummary() {
         host.showBrandIcon(brandSetting, app.brand, 20);
+        if (smartAlertsSetting != null && app.smartAlerts() != null) {
+            smartAlertsSetting.setText(app.smartAlerts().settingsSubtitle());
+        }
         GalaxyWidgets.Card card = app.widgets == null ? null : app.widgets.primary();
         widgetManageSetting.setText(app.needsBrandSelection() ? "请先选择车辆品牌"
                 : card == null ? "未添加"
