@@ -20,9 +20,6 @@ import com.otrong.carcontrol.appearance.ThemeDialogs;
 import com.otrong.carcontrol.appearance.ThemeStyles;
 
 final class LedgerUi {
-    private static final ThemeStyles.Palette CLASSIC = new ThemeStyles.Palette(0xff10161b, 0xff19232b,
-            0xff28383e, 0xff223b34, 0xffeff6f7, 0xffa4b7bd, 0xff9ae8ce, 0xff405952);
-
     enum Tone { INK, MUTED, ACCENT }
     enum Action { NORMAL, PRIMARY, SELECTABLE, QUIET }
 
@@ -84,34 +81,48 @@ final class LedgerUi {
         button.setAllCaps(false);
         button.setMinWidth(0);
         button.setMinimumWidth(0);
-        button.setMinHeight(dp(48));
-        button.setMinimumHeight(dp(48));
-        button.setPadding(dp(6), dp(4), dp(6), dp(4));
+        button.setMinHeight(dp(46));
+        button.setMinimumHeight(dp(46));
+        button.setPadding(dp(8), dp(4), dp(8), dp(4));
         button.setStateListAnimator(null);
+        if (type == Action.PRIMARY) {
+            button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        }
         theme.bind(button, (target, palette) -> {
             ThemeStyles.Palette colors = colors(palette);
             int text = switch (type) {
-                case PRIMARY -> palette == ThemeStyles.DAY ? Color.WHITE : colors.background();
+                case PRIMARY -> Color.WHITE;
                 case QUIET -> colors.accent();
                 default -> colors.ink();
             };
-            ((TextView) target).setTextColor(new ColorStateList(new int[][]{{-android.R.attr.state_enabled}, {},},
-                    new int[]{colors.muted(), text}));
+            if (type == Action.SELECTABLE) {
+                ((TextView) target).setTextColor(new ColorStateList(
+                        new int[][]{{-android.R.attr.state_enabled}, {android.R.attr.state_activated}, {}},
+                        new int[]{colors.muted(), colors.accent(), colors.ink()}));
+            } else {
+                ((TextView) target).setTextColor(new ColorStateList(
+                        new int[][]{{-android.R.attr.state_enabled}, {}},
+                        new int[]{colors.muted(), text}));
+            }
+            int radius = type == Action.SELECTABLE ? 16 : 15;
             int fill = switch (type) {
                 case PRIMARY -> colors.accent();
                 case QUIET -> Color.TRANSPARENT;
                 default -> colors.control();
             };
-            GradientDrawable normal = shape(fill, 12, 0);
+            Drawable normal = squircle(fill, radius, 0);
             StateListDrawable backgrounds = new StateListDrawable();
-            backgrounds.addState(new int[]{-android.R.attr.state_enabled}, shape(colors.control(), 12, 0));
+            backgrounds.addState(new int[]{-android.R.attr.state_enabled}, squircle(colors.control(), radius, 0));
             if (type == Action.SELECTABLE) {
-                backgrounds.addState(new int[]{android.R.attr.state_activated}, shape(colors.primary(), 12, colors.accent()));
+                backgrounds.addState(new int[]{android.R.attr.state_activated},
+                        squircle(colors.primary(), radius, colors.accent()));
             }
             backgrounds.addState(new int[0], normal);
-            target.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30789e8f), backgrounds,
-                    type == Action.QUIET ? shape(Color.WHITE, 12, 0) : null));
+            int ripple = type == Action.PRIMARY ? 0x33FFFFFF : MiuixUiPrimitives.rippleFor(palette);
+            target.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), backgrounds,
+                    type == Action.QUIET ? squircle(Color.WHITE, radius, 0) : null));
         });
+        MiuixUiPrimitives.attachSpringPress(button);
         button.setOnClickListener(view -> click.run());
         return button;
     }
@@ -140,7 +151,12 @@ final class LedgerUi {
     void clickable(View view, int radius, Runnable click) {
         view.setClickable(true);
         view.setFocusable(true);
-        view.setForeground(new RippleDrawable(ColorStateList.valueOf(0x28789e8f), null, shape(Color.WHITE, radius, 0)));
+        int upgraded = MiuixUiPrimitives.upgradedCardRadiusDp(radius);
+        theme.bind(view, (target, palette) -> target.setForeground(new RippleDrawable(
+                ColorStateList.valueOf(MiuixUiPrimitives.rippleFor(palette)),
+                null,
+                squircle(Color.WHITE, upgraded, 0))));
+        MiuixUiPrimitives.attachSpringPress(view);
         view.setOnClickListener(target -> click.run());
     }
 
@@ -154,9 +170,16 @@ final class LedgerUi {
         button.setStateListAnimator(null);
         theme.bind(button, (view, palette) -> {
             ThemeStyles.Palette colors = colors(palette);
-            ((ImageButton) view).setImageTintList(ColorStateList.valueOf(palette == ThemeStyles.DAY ? Color.WHITE : colors.background()));
-            view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x320a5045), shape(colors.accent(), size / 2, 0), null));
+            ((ImageButton) view).setImageTintList(ColorStateList.valueOf(Color.WHITE));
+            GradientDrawable circle = new GradientDrawable();
+            circle.setShape(GradientDrawable.OVAL);
+            circle.setColor(colors.accent());
+            GradientDrawable mask = new GradientDrawable();
+            mask.setShape(GradientDrawable.OVAL);
+            mask.setColor(Color.WHITE);
+            view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), circle, mask));
         });
+        MiuixUiPrimitives.attachSpringPress(button);
         button.setOnClickListener(view -> click.run());
         return button;
     }
@@ -208,8 +231,8 @@ final class LedgerUi {
             if (category == null) return;
             int tint = categoryTint(category, palette);
             setImageTintList(ColorStateList.valueOf(tint));
-            int background = (tint & 0x00ffffff) | (palette == ThemeStyles.DAY ? 0x14000000 : 0x24000000);
-            setBackground(shape(background, 10, 0));
+            int background = (tint & 0x00ffffff) | (MiuixUiPrimitives.isDayPalette(palette) ? 0x16000000 : 0x24000000);
+            setBackground(squircle(background, 12, 0));
         }
     }
 
@@ -229,7 +252,7 @@ final class LedgerUi {
     }
 
     private static int categoryTint(LedgerEntry.Category category, ThemeStyles.Palette palette) {
-        if (palette != ThemeStyles.DAY) return category.barColor;
+        if (!MiuixUiPrimitives.isDayPalette(palette)) return category.barColor;
         return switch (category) {
             case FUEL -> 0xff85521d;
             case CHARGE -> 0xff165c8b;
@@ -246,16 +269,24 @@ final class LedgerUi {
 
     LinearLayout panel(boolean highlight) {
         LinearLayout panel = column();
-        panel.setPadding(dp(14), dp(10), dp(14), dp(10));
+        panel.setPadding(dp(15), dp(12), dp(15), dp(12));
         theme.bind(panel, (view, palette) -> {
             ThemeStyles.Palette colors = colors(palette);
-            view.setBackground(shape(highlight ? colors.primary() : colors.surface(), 18, highlight ? colors.border() : 0));
+            int stroke = highlight ? colors.accent() : MiuixUiPrimitives.cardStrokeFor(palette);
+            view.setBackground(squircle(highlight ? colors.primary() : colors.surface(), 23, stroke));
         });
         return panel;
     }
 
     void background(View view, int radius) {
-        theme.bind(view, (target, palette) -> target.setBackground(shape(colors(palette).background(), radius, 0)));
+        theme.bind(view, (target, palette) -> {
+            int bg = colors(palette).background();
+            if (radius <= 0) {
+                target.setBackgroundColor(bg);
+            } else {
+                target.setBackground(squircle(bg, radius, 0));
+            }
+        });
     }
 
     void divider(LinearLayout parent) {
@@ -265,15 +296,14 @@ final class LedgerUi {
         parent.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
     }
 
-    private GradientDrawable shape(int fill, int radius, int stroke) {
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(fill);
-        shape.setCornerRadius(dp(radius));
-        if (stroke != 0) shape.setStroke(dp(1), stroke);
-        return shape;
+    private Drawable squircle(int fill, int radiusDp, int stroke) {
+        float strokePx = stroke == 0 ? 0f : Math.max(1f, activity.getResources().getDisplayMetrics().density);
+        return new MiuixUiPrimitives.SquircleDrawable(fill, stroke, dp(radiusDp), strokePx);
     }
 
-    private static ThemeStyles.Palette colors(ThemeStyles.Palette palette) { return palette == null ? CLASSIC : palette; }
+    private static ThemeStyles.Palette colors(ThemeStyles.Palette palette) {
+        return MiuixUiPrimitives.paletteFor(palette);
+    }
 
     private static int color(ThemeStyles.Palette palette, Tone tone) {
         return switch (tone) {

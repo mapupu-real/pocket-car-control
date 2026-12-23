@@ -939,11 +939,8 @@ final class WidgetProbeSandbox {
         liveStatusBar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         liveStatusBar.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         liveStatusBar.setTextColor(palette.ink());
-        GradientDrawable statusBg = new GradientDrawable();
-        statusBg.setColor(palette.control());
-        statusBg.setCornerRadius(dp(10));
-        statusBg.setStroke(dp(1), palette.border());
-        liveStatusBar.setBackground(statusBg);
+        liveStatusBar.setBackground(new MiuixUiPrimitives.SquircleDrawable(
+                palette.control(), palette.border(), dp(14), Math.max(1f, dp(1))));
         liveStatusBar.setPadding(dp(10), dp(8), dp(10), dp(8));
         body.addView(liveStatusBar);
 
@@ -1042,10 +1039,8 @@ final class WidgetProbeSandbox {
         jsonPreview.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         jsonPreview.setTextColor(palette.ink());
         jsonPreview.setTextIsSelectable(true);
-        GradientDrawable codeBg = new GradientDrawable();
-        codeBg.setColor(palette.control());
-        codeBg.setCornerRadius(dp(12));
-        jsonPreview.setBackground(codeBg);
+        jsonPreview.setBackground(new MiuixUiPrimitives.SquircleDrawable(
+                palette.control(), palette.border(), dp(15), Math.max(1f, dp(1))));
         jsonPreview.setPadding(dp(10), dp(10), dp(10), dp(10));
         LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1179,15 +1174,12 @@ final class WidgetProbeSandbox {
         btn.setMinimumHeight(dp(36));
         btn.setStateListAnimator(null);
         btn.setPadding(dp(12), dp(4), dp(12), dp(4));
-        GradientDrawable fill = new GradientDrawable();
-        fill.setColor(palette.control());
-        fill.setCornerRadius(dp(10));
-        fill.setStroke(dp(1), palette.border());
-        GradientDrawable mask = new GradientDrawable();
-        mask.setColor(Color.WHITE);
-        mask.setCornerRadius(dp(10));
         btn.setBackground(new RippleDrawable(
-                ColorStateList.valueOf((palette.accent() & 0x00ffffff) | 0x26000000), fill, mask));
+                ColorStateList.valueOf((palette.accent() & 0x00ffffff) | 0x26000000),
+                new MiuixUiPrimitives.SquircleDrawable(
+                        palette.control(), palette.border(), dp(14), Math.max(1f, dp(1))),
+                new MiuixUiPrimitives.SquircleDrawable(Color.WHITE, 0, dp(14), 0f)));
+        MiuixUiPrimitives.attachSpringPress(btn);
         btn.setOnClickListener(v -> onClick.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);

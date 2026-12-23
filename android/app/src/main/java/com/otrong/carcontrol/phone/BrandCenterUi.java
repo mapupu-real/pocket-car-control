@@ -12,6 +12,7 @@ import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Outline;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
@@ -66,9 +67,7 @@ final class BrandCenterUi {
     private static final String STATE_FILTER = "brandCenterFilter";
     private static final int COLLAPSED_FEATURE_LIMIT = 6;
 
-    private static final ThemeStyles.Palette CLASSIC = new ThemeStyles.Palette(
-            0xff10161b, 0xff19232b, 0xff28383e, 0xff223b34,
-            0xffeff6f7, 0xffa4b7bd, 0xff9ae8ce, 0xff405952);
+    // Uses shared MiuixUiPrimitives HyperOS Day / Dark / Night-Glass palettes.
 
     private enum FilterTab {
         ALL("all"),
@@ -1666,13 +1665,16 @@ final class BrandCenterUi {
 
     private Drawable letterIcon(String name) {
         int size = dp(96);
+        boolean day = dialogs.isDay();
         Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         Paint background = new Paint(Paint.ANTI_ALIAS_FLAG);
-        background.setColor(0xff233a35);
-        canvas.drawRoundRect(new RectF(0, 0, size, size), size * 0.24f, size * 0.24f, background);
+        background.setColor(day ? MiuixUiPrimitives.LIGHT_PRIMARY_TILE : MiuixUiPrimitives.DARK_PRIMARY_TILE);
+        Path squircle = new Path();
+        MiuixUiPrimitives.buildSquirclePath(squircle, 0f, 0f, size, size, size * 0.25f);
+        canvas.drawPath(squircle, background);
         Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
-        text.setColor(0xff9ae8ce);
+        text.setColor(day ? MiuixUiPrimitives.HYPER_BLUE_DAY : MiuixUiPrimitives.HYPER_BLUE_DARK);
         text.setTextAlign(Paint.Align.CENTER);
         text.setTypeface(Typeface.DEFAULT_BOLD);
         text.setTextSize(size * 0.44f);
@@ -1699,8 +1701,8 @@ final class BrandCenterUi {
         box.setClipToOutline(true);
         theme.bind(box, (view, palette) -> {
             ThemeStyles.Palette colors = colors(palette);
-            int bg = palette == ThemeStyles.DAY ? 0xffe5eff5 : colors.control();
-            view.setBackground(shape(bg, radiusDp, 0));
+            int bg = MiuixUiPrimitives.isDayPalette(palette) ? 0xFFE8EEF8 : colors.control();
+            view.setBackground(squircle(bg, radiusDp, 0));
         });
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
         image.setImageDrawable(icon);
@@ -1714,8 +1716,8 @@ final class BrandCenterUi {
         FrameLayout box = new FrameLayout(activity);
         int pad = Math.max(0, dp((boxDp - iconDp) / 2f));
         box.setPadding(pad, pad, pad, pad);
-        int bg = colors == ThemeStyles.DAY ? 0xffdbe8f0 : colors.surface();
-        box.setBackground(shape(bg, radiusDp, colors.border()));
+        int bg = MiuixUiPrimitives.isDayPalette(colors) ? 0xFFE8EEF8 : colors.surface();
+        box.setBackground(squircle(bg, radiusDp, colors.border()));
         ImageView image = new ImageView(activity);
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
         image.setImageDrawable(icon);
@@ -1747,15 +1749,15 @@ final class BrandCenterUi {
 
     private LinearLayout makeCard(boolean highlight, int radiusDp) {
         LinearLayout panel = column();
+        int upgraded = MiuixUiPrimitives.upgradedCardRadiusDp(radiusDp);
         theme.bind(panel, (view, palette) -> {
             ThemeStyles.Palette colors = colors(palette);
             int fill = highlight ? colors.primary() : colors.surface();
-            int stroke = highlight ? colors.accent() : ((colors.border() & 0x00ffffff) | 0x55000000);
-            GradientDrawable shape = new GradientDrawable();
-            shape.setColor(fill);
-            shape.setCornerRadius(dp(radiusDp));
-            shape.setStroke(dp(highlight ? 1.5f : 1f), stroke);
-            view.setBackground(shape);
+            int stroke = highlight ? colors.accent() : MiuixUiPrimitives.cardStrokeFor(palette);
+            float strokePx = highlight
+                    ? Math.max(1.5f, dp(1.5f))
+                    : Math.max(1f, activity.getResources().getDisplayMetrics().density);
+            view.setBackground(new MiuixUiPrimitives.SquircleDrawable(fill, stroke, dp(upgraded), strokePx));
         });
         return panel;
     }
@@ -1763,13 +1765,24 @@ final class BrandCenterUi {
     private void makeClickableCard(View card, int radiusDp, Runnable click) {
         card.setClickable(true);
         card.setFocusable(true);
-        card.setForeground(new RippleDrawable(
-                ColorStateList.valueOf(0x28789e8f), null, shape(Color.WHITE, radiusDp, 0)));
+        int upgraded = MiuixUiPrimitives.upgradedCardRadiusDp(radiusDp);
+        theme.bind(card, (target, palette) -> target.setForeground(new RippleDrawable(
+                ColorStateList.valueOf(MiuixUiPrimitives.rippleFor(palette)),
+                null,
+                squircle(Color.WHITE, upgraded, 0))));
+        MiuixUiPrimitives.attachSpringPress(card);
         card.setOnClickListener(v -> click.run());
     }
 
     private void bindBackground(View view, int radiusDp) {
-        theme.bind(view, (target, palette) -> target.setBackground(shape(colors(palette).background(), radiusDp, 0)));
+        theme.bind(view, (target, palette) -> {
+            int bg = colors(palette).background();
+            if (radiusDp <= 0) {
+                target.setBackgroundColor(bg);
+            } else {
+                target.setBackground(squircle(bg, radiusDp, 0));
+            }
+        });
     }
 
     private TextView makeText(String value, int sizeSp, Tone tone, boolean bold) {
@@ -1790,9 +1803,10 @@ final class BrandCenterUi {
         badge.setPadding(dp(8), dp(2.5f), dp(8), dp(2.5f));
         theme.bind(badge, (target, palette) -> {
             ThemeStyles.Palette colors = colors(palette);
+            boolean day = MiuixUiPrimitives.isDayPalette(palette);
             int fg = accent ? colors.accent() : colors.muted();
             int bg = accent
-                    ? ((colors.accent() & 0x00ffffff) | (palette == ThemeStyles.DAY ? 0x1e000000 : 0x26000000))
+                    ? ((colors.accent() & 0x00ffffff) | (day ? 0x1e000000 : 0x26000000))
                     : colors.control();
             ((TextView) target).setTextColor(fg);
             target.setBackground(shape(bg, 999, 0));
@@ -1810,22 +1824,25 @@ final class BrandCenterUi {
         tag.setPadding(dp(8.5f), dp(3.5f), dp(8.5f), dp(3.5f));
         theme.bind(tag, (target, palette) -> {
             ThemeStyles.Palette colors = colors(palette);
+            boolean day = MiuixUiPrimitives.isDayPalette(palette);
             int textColor = foregroundNotice
-                    ? (palette == ThemeStyles.DAY ? 0xff9a5200 : 0xfff5be6b)
+                    ? (day ? 0xff9a5200 : 0xfff5be6b)
                     : (interactive ? colors.accent() : colors.muted());
             ((TextView) target).setTextColor(textColor);
             int fill = foregroundNotice
-                    ? (palette == ThemeStyles.DAY ? 0x22d97706 : 0x2cf59e0b)
+                    ? (day ? 0x22d97706 : 0x2cf59e0b)
                     : (interactive
-                            ? ((colors.accent() & 0x00ffffff) | (palette == ThemeStyles.DAY ? 0x18000000 : 0x22000000))
+                            ? ((colors.accent() & 0x00ffffff) | (day ? 0x18000000 : 0x22000000))
                             : colors.control());
             int stroke = foregroundNotice
-                    ? (palette == ThemeStyles.DAY ? 0x55d97706 : 0x66f59e0b)
+                    ? (day ? 0x55d97706 : 0x66f59e0b)
                     : 0;
-            Drawable base = shape(fill, 8, stroke);
+            Drawable base = squircle(fill, 9, stroke);
             if (interactive) {
                 target.setBackground(new RippleDrawable(
-                        ColorStateList.valueOf(0x30789e8f), base, shape(Color.WHITE, 8, 0)));
+                        ColorStateList.valueOf(MiuixUiPrimitives.rippleFor(palette)),
+                        base,
+                        squircle(Color.WHITE, 9, 0)));
             } else {
                 target.setBackground(base);
             }
@@ -1857,7 +1874,7 @@ final class BrandCenterUi {
         theme.bind(button, (target, palette) -> {
             ThemeStyles.Palette colors = colors(palette);
             int textColor = switch (kind) {
-                case PRIMARY -> palette == ThemeStyles.DAY ? Color.WHITE : colors.background();
+                case PRIMARY -> Color.WHITE;
                 case QUIET -> colors.accent();
                 case SELECTABLE -> colors.ink();
                 default -> colors.ink();
@@ -1871,23 +1888,25 @@ final class BrandCenterUi {
                         new int[][]{{-android.R.attr.state_enabled}, {}},
                         new int[]{colors.muted(), textColor}));
             }
-            int radius = kind == ButtonKind.SELECTABLE ? 18 : 12;
+            int radius = kind == ButtonKind.SELECTABLE ? 18 : 15;
             int fill = switch (kind) {
                 case PRIMARY -> colors.accent();
                 case QUIET -> Color.TRANSPARENT;
                 default -> colors.control();
             };
-            GradientDrawable normal = shape(fill, radius, 0);
+            Drawable normal = squircle(fill, radius, 0);
             StateListDrawable states = new StateListDrawable();
-            states.addState(new int[]{-android.R.attr.state_enabled}, shape(colors.control(), radius, 0));
+            states.addState(new int[]{-android.R.attr.state_enabled}, squircle(colors.control(), radius, 0));
             if (kind == ButtonKind.SELECTABLE) {
                 states.addState(new int[]{android.R.attr.state_activated},
-                        shape(colors.primary(), radius, colors.accent()));
+                        squircle(colors.primary(), radius, colors.accent()));
             }
             states.addState(new int[0], normal);
-            target.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30789e8f), states,
-                    kind == ButtonKind.QUIET ? shape(Color.WHITE, radius, 0) : null));
+            int ripple = kind == ButtonKind.PRIMARY ? 0x33FFFFFF : MiuixUiPrimitives.rippleFor(palette);
+            target.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), states,
+                    kind == ButtonKind.QUIET ? squircle(Color.WHITE, radius, 0) : null));
         });
+        MiuixUiPrimitives.attachSpringPress(button);
         button.setOnClickListener(v -> {
             if (button.isEnabled() && action != null) action.run();
         });
@@ -1899,6 +1918,11 @@ final class BrandCenterUi {
         button.setMinimumHeight(dp(36));
         button.setPadding(dp(12), dp(4), dp(12), dp(4));
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+    }
+
+    private Drawable squircle(int fill, int radiusDp, int stroke) {
+        float strokePx = stroke == 0 ? 0f : Math.max(1f, activity.getResources().getDisplayMetrics().density);
+        return new MiuixUiPrimitives.SquircleDrawable(fill, stroke, dp(radiusDp), strokePx);
     }
 
     private GradientDrawable shape(int fill, int radiusDp, int stroke) {
@@ -1914,11 +1938,11 @@ final class BrandCenterUi {
     }
 
     private ThemeStyles.Palette currentPalette() {
-        return colors(dialogs.palette());
+        return MiuixUiPrimitives.paletteFor(dialogs.palette());
     }
 
     private static ThemeStyles.Palette colors(ThemeStyles.Palette palette) {
-        return palette == null ? CLASSIC : palette;
+        return MiuixUiPrimitives.paletteFor(palette);
     }
 
     private static int toneColor(ThemeStyles.Palette palette, Tone tone) {

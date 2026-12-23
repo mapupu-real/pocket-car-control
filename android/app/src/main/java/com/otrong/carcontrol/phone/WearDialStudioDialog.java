@@ -975,10 +975,9 @@ final class WearDialStudioDialog {
             if (w <= 0 || h <= 0) return;
             float d = getResources().getDisplayMetrics().density;
 
-            ThemeStyles.Palette palette = dialogs.palette();
-            boolean dayBackdrop = palette == ThemeStyles.DAY;
+            boolean dayBackdrop = dialogs.isDay();
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(dayBackdrop ? 0xffe6eef5 : 0xff111a24);
+            paint.setColor(dayBackdrop ? 0xFFE9EEF7 : 0xFF111622);
             rect.set(0, 0, w, h);
             canvas.drawRoundRect(rect, 16 * d, 16 * d, paint);
 
@@ -1129,7 +1128,7 @@ final class WearDialStudioDialog {
 
             // 6. Status dot / minimal meta indicator + optional settings badge preview
             float statusY = top + (previewFrame == PreviewFrame.ROUND ? 11 * d : 8 * d);
-            paint.setColor(0xff9ae8ce);
+            paint.setColor(MiuixUiPrimitives.HYPER_BLUE_DARK);
             canvas.drawCircle(cx - (draftMinimalMeta || reading.motion().isEmpty() ? 0 : 14 * d),
                     statusY, 2.2f * d, paint);
             if (!draftMinimalMeta && !reading.motion().isEmpty() && !capsule) {

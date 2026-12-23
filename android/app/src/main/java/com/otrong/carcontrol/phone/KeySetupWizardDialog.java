@@ -756,13 +756,13 @@ final class KeySetupWizardDialog {
     }
 
     private void makeClickable(LinearLayout card, Runnable onClick) {
-        GradientDrawable mask = new GradientDrawable();
-        mask.setColor(Color.WHITE);
-        mask.setCornerRadius(dp(14));
+        int ripple = (dialogs.palette().accent() & 0x00ffffff) | 0x26000000;
         card.setForeground(new RippleDrawable(
-                ColorStateList.valueOf(Color.argb(36, 255, 255, 255)), null, mask));
+                ColorStateList.valueOf(ripple), null,
+                new MiuixUiPrimitives.SquircleDrawable(Color.WHITE, 0, dp(16), 0f)));
         card.setClickable(true);
         card.setFocusable(true);
+        MiuixUiPrimitives.attachSpringPress(card);
         card.setOnClickListener(v -> onClick.run());
     }
 
@@ -777,14 +777,12 @@ final class KeySetupWizardDialog {
     private LinearLayout surface(boolean highlighted) {
         LinearLayout layout = new LinearLayout(dialogs.context());
         layout.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(dialogs.palette().control());
-        bg.setCornerRadius(dp(14));
-        bg.setStroke(dp(highlighted ? 2 : 1),
-                highlighted ? dialogs.palette().accent() : dialogs.palette().border());
-        layout.setBackground(bg);
-        int pad = dp(12);
-        layout.setPadding(pad, dp(10), pad, dp(10));
+        int fill = highlighted ? dialogs.palette().primary() : dialogs.palette().control();
+        int stroke = highlighted ? dialogs.palette().accent() : dialogs.palette().border();
+        layout.setBackground(new MiuixUiPrimitives.SquircleDrawable(
+                fill, stroke, dp(16), Math.max(1f, dp(highlighted ? 2 : 1))));
+        int pad = dp(13);
+        layout.setPadding(pad, dp(11), pad, dp(11));
         return layout;
     }
 

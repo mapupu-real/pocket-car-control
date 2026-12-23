@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
@@ -18,16 +19,17 @@ import android.widget.TextView;
 import com.otrong.carcontrol.appearance.ThemeStyles;
 
 /**
- * Shared palette constants and theme-bound View builders for phone home and settings controllers.
+ * Shared MIUIX (Xiaomi HyperOS) palette constants and theme-bound pure-Java View builders for phone
+ * home and settings controllers.
  */
 final class PhoneUiKit {
-    static final int BG = Color.rgb(16, 22, 27);
-    static final int PANEL = Color.rgb(25, 35, 43);
-    static final int CONTROL = Color.rgb(35, 49, 59);
-    static final int PRIMARY_CONTROL = Color.rgb(32, 61, 56);
-    static final int INK = Color.rgb(239, 246, 247);
-    static final int MUTED = Color.rgb(164, 183, 189);
-    static final int MINT = Color.rgb(154, 232, 206);
+    static final int BG = MiuixUiPrimitives.DARK_BG;
+    static final int PANEL = MiuixUiPrimitives.DARK_CARD;
+    static final int CONTROL = MiuixUiPrimitives.DARK_TILE;
+    static final int PRIMARY_CONTROL = MiuixUiPrimitives.DARK_PRIMARY_TILE;
+    static final int INK = MiuixUiPrimitives.DARK_INK;
+    static final int MUTED = MiuixUiPrimitives.DARK_MUTED;
+    static final int MINT = MiuixUiPrimitives.HYPER_BLUE_DARK;
     static final int[][] BUTTON_STATES = {{-android.R.attr.state_enabled}, {android.R.attr.state_activated}, {}};
 
     private final Activity activity;
@@ -60,8 +62,9 @@ final class PhoneUiKit {
 
     LinearLayout panel() {
         LinearLayout value = column();
-        value.setPadding(dp(16), dp(14), dp(16), dp(16));
-        bindSurface(value, PANEL, 18);
+        value.setPadding(dp(16), dp(15), dp(16), dp(16));
+        themeStyles.bind(value, (target, palette) -> target.setBackground(
+                squircle(surfaceColor(PANEL, palette), panelStrokeColor(palette), 23)));
         return value;
     }
 
@@ -83,7 +86,8 @@ final class PhoneUiKit {
     TextView photoText(String value, int size, int color, boolean strong) {
         TextView view = text(value, size, color, strong);
         themeStyles.bind(view, (target, palette) -> ((TextView) target).setTextColor(
-                palette == null ? color : color == MINT ? 0xffb5f1df : 0xfff3f8fc));
+                palette == null ? foreground(color, null)
+                        : color == MINT ? 0xFF8AB8FF : 0xFFF5F8FC));
         return view;
     }
 
@@ -96,21 +100,27 @@ final class PhoneUiKit {
         button.setText(title);
         button.setAllCaps(false);
         button.setTextSize(quiet ? 13 : 14);
-        button.setMinHeight(dp(46));
-        button.setMinimumHeight(dp(46));
+        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        button.setMinHeight(dp(45));
+        button.setMinimumHeight(dp(45));
         button.setMinWidth(0);
         button.setMinimumWidth(0);
-        int horizontal = dp(quiet ? 8 : 13);
+        int horizontal = dp(quiet ? 9 : 14);
         button.setPadding(horizontal, dp(6), horizontal, dp(6));
         button.setStateListAnimator(null);
         button.setElevation(0f);
         themeStyles.bind(button, (target, palette) -> {
-            if (quiet) ((Button) target).setTextColor(palette == ThemeStyles.DAY ? palette.ink()
-                    : palette == null ? MUTED : 0xffdce6ed);
-            else ((Button) target).setTextColor(new ColorStateList(BUTTON_STATES, new int[]{
-                    foreground(0xff81939a, palette), foreground(MINT, palette), foreground(INK, palette)}));
+            if (quiet) {
+                ((Button) target).setTextColor(palette == ThemeStyles.DAY
+                        ? foreground(INK, palette)
+                        : palette == null ? foreground(MUTED, null) : 0xFFE2ECF5);
+            } else {
+                ((Button) target).setTextColor(new ColorStateList(BUTTON_STATES, new int[]{
+                        foreground(0xff81939a, palette), foreground(MINT, palette), foreground(INK, palette)}));
+            }
             applyButtonBackground(target, palette, quiet);
         });
+        MiuixUiPrimitives.attachSpringPress(button);
         button.setOnClickListener(view -> clicked.run());
         return button;
     }
@@ -129,20 +139,39 @@ final class PhoneUiKit {
         button.setStateListAnimator(null);
         button.setElevation(0f);
         themeStyles.bind(button, (view, palette) -> {
-            int tint = overPhoto && palette != null ? 0xfff3f8fc : foreground(INK, palette);
+            int tint = overPhoto && palette != null ? 0xFFF5F8FC : foreground(INK, palette);
             ((ImageButton) view).setImageTintList(ColorStateList.valueOf(tint));
-            applyButtonBackground(view, palette, true);
+            applyHeaderCircleBackground(view, palette, overPhoto);
         });
+        MiuixUiPrimitives.attachSpringPress(button);
         button.setOnClickListener(view -> clicked.run());
-        LinearLayout.LayoutParams bounds = new LinearLayout.LayoutParams(dp(48), dp(48));
+        LinearLayout.LayoutParams bounds = new LinearLayout.LayoutParams(dp(40), dp(40));
         bounds.setMarginStart(dp(6));
         row.addView(button, bounds);
         return button;
     }
 
+    private void applyHeaderCircleBackground(View view, ThemeStyles.Palette palette, boolean overPhoto) {
+        int fill = overPhoto && palette != null
+                ? 0x26FFFFFF
+                : surfaceColor(PANEL, palette);
+        int stroke = overPhoto && palette != null ? 0x24FFFFFF : panelStrokeColor(palette);
+        int ripple = overPhoto && palette != null ? 0x30FFFFFF : rippleColor(palette);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(fill);
+        if (stroke != 0) {
+            circle.setStroke(Math.max(1, dp(1)), stroke);
+        }
+        GradientDrawable mask = new GradientDrawable();
+        mask.setShape(GradientDrawable.OVAL);
+        mask.setColor(Color.WHITE);
+        view.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), circle, mask));
+    }
+
     LinearLayout addSettingsGroup(LinearLayout parent, String label, int top) {
         LinearLayout group = panel();
-        TextView heading = text(label, 17, INK, true);
+        TextView heading = text(label, 16, INK, true);
         heading.setAccessibilityHeading(true);
         add(group, heading, 0);
         add(parent, group, top);
@@ -151,52 +180,82 @@ final class PhoneUiKit {
 
     TextView addSettingsRow(LinearLayout parent, String label, String summary, Runnable open) {
         LinearLayout item = row();
-        item.setMinimumHeight(dp(48));
-        item.setPaddingRelative(dp(10), dp(8), dp(10), dp(8));
+        item.setMinimumHeight(dp(50));
+        item.setPaddingRelative(dp(12), dp(9), dp(12), dp(9));
         themeStyles.bind(item, (view, palette) -> applyButtonBackground(view, palette, false));
         LinearLayout copy = column();
         TextView title = text(label, 15, INK, false);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         title.setGravity(Gravity.START | Gravity.TOP);
         add(copy, title, 0);
         item.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView detail = text(summary, 13, MUTED, false);
+        TextView detail = text(summary, 12, MUTED, false);
         detail.setGravity(Gravity.START | Gravity.TOP);
         add(copy, detail, 2);
-        TextView chevron = text("›", 22, MUTED, false);
+        TextView chevron = text("›", 20, MUTED, false);
         chevron.setPaddingRelative(dp(8), 0, 0, 0);
         chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         item.addView(chevron);
         item.setFocusable(true);
+        MiuixUiPrimitives.attachSpringPress(item);
         item.setOnClickListener(view -> open.run());
         add(parent, item, 8);
         return detail;
     }
 
     void applyButtonBackground(View view, ThemeStyles.Palette palette, boolean quiet) {
-        int ripple = quiet && palette != ThemeStyles.DAY ? 0x25ffffff
-                : (foreground(MINT, palette) & 0x00ffffff) | 0x29000000;
+        int ripple = quiet && palette != ThemeStyles.DAY ? 0x26FFFFFF : rippleColor(palette);
         if (quiet) {
-            view.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), null, rounded(Color.WHITE, 12)));
+            Drawable mask = squircle(Color.WHITE, 0, 15);
+            view.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), null, mask));
             return;
         }
         int control = surfaceColor(CONTROL, palette);
-        GradientDrawable surface = rounded(control, 12);
-        surface.setColor(new ColorStateList(BUTTON_STATES,
-                new int[]{control, surfaceColor(PRIMARY_CONTROL, palette), control}));
-        view.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), surface, null));
+        int active = surfaceColor(PRIMARY_CONTROL, palette);
+        ColorStateList fillList = new ColorStateList(BUTTON_STATES, new int[]{control, active, control});
+        Drawable surface = new MiuixUiPrimitives.SquircleDrawable(fillList, 0, dp(15), 0f);
+        Drawable mask = squircle(Color.WHITE, 0, 15);
+        view.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), surface, mask));
     }
 
     void bindSurface(View view, int color, int radius) {
-        themeStyles.bind(view, (target, palette) -> target.setBackground(rounded(surfaceColor(color, palette), radius)));
+        themeStyles.bind(view, (target, palette) -> {
+            int fill = surfaceColor(color, palette);
+            if (radius <= 0) {
+                target.setBackgroundColor(fill);
+            } else {
+                int stroke = color == PANEL && radius >= 18 ? panelStrokeColor(palette) : 0;
+                int upgradedRadius = radius == 18 ? 23 : (radius == 12 || radius == 10 ? 15 : radius);
+                target.setBackground(squircle(fill, stroke, upgradedRadius));
+            }
+        });
     }
 
     Switch styledSwitch(String description) {
         Switch toggle = new Switch(activity);
         toggle.setContentDescription(description);
-        themeStyles.bind(toggle, (view, palette) -> ((Switch) view).setThumbTintList(new ColorStateList(
-                new int[][]{{android.R.attr.state_checked}, {}},
-                new int[]{foreground(MINT, palette), foreground(MUTED, palette)})));
+        toggle.setShowText(false);
+        toggle.setSplitTrack(false);
+        float density = activity.getResources().getDisplayMetrics().density;
+        toggle.setSwitchMinWidth(dp(46));
+        toggle.setThumbTextPadding(0);
+        toggle.setThumbDrawable(MiuixUiPrimitives.createSuperSwitchThumb(density));
+        toggle.setThumbTintList(null);
+        themeStyles.bind(toggle, (view, palette) -> {
+            Switch sw = (Switch) view;
+            int checkedTrack = foreground(MINT, palette);
+            int uncheckedTrack = palette == ThemeStyles.DAY
+                    ? MiuixUiPrimitives.LIGHT_SWITCH_OFF
+                    : MiuixUiPrimitives.DARK_SWITCH_OFF;
+            sw.setTrackDrawable(MiuixUiPrimitives.createSuperSwitchTrack(checkedTrack, uncheckedTrack, density));
+            sw.setTrackTintList(null);
+        });
         return toggle;
+    }
+
+    Drawable squircle(int fillColor, int strokeColor, int radiusDp) {
+        float strokePx = strokeColor == 0 ? 0f : Math.max(1f, activity.getResources().getDisplayMetrics().density);
+        return new MiuixUiPrimitives.SquircleDrawable(fillColor, strokeColor, dp(radiusDp), strokePx);
     }
 
     GradientDrawable rounded(int color, int radius) {
@@ -206,20 +265,49 @@ final class PhoneUiKit {
         return background;
     }
 
+    static int rippleColor(ThemeStyles.Palette palette) {
+        return (foreground(MINT, palette) & 0x00FFFFFF) | 0x26000000;
+    }
+
+    static int panelStrokeColor(ThemeStyles.Palette palette) {
+        if (palette == ThemeStyles.DAY) return MiuixUiPrimitives.LIGHT_STROKE;
+        if (palette == ThemeStyles.NIGHT) return MiuixUiPrimitives.NIGHT_GLASS_STROKE;
+        return MiuixUiPrimitives.DARK_STROKE;
+    }
+
     static int foreground(int color, ThemeStyles.Palette palette) {
-        if (palette == null) return color;
-        if (color == MINT) return palette.accent();
-        if (color == MUTED || color == 0xff81939a) return palette.muted();
-        if (color == 0xffffbd69) return palette == ThemeStyles.DAY ? 0xff8d4b13 : color;
-        return palette.ink();
+        if (palette == null) {
+            if (color == 0xff81939a) return 0xFF5D6575;
+            return color;
+        }
+        boolean day = palette == ThemeStyles.DAY;
+        if (color == MINT) {
+            return day ? MiuixUiPrimitives.HYPER_BLUE_DAY : MiuixUiPrimitives.HYPER_BLUE_NIGHT_GLASS;
+        }
+        if (color == MUTED || color == 0xff81939a) {
+            return day ? MiuixUiPrimitives.LIGHT_MUTED : MiuixUiPrimitives.NIGHT_GLASS_MUTED;
+        }
+        if (color == 0xffffbd69) {
+            return day ? 0xFFB45309 : color;
+        }
+        return day ? MiuixUiPrimitives.LIGHT_INK : MiuixUiPrimitives.NIGHT_GLASS_INK;
     }
 
     static int surfaceColor(int color, ThemeStyles.Palette palette) {
         if (palette == null) return color;
-        if (color == BG) return palette.background();
-        if (color == PANEL) return palette == ThemeStyles.DAY ? 0xe6f5f9fc : 0xe6132132;
-        if (color == PRIMARY_CONTROL) return palette.primary();
-        if (color == 0xff3a3028) return palette == ThemeStyles.DAY ? 0xfff6e7d6 : color;
-        return palette.control();
+        boolean day = palette == ThemeStyles.DAY;
+        if (color == BG) {
+            return day ? MiuixUiPrimitives.LIGHT_BG : MiuixUiPrimitives.NIGHT_GLASS_BG;
+        }
+        if (color == PANEL) {
+            return day ? MiuixUiPrimitives.LIGHT_CARD : MiuixUiPrimitives.NIGHT_GLASS_CARD;
+        }
+        if (color == PRIMARY_CONTROL) {
+            return day ? MiuixUiPrimitives.LIGHT_PRIMARY_TILE : MiuixUiPrimitives.NIGHT_GLASS_PRIMARY_TILE;
+        }
+        if (color == 0xff3a3028) {
+            return day ? 0xFFFFF3E0 : color;
+        }
+        return day ? MiuixUiPrimitives.LIGHT_TILE : MiuixUiPrimitives.NIGHT_GLASS_TILE;
     }
 }
