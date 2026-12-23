@@ -61,6 +61,18 @@ final class WidgetIcons {
     static final int MAX_NATIVE_RENDER_SIZE = 192;
     private static final int MAX_CACHED_SIZES_PER_RESOURCES = 4;
     private static final Match DISABLED = new Match(null, "");
+    private static final int DIGEST_ALPHA_MAX_DISTANCE = 24;
+    private static final int DIGEST_DHASH_MAX_DISTANCE = 10;
+    private static final int DIGEST_ALPHA_MIN_MARGIN = 24;
+    private static final Map<String, Match> CHANGAN_TRAD_4X2_DIGEST16 = Map.of(
+            "000003c007e00c3008100ff03ffc2004218421842004200420043ffc0ff00000:0c12234149494103",
+            new Match(CarAction.LOCK, "", ControlDirection.LOCK),
+            "000000003c004200c300c30087fe0c030c630c630c030c030c0307fe00000000:2050889036341000",
+            new Match(CarAction.UNLOCK, ""),
+            "0000000007e004300c300c6004c007fc7e66426243c26146226c1e3800000000:0816321714cc5100",
+            new Match(CarAction.CLIMATE_TOGGLE, ""),
+            "0000000000001e6072c0c200823882fc828f828dc2cf627c3e18040000000000:0016d49195d51100",
+            new Match(CarAction.FIND, ""));
 
     private final BrandConfig config;
     WidgetIcons(BrandConfig config) { this.config = config; }
@@ -123,9 +135,77 @@ final class WidgetIcons {
             Match fallback = matchRendered(
                     drawable, renderedCatalog, DEFAULT_RENDER_SIZE, DEFAULT_RENDER_SIZE, true, activeSlotView,
                     allowRasterAlpha);
-            return fallback != null && fallback.action() != null ? fallback : null;
+            if (fallback != null) {
+                return fallback.action() != null ? fallback : null;
+            }
+            if ("CHANGAN".equals(config.id)) {
+                return matchChanganDigest16(drawable);
+            }
+            return null;
         }
         return null;
+    }
+
+    private static Match matchChanganDigest16(Drawable drawable) {
+        Bitmap bitmap = renderIcon(drawable, DEFAULT_RENDER_SIZE, DEFAULT_RENDER_SIZE);
+        try {
+            int[] pixels = new int[DEFAULT_RENDER_SIZE * DEFAULT_RENDER_SIZE];
+            bitmap.getPixels(pixels, 0, DEFAULT_RENDER_SIZE, 0, 0, DEFAULT_RENDER_SIZE, DEFAULT_RENDER_SIZE);
+            return matchDigest16(SnapshotRedactor.computeIconDigest16(pixels), CHANGAN_TRAD_4X2_DIGEST16);
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    static Match matchChanganTrad4x2Digest16(String digest16) {
+        return matchDigest16(digest16, CHANGAN_TRAD_4X2_DIGEST16);
+    }
+
+    static Match matchDigest16(String digest16, Map<String, Match> table) {
+        if (digest16 == null || table == null || table.isEmpty()) return null;
+        int sep = digest16.indexOf(':');
+        if (sep != 64 || digest16.length() != 81) return null;
+        String alphaHex = digest16.substring(0, 64);
+        String dhashHex = digest16.substring(65);
+        Match direct = table.get(digest16);
+        if (direct != null) return direct;
+
+        Match bestMatch = null;
+        int bestAlpha = Integer.MAX_VALUE;
+        int bestDhash = Integer.MAX_VALUE;
+        int secondAlpha = Integer.MAX_VALUE;
+        for (Map.Entry<String, Match> entry : table.entrySet()) {
+            String key = entry.getKey();
+            int keySep = key.indexOf(':');
+            if (keySep != 64 || key.length() != 81) continue;
+            int alphaDist = hexHammingDistance(alphaHex, key.substring(0, 64));
+            int dhashDist = hexHammingDistance(dhashHex, key.substring(65));
+            if (alphaDist < 0 || dhashDist < 0) continue;
+            if (alphaDist < bestAlpha || (alphaDist == bestAlpha && dhashDist < bestDhash)) {
+                secondAlpha = bestAlpha;
+                bestAlpha = alphaDist;
+                bestDhash = dhashDist;
+                bestMatch = entry.getValue();
+            } else if (alphaDist < secondAlpha) {
+                secondAlpha = alphaDist;
+            }
+        }
+        if (bestMatch == null) return null;
+        if (bestAlpha > DIGEST_ALPHA_MAX_DISTANCE || bestDhash > DIGEST_DHASH_MAX_DISTANCE) return null;
+        if (secondAlpha != Integer.MAX_VALUE && secondAlpha - bestAlpha < DIGEST_ALPHA_MIN_MARGIN) return null;
+        return bestMatch;
+    }
+
+    private static int hexHammingDistance(String a, String b) {
+        if (a.length() != b.length()) return -1;
+        int dist = 0;
+        for (int i = 0; i < a.length(); i++) {
+            int da = Character.digit(a.charAt(i), 16);
+            int db = Character.digit(b.charAt(i), 16);
+            if (da < 0 || db < 0) return -1;
+            dist += Integer.bitCount(da ^ db);
+        }
+        return dist;
     }
 
     static boolean shouldMatchNativeBitmapSize(int width, int height) {
