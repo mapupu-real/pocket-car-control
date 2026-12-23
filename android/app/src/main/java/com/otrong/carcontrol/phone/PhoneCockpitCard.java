@@ -396,7 +396,7 @@ final class PhoneCockpitCard extends LinearLayout {
     static String formatUpdatedText(String rawUpdatedLabel, boolean minimalMeta) {
         String trimmed = rawUpdatedLabel == null ? "" : rawUpdatedLabel.trim();
         if (trimmed.isEmpty()) return "";
-        String stripped = trimmed.replaceFirst("^(?:更新于|更新时间|刷新于|同步于)[：:\\s]*", "").trim();
+        String stripped = trimmed.replaceFirst("^(?:(?:车况|数据)?(?:更新于|更新时间|刷新于|同步于)[：:\\s]*)+", "").trim();
         String body = stripped.isEmpty() ? trimmed : stripped;
         return minimalMeta ? body : ("更新于 " + body);
     }
