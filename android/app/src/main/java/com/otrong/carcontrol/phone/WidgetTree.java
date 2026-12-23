@@ -629,6 +629,8 @@ final class WidgetTree {
         }
         if (!controlsReady && config.slotMode == BrandConfig.SlotMode.DYNAMIC) return buttons;
         int lockIcons = 0;
+        int unlockDirectionLockIcons = 0;
+        int closeDirectionLockIcons = 0;
         for (BrandConfig.Slot model : config.slotModels) {
             String slotName = model.slotKey();
             ResolvedSlot resolved = resolveSlot(root, model);
@@ -656,7 +658,12 @@ final class WidgetTree {
                         if (match == null) continue;
                         View click = resolveSlotClickTarget(resolved, icon, root, true);
                         if (click == null) continue;
-                        if (match.action() == CarAction.LOCK && labelMatch == null) lockIcons++;
+                        if (match.action() == CarAction.LOCK && labelMatch == null) {
+                            lockIcons++;
+                            ControlDirection lockDir = effectiveLockDirection(match);
+                            if (lockDir == ControlDirection.UNLOCK) unlockDirectionLockIcons++;
+                            else if (lockDir == ControlDirection.LOCK) closeDirectionLockIcons++;
+                        }
                         String label = config.controls.actionLabels().getOrDefault(match.action(), match.action().label);
                         String identity = iconIdentity(root, providerVersion, slotName, match, activeSlotView, slotLabelText);
                         String signature = (labelMatch == null && image != null && image.getDrawable() instanceof BitmapDrawable)
@@ -693,11 +700,35 @@ final class WidgetTree {
                 // A failed icon render leaves this slot unavailable until its identity can be checked.
             }
         }
-        // The unconfigured template uses the closed-lock image in every slot.
-        if (lockIcons > 1) {
+        // The unconfigured template uses the closed-lock image in every slot, whereas customizable
+        // icon_buttons widgets (e.g. GAC Aion) allow placing separate unlock + lock tiles side by side.
+        boolean iconButtonsProfile = config.controls != null && config.controls.isIconButtons();
+        if (shouldDropDuplicateLockIcons(
+                iconButtonsProfile, lockIcons, unlockDirectionLockIcons, closeDirectionLockIcons)) {
             buttons.removeIf(this::recognizedLock);
         }
         return buttons;
+    }
+
+    static ControlDirection effectiveLockDirection(WidgetIcons.Match match) {
+        if (match == null || match.action() != CarAction.LOCK) return null;
+        return match.direction() != null
+                ? match.direction()
+                : ControlDirection.forLockState(match.lockState());
+    }
+
+    static boolean shouldDropDuplicateLockIcons(boolean iconButtonsProfile,
+                                                int lockIcons,
+                                                int unlockDirectionLockIcons,
+                                                int closeDirectionLockIcons) {
+        if (lockIcons <= 1) return false;
+        if (iconButtonsProfile
+                && lockIcons == 2
+                && unlockDirectionLockIcons == 1
+                && closeDirectionLockIcons == 1) {
+            return false;
+        }
+        return true;
     }
 
     List<LynkSlotScan> lynkSlots(ViewGroup root, String version) {

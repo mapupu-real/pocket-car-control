@@ -161,7 +161,10 @@ final class QuickTiles {
         // Use the official button direction for state, never scale the provider's small bitmap.
         if (action == CarAction.LOCK && control != null && control.ready() && control.target() != null) {
             String lockState = control.target().lockState() == null ? "" : control.target().lockState();
-            boolean dedicatedStatic = MiHomeVoice.usesDedicatedUnlockButton(app.brand) && lockState.isEmpty();
+            boolean dedicatedStatic = lockState.isEmpty()
+                    && (MiHomeVoice.usesDedicatedUnlockButton(app.brand)
+                            || "解锁".equals(control.slotLabel())
+                            || "上锁".equals(control.slotLabel()));
             if (dedicatedStatic ? control.statelessTap() : control.target().direction() == ControlDirection.LOCK) {
                 return Icon.createWithResource(app, R.drawable.ic_tile_unlocked);
             }

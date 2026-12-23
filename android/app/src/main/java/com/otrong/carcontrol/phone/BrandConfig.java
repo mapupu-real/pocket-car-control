@@ -46,13 +46,14 @@ final class BrandConfig {
 
     boolean requiresDoubleTapConfirm(CarAction action) {
         LiAuto.DoubleTapConfirm dt = doubleTapConfirm();
-        return dt != null && dt.covers(action);
+        return dt != null && dt.covers(canonicalControlAction(action));
     }
 
     boolean requiresSecondTap(CarAction action) {
         if (controls == null) return false;
         if (controls.isLiAuto()) return LiAuto.twice(action);
-        return controls.requiresOverlayConfirm(action) || requiresDoubleTapConfirm(action);
+        CarAction canonical = canonicalControlAction(action);
+        return controls.requiresOverlayConfirm(canonical) || requiresDoubleTapConfirm(canonical);
     }
 
     long secondTapTimeoutMs(CarAction action) {
@@ -63,7 +64,7 @@ final class BrandConfig {
 
     long secondTapMinDelayMs(CarAction action) {
         LiAuto.DoubleTapConfirm dt = doubleTapConfirm();
-        return dt != null && dt.covers(action) ? dt.minDelayMs() : 0L;
+        return dt != null && dt.covers(canonicalControlAction(action)) ? dt.minDelayMs() : 0L;
     }
 
     boolean externalControl() { return controls != null || ownerButtons != null; }
@@ -280,6 +281,7 @@ final class BrandConfig {
             return action;
         }
         return switch (action) {
+            case UNLOCK -> CarAction.LOCK;
             case CLIMATE_TOGGLE -> CarAction.CLIMATE;
             case LI_FRUNK -> CarAction.TRUNK;
             case WINDOW_TOGGLE -> CarAction.WINDOW_OPEN;

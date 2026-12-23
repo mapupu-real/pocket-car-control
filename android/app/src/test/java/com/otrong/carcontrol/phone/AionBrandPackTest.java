@@ -296,6 +296,103 @@ public final class AionBrandPackTest {
         assertEquals("已配置", statusByCode.get("AION_EXTERNAL:WINDOW_OPEN"));
     }
 
+    @Test
+    public void dualUnlockAndLockSlotsAndFourItemMiddleWidgetCollectionCountResolveCleanly() throws Exception {
+        BrandPack pack = BrandPack.parse(loadAionJson());
+        BrandConfig brand = new BrandConfig(pack);
+        Map<String, WidgetIcons.Match> icons = pack.controls().icons();
+
+        // 1. WidgetTree duplicate-lock filter preserves opposite-direction (unlock + lock) pairs on icon_buttons,
+        //    while still dropping repeated identical closed-lock templates and non-icon_buttons duplicates.
+        assertFalse(WidgetTree.shouldDropDuplicateLockIcons(true, 2, 1, 1));
+        assertTrue(WidgetTree.shouldDropDuplicateLockIcons(true, 2, 2, 0));
+        assertTrue(WidgetTree.shouldDropDuplicateLockIcons(true, 3, 2, 1));
+        assertTrue(WidgetTree.shouldDropDuplicateLockIcons(false, 2, 1, 1));
+
+        WidgetTree.Button unlockBtn = new WidgetTree.Button(
+                null, "gv_feature_0", "fp_unlock", null, "车锁", "", icons.get("lock_open"), null);
+        WidgetTree.Button lockBtn = new WidgetTree.Button(
+                null, "gv_feature_1", "fp_lock", null, "车锁", "", icons.get("lock_close"), null);
+        WidgetTree.Button flashBtn = new WidgetTree.Button(
+                null, "gv_feature_2", "fp_flash", null, "寻车", "", icons.get("light_open"), null);
+        WidgetTree.Button ventBtn = new WidgetTree.Button(
+                null, "gv_feature_3", "fp_vent", null, "透气模式", "", icons.get("ventilation_mode_open"), null);
+
+        assertTrue(GalaxyWidgets.hasDualDirectionalLockButtons(brand, List.of(unlockBtn, lockBtn, flashBtn, ventBtn)));
+        assertTrue(GalaxyWidgets.hasDualDirectionalLockButtons(brand, List.of(lockBtn, unlockBtn, flashBtn, ventBtn)));
+        assertFalse(GalaxyWidgets.hasDualDirectionalLockButtons(brand, List.of(unlockBtn, flashBtn, ventBtn)));
+        assertEquals(CarAction.LOCK, brand.canonicalControlAction(CarAction.UNLOCK));
+
+        // 2. Owner's 4-slot 4x2 MiddleAppWidget: [0=解锁, 1=上锁, 2=闪灯, 3=透气模式]
+        int cardId = 23;
+        Map<CarAction, BrandAdapter.Control> controls = new LinkedHashMap<>();
+        controls.put(CarAction.UNLOCK, new BrandAdapter.Control(
+                new BrandAdapter.Target(brand.brand, cardId, 5L, "gv_feature_0", "fp_unlock", "解锁", "", ControlDirection.UNLOCK, null, 5L),
+                "", "", "解锁", ControlDirection.UNLOCK, true));
+        controls.put(CarAction.LOCK, new BrandAdapter.Control(
+                new BrandAdapter.Target(brand.brand, cardId, 5L, "gv_feature_1", "fp_lock", "上锁", "", ControlDirection.LOCK, null, 5L),
+                "", "", "上锁", ControlDirection.LOCK, false));
+        controls.put(CarAction.FIND, new BrandAdapter.Control(
+                new BrandAdapter.Target(brand.brand, cardId, 5L, "gv_feature_2", "fp_flash", "闪灯", "", null, null, 5L),
+                "", "", "闪灯", null, true));
+        controls.put(CarAction.WINDOW_VENT, new BrandAdapter.Control(
+                new BrandAdapter.Target(brand.brand, cardId, 5L, "gv_feature_3", "fp_vent", "开启透气模式", "", ControlDirection.OPEN, null, 5L),
+                "", "", "", ControlDirection.OPEN, false));
+
+        // 3. Active collection slot count shows 4/4 on 4-item MiddleAppWidget and 8/8 on 8-item NormalAppWidget
+        Set<String> middleVisible = Set.of("gv_feature_0", "gv_feature_1", "gv_feature_2", "gv_feature_3");
+        assertEquals(List.of("gv_feature_0", "gv_feature_1", "gv_feature_2", "gv_feature_3"),
+                GalaxyWidgets.resolveDisplayControlSlots(brand, middleVisible, controls));
+        assertEquals(8, GalaxyWidgets.resolveDisplayControlSlots(brand, Set.copyOf(brand.slots), controls).size());
+        assertEquals(8, GalaxyWidgets.resolveDisplayControlSlots(brand, Set.of(), Map.of()).size());
+
+        // 4. Native cockpit card renders [解锁, 上锁, 闪灯, 窗微开] without misleading stateful "当前未锁/已上锁" badges
+        PhoneCockpitCard.Model cockpit = PhoneCockpitCard.compileModel(
+                brand, GarageApp.DEFAULT_VEHICLE_NAME,
+                new VehicleStatus(null, 380, null, 76, null, "", 1_735_000_000_000L, "12/23 15:59"),
+                WearDialConfig.Snapshot.DEFAULT, controls, true, false, true);
+        assertEquals(4, cockpit.tiles().size());
+        assertEquals("解锁", cockpit.tiles().get(0).label());
+        assertTrue(cockpit.tiles().get(0).unlockedIcon());
+        assertFalse(cockpit.tiles().get(0).active());
+        assertEquals("", cockpit.tiles().get(0).subtitle());
+        assertEquals("上锁", cockpit.tiles().get(1).label());
+        assertFalse(cockpit.tiles().get(1).unlockedIcon());
+        assertFalse(cockpit.tiles().get(1).active());
+        assertEquals("", cockpit.tiles().get(1).subtitle());
+        assertEquals("闪灯", cockpit.tiles().get(2).label());
+        assertEquals("窗微开", cockpit.tiles().get(3).label());
+
+        // 5. Voice routing & Mi Home copy page resolve both AION_EXTERNAL:UNLOCK and AION_EXTERNAL:LOCK
+        assertEquals(CarAction.UNLOCK,
+                ActionRouter.resolveVoiceControl(controls, CarAction.LOCK, ControlDirection.UNLOCK).action());
+        assertEquals("gv_feature_0",
+                ActionRouter.resolveVoiceControl(controls, CarAction.LOCK, ControlDirection.UNLOCK).control().target().slot());
+        assertEquals(CarAction.LOCK,
+                ActionRouter.resolveVoiceControl(controls, CarAction.LOCK, ControlDirection.LOCK).action());
+        assertEquals("gv_feature_1",
+                ActionRouter.resolveVoiceControl(controls, CarAction.LOCK, ControlDirection.LOCK).control().target().slot());
+
+        MiHomeCommandList.Snapshot snap = MiHomeCommandList.read(brand, cardId, true, middleVisible, controls);
+        assertEquals(MiHomeCommandList.CardState.READABLE, snap.state());
+        Map<String, String> statusByCode = new LinkedHashMap<>();
+        for (MiHomeCommandList.Row row : snap.rows()) {
+            statusByCode.put(row.code(), row.status());
+        }
+        assertEquals("已配置", statusByCode.get("AION_EXTERNAL:UNLOCK"));
+        assertEquals("已配置", statusByCode.get("AION_EXTERNAL:LOCK"));
+        assertEquals("已配置 · 仅触发「上锁」", statusByCode.get("AION_EXTERNAL:LOCK_TOGGLE"));
+        assertEquals("已配置", statusByCode.get("AION_EXTERNAL:FIND"));
+        assertEquals("已配置", statusByCode.get("AION_EXTERNAL:WINDOW_VENT"));
+
+        // 6. Generic Bluetooth Key detects dual separate lock+unlock controls and clarifies phone-charging pause
+        assertTrue(GalaxyWidgets.hasResolvedSeparateLockControls(controls));
+        assertEquals("手机充电中 · 自动解闭锁已暂停", ProximityMonitorRuntime.CHARGING_PAUSED_STATUS);
+        assertEquals("已暂停 · 手机充电中", BluetoothKeyPanelController.keyPanelStateLabel(
+                MainActivity.KeyStep.READY, true, GalaxyProximity.ScanState.PAUSED,
+                ProximityMonitorRuntime.CHARGING_PAUSED_STATUS));
+    }
+
     /** Renders a car front silhouette where only the top roof bar [18..30, 12..15] is solid (closed) vs open. */
     private static int[] renderCarRoofIcon(int size, boolean roofClosed, int argb) {
         int[] out = new int[size * size];

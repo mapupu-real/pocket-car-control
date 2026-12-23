@@ -1035,13 +1035,16 @@ public final class MainActivity extends Activity {
             lynkIconStatus.setVisibility(View.VISIBLE);
             lynkIconStatus.setText("已开启控车前强制刷新 · 请点击" + refreshTarget + "更新后再控车");
         } else {
+            List<String> displaySlots = app.widgets == null
+                    ? app.brand.slots
+                    : app.widgets.displayControlSlots(controls);
             long lynkVerified = app.brand == BrandConfig.LYNKCO
                     ? controls.values().stream().filter(control -> control.target() != null).count() : 0;
             mappingStatus.setText(app.brand == BrandConfig.LYNKCO
                     ? (lynkVerified < controls.size()
                             ? "已同步 " + lynkVerified + "/" + controls.size() + " 个功能"
                             : "已同步 " + controls.size() + " 个功能")
-                    : "功能已同步 · " + controls.size() + "/" + app.brand.slots.size());
+                    : "功能已同步 · " + controls.size() + "/" + displaySlots.size());
             List<String> recognized = new ArrayList<>();
             if (app.brand == BrandConfig.LYNKCO) {
                 for (BrandAdapter.Control control : controls.values()) {
@@ -1053,7 +1056,7 @@ public final class MainActivity extends Activity {
                 }
             }
             if (app.brand.recognizedIconsOnly()) {
-                for (String slot : app.brand.slots) {
+                for (String slot : displaySlots) {
                     String label = "待识别";
                     for (var entry : controls.entrySet()) {
                         var target = entry.getValue().target();

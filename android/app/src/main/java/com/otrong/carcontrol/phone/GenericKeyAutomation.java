@@ -102,7 +102,12 @@ final class GenericKeyAutomation {
     }
 
     GenericKeyEligibility.LockMode lockMode() {
-        return GenericKeyEligibility.lockMode(app.brand);
+        GenericKeyEligibility.LockMode base = GenericKeyEligibility.lockMode(app.brand);
+        if (base == GenericKeyEligibility.LockMode.STATEFUL_SINGLE
+                && app.widgets != null && app.widgets.usesSeparateLockControls()) {
+            return GenericKeyEligibility.LockMode.SEPARATE_BUTTONS;
+        }
+        return base;
     }
 
     Run run() { return run; }

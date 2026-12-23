@@ -968,6 +968,39 @@ class GalaxyWidgets implements BrandAdapter {
         return slots;
     }
 
+    static List<String> resolveDisplayControlSlots(BrandConfig config,
+                                                   Set<String> visibleSlots,
+                                                   Map<CarAction, Control> controls) {
+        if (config == null) return List.of();
+        if (!config.hasCollectionSlots()) return config.slots;
+        Set<String> active = new HashSet<>();
+        if (visibleSlots != null) active.addAll(visibleSlots);
+        if (controls != null) {
+            for (Control control : controls.values()) {
+                if (control != null && control.target() != null) {
+                    active.add(control.target().slot());
+                }
+            }
+        }
+        List<String> resolved = new ArrayList<>(config.slotModels.size());
+        for (BrandConfig.Slot model : config.slotModels) {
+            if (!model.isCollectionItem() || active.contains(model.slotKey())) {
+                resolved.add(model.slotKey());
+            }
+        }
+        return resolved.isEmpty() ? config.slots : List.copyOf(resolved);
+    }
+
+    List<String> displayControlSlots(Map<CarAction, Control> controls) {
+        if (!config.hasCollectionSlots()) return config.slots;
+        Card card = primary();
+        if (card == null || !hasNormalLayout(card) || showsSetup(card) || showsUnavailable(card)) {
+            return config.slots;
+        }
+        layoutForScan(card);
+        return resolveDisplayControlSlots(config, visibleControlSlots(card), controls);
+    }
+
     private StatusPush recordReading(Card card, long receivedAt) {
         card.readingDirty = false;
         card.dirtyReceivedAt = 0L;
@@ -1232,6 +1265,7 @@ class GalaxyWidgets implements BrandAdapter {
         Map<CarAction, Control> live = new LinkedHashMap<>();
         Map<String, CarAction> liveSlots = new LinkedHashMap<>();
         List<WidgetTree.Button> buttons = buttons(card);
+        boolean dualLockButtons = hasDualDirectionalLockButtons(config, buttons);
         Set<CarAction> seenOwnerActions = new HashSet<>();
         Set<CarAction> duplicateOwnerActions = new HashSet<>();
         for (WidgetTree.Button button : buttons) {
@@ -1244,7 +1278,17 @@ class GalaxyWidgets implements BrandAdapter {
             CarAction baseAction = binding == null ? null : CarAction.fromId(binding.action());
             ControlDirection rawDirection = button.match() == null ? null : button.match().direction();
             String variantLabel = button.match() == null ? "" : button.match().variantLabel();
-            CarAction action = resolveSlotAction(config, baseAction, rawDirection, variantLabel, live);
+            ControlDirection effectiveLockDir = baseAction == CarAction.LOCK
+                    ? (rawDirection != null ? rawDirection : ControlDirection.forLockState(binding.lockState()))
+                    : null;
+            CarAction action;
+            if (dualLockButtons && baseAction == CarAction.LOCK && effectiveLockDir != null) {
+                CarAction desiredLockAction = effectiveLockDir == ControlDirection.UNLOCK
+                        ? CarAction.UNLOCK : CarAction.LOCK;
+                action = live.containsKey(desiredLockAction) ? null : desiredLockAction;
+            } else {
+                action = resolveSlotAction(config, baseAction, rawDirection, variantLabel, live);
+            }
             if (action == null) continue;
             boolean promotedCompanion = action != baseAction;
 
@@ -1255,7 +1299,13 @@ class GalaxyWidgets implements BrandAdapter {
             ControlDirection direction = rawDirection;
             boolean statelessTap = direction == null && config.controls != null && config.controls.isStatelessTap(baseAction);
             if (baseAction == CarAction.LOCK) {
-                if (config.controls != null && config.controls.isIconButtons() && binding.lockState().isEmpty()) {
+                if (dualLockButtons && effectiveLockDir != null) {
+                    lockState = "";
+                    blockedReason = "";
+                    direction = effectiveLockDir;
+                    title = effectiveLockDir == ControlDirection.UNLOCK ? "解锁" : "上锁";
+                    statelessTap = effectiveLockDir == ControlDirection.UNLOCK;
+                } else if (config.controls != null && config.controls.isIconButtons() && binding.lockState().isEmpty()) {
                     direction = rawDirection;
                     if (direction == null) blockedReason = "请在手机核对车锁按钮";
                     else if (!button.label().isEmpty()) title = button.label();
@@ -1315,9 +1365,11 @@ class GalaxyWidgets implements BrandAdapter {
             // Preserve the icon direction for display and directional voice/tiles without changing the v1 trunk confirmation target.
             ControlDirection display = promotedCompanion && rawDirection != null
                     ? rawDirection : resolveDisplayDirection(config, baseAction, button.match(), direction);
-            String slotLabel = baseAction == CarAction.FIND && !variantLabel.isEmpty()
-                    ? variantLabel
-                    : resolveDirectionalSlotLabel(config, baseAction, display, promotedCompanion);
+            String slotLabel = (dualLockButtons && baseAction == CarAction.LOCK && effectiveLockDir != null)
+                    ? (effectiveLockDir == ControlDirection.UNLOCK ? "解锁" : "上锁")
+                    : (baseAction == CarAction.FIND && !variantLabel.isEmpty()
+                            ? variantLabel
+                            : resolveDirectionalSlotLabel(config, baseAction, display, promotedCompanion));
             if (promotedCompanion && baseAction == CarAction.FIND && slotLabel.isEmpty()) {
                 slotLabel = !title.isEmpty() ? title : CarAction.FIND.label;
             }
@@ -1386,9 +1438,31 @@ class GalaxyWidgets implements BrandAdapter {
         return (direction == ControlDirection.OPEN ? "开启" : "关闭") + rawTitle;
     }
 
+    static boolean hasDualDirectionalLockButtons(BrandConfig config, List<WidgetTree.Button> buttons) {
+        if (config == null || config.controls == null || !config.controls.isIconButtons()
+                || config.controls.actionLabels().containsKey(CarAction.UNLOCK)
+                || buttons == null || buttons.isEmpty()) {
+            return false;
+        }
+        int totalLock = 0;
+        int unlockDir = 0;
+        int lockDir = 0;
+        for (WidgetTree.Button button : buttons) {
+            if (button == null || !button.role().isEmpty() || button.match() == null) continue;
+            if (button.match().action() == CarAction.UNLOCK) return false;
+            if (button.match().action() != CarAction.LOCK) continue;
+            totalLock++;
+            ControlDirection dir = WidgetTree.effectiveLockDirection(button.match());
+            if (dir == ControlDirection.UNLOCK) unlockDir++;
+            else if (dir == ControlDirection.LOCK) lockDir++;
+        }
+        return totalLock == 2 && unlockDir == 1 && lockDir == 1;
+    }
+
     static CarAction companionDirectionalAction(CarAction baseAction) {
         if (baseAction == null) return null;
         return switch (baseAction) {
+            case LOCK -> CarAction.UNLOCK;
             case CLIMATE -> CarAction.CLIMATE_TOGGLE;
             case TRUNK -> CarAction.LI_FRUNK;
             case WINDOW_OPEN -> CarAction.WINDOW_TOGGLE;
@@ -1444,6 +1518,7 @@ class GalaxyWidgets implements BrandAdapter {
         boolean staticDirectional = MiHomeVoice.usesStaticDirectionalButtons(config);
         if (!staticDirectional && !dualDirectionalPair) return "";
         return switch (baseAction) {
+            case LOCK -> direction == ControlDirection.UNLOCK ? "解锁" : "上锁";
             case CLIMATE -> direction == ControlDirection.OPEN ? "开空调" : "关空调";
             case TRUNK -> direction == ControlDirection.OPEN ? "开后备箱" : "关后备箱";
             case WINDOW_OPEN -> direction == ControlDirection.OPEN ? "开窗" : "关窗";
@@ -1638,12 +1713,35 @@ class GalaxyWidgets implements BrandAdapter {
         }
     }
 
+    static boolean hasResolvedSeparateLockControls(Map<CarAction, Control> controls) {
+        if (controls == null) return false;
+        Control unlock = controls.get(CarAction.UNLOCK);
+        Control lock = controls.get(CarAction.LOCK);
+        return unlock != null && unlock.target() != null
+                && lock != null && lock.target() != null
+                && lock.target().direction() == ControlDirection.LOCK
+                && lock.target().lockState().isEmpty();
+    }
+
+    boolean usesSeparateLockControls() {
+        if (GenericKeyEligibility.lockMode(config) == GenericKeyEligibility.LockMode.SEPARATE_BUTTONS) {
+            return true;
+        }
+        Card card = primary();
+        if (card == null || !hasNormalLayout(card) || showsSetup(card) || showsUnavailable(card)) {
+            return false;
+        }
+        return hasDualDirectionalLockButtons(config, buttons(card))
+                || (card.lastMapped.containsValue(CarAction.UNLOCK) && card.lastMapped.containsValue(CarAction.LOCK));
+    }
+
     GenericLockCheck checkGenericAutomaticLock(long now,
                                                ControlDirection desiredDirection,
                                                ControlDirection allowStaleDirection,
                                                boolean allowInferredStaleUnlock) {
         GenericKeyEligibility.LockMode mode = GenericKeyEligibility.lockMode(config);
-        boolean separate = mode == GenericKeyEligibility.LockMode.SEPARATE_BUTTONS;
+        boolean separate = mode == GenericKeyEligibility.LockMode.SEPARATE_BUTTONS
+                || (mode == GenericKeyEligibility.LockMode.STATEFUL_SINGLE && usesSeparateLockControls());
         Card card = primary();
         if (mode == GenericKeyEligibility.LockMode.NONE || card == null) {
             return GenericLockCheck.blocked("请先绑定" + config.name + "官方小组件", false, separate);
@@ -1823,7 +1921,8 @@ class GalaxyWidgets implements BrandAdapter {
             return controls.values().stream()
                     .anyMatch(c -> c != null && c.ready() && c.target() != null && c.target().isLynkLock());
         }
-        if (GenericKeyEligibility.lockMode(config) == GenericKeyEligibility.LockMode.SEPARATE_BUTTONS) {
+        if (GenericKeyEligibility.lockMode(config) == GenericKeyEligibility.LockMode.SEPARATE_BUTTONS
+                || hasResolvedSeparateLockControls(controls)) {
             Control unlock = controls.get(CarAction.UNLOCK);
             Control lock = controls.get(CarAction.LOCK);
             return unlock != null && unlock.ready() && unlock.target() != null

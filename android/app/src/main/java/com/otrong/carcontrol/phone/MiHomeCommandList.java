@@ -99,6 +99,12 @@ final class MiHomeCommandList {
         }
         ControlDirection direction = control.wearDirection();
         if (MiHomeVoice.directionBlock(brand, command, direction).isEmpty()) {
+            if (required == null
+                    && command == MiHomeVoice.Command.LOCK_TOGGLE
+                    && GalaxyWidgets.hasResolvedSeparateLockControls(controls)) {
+                String slotName = !control.slotLabel().isEmpty() ? control.slotLabel() : "上锁";
+                return "已配置 · 仅触发「" + slotName + "」";
+            }
             if (MiHomeVoice.usesStaticDirectionalButtons(brand)
                     && required == null
                     && (command == MiHomeVoice.Command.CLIMATE || command == MiHomeVoice.Command.TRUNK)
