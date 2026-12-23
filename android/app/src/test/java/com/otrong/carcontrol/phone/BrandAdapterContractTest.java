@@ -45,6 +45,16 @@ public class BrandAdapterContractTest {
         assertEquals(BrandAdapter.ControlCategory.TRUNK, trunk.category());
         assertTrue(trunk.isLynkTrunk());
 
+        for (LynkWidgetIcons.Kind kind : LynkWidgetIcons.Kind.values()) {
+            BrandAdapter.Target fromIcon = target("", null, kind, 0L);
+            assertFalse("unclassified icon: " + kind,
+                    fromIcon.category() == BrandAdapter.ControlCategory.OTHER);
+        }
+        assertEquals(BrandAdapter.ControlCategory.LOCK,
+                target("", ControlDirection.UNLOCK, LynkWidgetIcons.Kind.CLOSED_LOCK, 0L).category());
+        assertEquals(BrandAdapter.ControlCategory.LOCK,
+                target("", ControlDirection.LOCK, LynkWidgetIcons.Kind.OPEN_LOCK, 0L).category());
+
         BrandAdapter.Target unknown = target("", null, null, 0L);
         assertEquals(BrandAdapter.ControlCategory.OTHER, unknown.category());
         assertFalse(unknown.isCategory(null));

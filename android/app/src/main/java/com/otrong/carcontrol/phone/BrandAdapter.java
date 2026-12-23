@@ -55,42 +55,23 @@ interface BrandAdapter {
         }
 
         static ControlCategory classifyCategory(String lockState, LynkWidgetIcons.Kind icon) {
-            String state = lockState == null ? "" : lockState;
-            if (!state.isEmpty()) {
-                return switch (state) {
-                    case "锁", "车锁" -> ControlCategory.LOCK;
-                    case "车窗", "车窗微开", "车窗全开" -> ControlCategory.WINDOW;
-                    case "后备箱" -> ControlCategory.TRUNK;
-                    case "空调" -> ControlCategory.CLIMATE;
-                    case "寻车" -> ControlCategory.FIND;
-                    case "发动机" -> ControlCategory.ENGINE;
-                    case "天窗" -> ControlCategory.SUNROOF;
-                    case "遮阳帘" -> ControlCategory.SUNSHADE;
-                    case "快速升温" -> ControlCategory.HEAT;
-                    case "快速降温" -> ControlCategory.COOL;
-                    case "净化" -> ControlCategory.PURIFY;
-                    case "除霜" -> ControlCategory.DEFROST;
-                    case "哨兵", "哨兵模式" -> ControlCategory.SENTRY;
-                    case "充电口" -> ControlCategory.CHARGE_PORT;
-                    default -> ControlCategory.OTHER;
-                };
-            }
-            if (icon == null) return ControlCategory.OTHER;
-            return switch (icon) {
-                case LOCK -> ControlCategory.LOCK;
-                case WINDOW, WINDOW_VENT, WINDOW_OPEN -> ControlCategory.WINDOW;
-                case TRUNK -> ControlCategory.TRUNK;
-                case CLIMATE -> ControlCategory.CLIMATE;
-                case FIND -> ControlCategory.FIND;
-                case ENGINE -> ControlCategory.ENGINE;
-                case SUNROOF -> ControlCategory.SUNROOF;
-                case SUNSHADE -> ControlCategory.SUNSHADE;
-                case HEAT -> ControlCategory.HEAT;
-                case COOL -> ControlCategory.COOL;
-                case PURIFY -> ControlCategory.PURIFY;
-                case DEFROST -> ControlCategory.DEFROST;
-                case SENTRY -> ControlCategory.SENTRY;
-                case CHARGE_PORT -> ControlCategory.CHARGE_PORT;
+            String label = (lockState != null && !lockState.isEmpty()) ? lockState : categoryLabel(icon);
+            if (label == null || label.isEmpty()) return ControlCategory.OTHER;
+            return switch (label) {
+                case "锁", "车锁" -> ControlCategory.LOCK;
+                case "车窗", "车窗微开", "车窗全开" -> ControlCategory.WINDOW;
+                case "后备箱" -> ControlCategory.TRUNK;
+                case "空调" -> ControlCategory.CLIMATE;
+                case "寻车" -> ControlCategory.FIND;
+                case "发动机" -> ControlCategory.ENGINE;
+                case "天窗" -> ControlCategory.SUNROOF;
+                case "遮阳帘" -> ControlCategory.SUNSHADE;
+                case "快速升温" -> ControlCategory.HEAT;
+                case "快速降温" -> ControlCategory.COOL;
+                case "净化" -> ControlCategory.PURIFY;
+                case "除霜" -> ControlCategory.DEFROST;
+                case "哨兵", "哨兵模式" -> ControlCategory.SENTRY;
+                case "充电口" -> ControlCategory.CHARGE_PORT;
                 default -> ControlCategory.OTHER;
             };
         }
