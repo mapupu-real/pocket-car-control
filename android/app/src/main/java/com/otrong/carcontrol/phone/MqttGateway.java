@@ -186,12 +186,19 @@ final class MqttGateway {
     /** Handles one incoming command from the MQTT thread; admission runs on the main thread. */
     void onMessage(String topic, byte[] payload) {
         if (!MqttProtocol.TOPIC_CMD.equals(topic) || !isEnabled()) return;
+        long received = android.os.SystemClock.elapsedRealtime();
+        long wall = System.currentTimeMillis();
         String text = payload == null ? "" : new String(payload, StandardCharsets.UTF_8);
         app.runOnMain(() -> {
             if (!isEnabled()) return;
+            long started = android.os.SystemClock.elapsedRealtime();
             processor.handle(text, config().sharedSecret(), System.currentTimeMillis(), outcome -> {
+                long resolved = android.os.SystemClock.elapsedRealtime();
                 publish(MqttProtocol.TOPIC_RESULT,
                         MqttProtocol.resultJson(outcome.id(), outcome.status(), outcome.reason()), false);
+                android.util.Log.i("MqttTiming", "rxMs=" + wall + " queueMs=" + (started - received)
+                        + " processingMs=" + (resolved - started) + " publishReturnMs="
+                        + (android.os.SystemClock.elapsedRealtime() - received));
                 boolean warning = MqttCommandProcessor.highRisk(outcome.action()) || !MqttCommandProcessor.STATUS_DISPATCHED.equals(outcome.status());
                 String action = outcome.action().isEmpty() ? "" : " " + outcome.action();
                 String id = outcome.id().isEmpty() ? "" : "（" + outcome.id() + "）";

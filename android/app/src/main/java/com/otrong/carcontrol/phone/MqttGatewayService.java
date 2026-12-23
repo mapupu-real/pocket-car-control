@@ -37,7 +37,8 @@ public class MqttGatewayService extends Service {
     private static final String TAG = "MqttGateway";
     private static final String CHANNEL = "mqtt_gateway";
     private static final int NOTICE_ID = 12;
-    private static final long RETRY_BASE_MS = 5_000L;
+    // Recover short outages faster without increasing the sustained retry rate.
+    private static final long[] INITIAL_RETRIES_MS = {2_000L, 5_000L, 10_000L, 20_000L};
     private static final long RETRY_MAX_MS = 30_000L;
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -232,8 +233,8 @@ public class MqttGatewayService extends Service {
     private void scheduleRetry() {
         if (stopping || retryScheduled) return;
         retryScheduled = true;
-        long delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * (1L << Math.min(retryAttempt, 3)));
-        retryAttempt++;
+        long delay = retryAttempt < INITIAL_RETRIES_MS.length
+                ? INITIAL_RETRIES_MS[retryAttempt++] : RETRY_MAX_MS;
         main.postDelayed(retry, delay);
     }
 
