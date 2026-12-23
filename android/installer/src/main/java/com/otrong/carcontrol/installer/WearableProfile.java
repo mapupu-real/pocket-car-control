@@ -42,7 +42,7 @@ enum WearableProfile {
 
     private static final String BAND_PREFIX = "(小米手环|xiaomi(smart)?band|mismartband|miband)";
     private static final String SUFFIX =
-            "(nfc版?|esim版?|sport|ceramic|陶瓷版|特别版|标准版|蓝牙版|原神定制版|41mm|42mm|46mm|47mm){0,2}([-_]?[0-9a-f]{4,12})?";
+            "(nfc版?|esim版?|sport|ceramic|陶瓷版|特别版|标准版|蓝牙版|原神定制版|太空探索|至臻版|典藏版|活力款|时尚款|运动款|41mm|42mm|46mm|47mm|48mm){0,2}([-_][0-9a-f]{3,12}|[0-9a-f]{4,12})?";
 
     /**
      * Strips trailing Classic/BLE MAC hex suffixes (e.g. "Xiaomi Smart Band 8 4F2A", "小米手表 S2_3F4E")
@@ -54,10 +54,6 @@ enum WearableProfile {
 
     private static final Pattern INTERNAL_MODEL_CODE = Pattern.compile(
             "(?:lchz|miwear|mijia|hqbd3|hmpace)\\.watch\\.[a-z0-9]+");
-            "(nfc版?|esim版?|sport|ceramic|陶瓷版|特别版|标准版|蓝牙版|太空探索|至臻版|典藏版|活力款|时尚款|运动款|41mm|42mm|46mm|47mm|48mm){0,2}([-_][0-9a-f]{3,12}|[0-9a-f]{4,12})?";
-
-    private static final Pattern INTERNAL_MODEL_CODE = Pattern.compile(
-            "(?:lchz|miwear|mijia|hqbd3)\\.watch\\.[a-z0-9]+");
     private static final Pattern HUAWEI_WATCH_3_4_CODE = Pattern.compile(
             "(?:^|[^a-z0-9])(?:(?:gll|arc|lna)-(?:al|lx)[0-9a-z]+|mds-al(?:00|10)|wds-al00)(?![a-z0-9])");
     private static final Pattern EMBEDDED_BAND_10_PRO =
@@ -317,8 +313,7 @@ enum WearableProfile {
                     "注意区分 Active / Lite（活力版 / 青春版）与标准版：入门款属于 D 类（不支持），请确认是否为标准版或 Pro。",
                     List.of());
         }
-        if (normalized.matches(".*(手环|band)(9|10|11)(标准版|nfc版?)?$") && !normalized.contains("pro")) {
-        if (normalized.matches(".*(手环|band)(9|10|11)(标准版|nfc)?$")
+        if (normalized.matches(".*(手环|band)(9|10|11)(标准版|nfc版?)?$")
                 && !normalized.contains("pro")
                 && !normalized.contains("huawei") && !normalized.contains("华为")) {
             return new DisambiguationHint(
