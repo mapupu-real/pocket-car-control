@@ -790,9 +790,41 @@ final class WearableSectionController {
             });
         }
 
+        // Wear Settings Entry Toggle (All Wearable Platforms)
+        LinearLayout wearSettingsBtnCard = buildDialogSectionCard();
+        LinearLayout wearSettingsBtnRow = ui.row();
+        LinearLayout wearSettingsBtnCopy = ui.column();
+        wearSettingsBtnCopy.addView(ui.text("穿戴端显示设置按钮", 14, PhoneUiKit.INK, true));
+        TextView wearSettingsBtnDesc = ui.text(
+                "在手表/手环首页保留「设置」齿轮或胶囊入口；关闭后界面更简洁，仍可在手机端随时开启",
+                12, PhoneUiKit.MUTED, false);
+        ui.add(wearSettingsBtnCopy, wearSettingsBtnDesc, 3);
+        wearSettingsBtnRow.addView(wearSettingsBtnCopy, new LinearLayout.LayoutParams(0, -2, 1f));
+        Switch wearSettingsBtnSwitch = ui.styledSwitch("穿戴端显示设置按钮");
+        wearSettingsBtnSwitch.setChecked(app.wearDialSnapshot().brandProfile().showSettings());
+        wearSettingsBtnRow.addView(wearSettingsBtnSwitch);
+        wearSettingsBtnCard.addView(wearSettingsBtnRow);
+        wearSettingsBtnCard.setOnClickListener(v -> wearSettingsBtnSwitch.toggle());
+        ui.add(root, wearSettingsBtnCard, 8);
+
+        final boolean[] syncingWearSettingsBtn = {false};
+        wearSettingsBtnSwitch.setOnCheckedChangeListener((btn, checked) -> {
+            if (syncingWearSettingsBtn[0]) return;
+            WearDialConfig.Snapshot snap = app.wearDialSnapshot();
+            if (checked != snap.brandProfile().showSettings()) {
+                app.saveWearDialConfig(snap.textScale(), snap.brandProfile().withShowSettings(checked));
+            }
+        });
+        Runnable syncWearSettingsBtnUi = () -> {
+            syncingWearSettingsBtn[0] = true;
+            wearSettingsBtnSwitch.setChecked(app.wearDialSnapshot().brandProfile().showSettings());
+            syncingWearSettingsBtn[0] = false;
+        };
+
         Runnable dialogSync = () -> {
             syncTriggerUi.run();
             syncVelaUi[0].run();
+            syncWearSettingsBtnUi.run();
         };
         activeDialogRefresh = dialogSync;
 

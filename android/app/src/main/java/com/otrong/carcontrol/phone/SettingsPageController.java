@@ -228,7 +228,7 @@ final class SettingsPageController {
         ui.bindSurface(item, PhoneUiKit.PANEL, 10);
         LinearLayout labels = ui.column();
         ui.add(labels, ui.text("原生座舱卡片", 15, PhoneUiKit.INK, true), 0);
-        ui.add(labels, ui.text("首页使用穿戴同款高清座舱展示车况与控车，支持一键切回官方原卡", 12, PhoneUiKit.MUTED, false), 3);
+        ui.add(labels, ui.text("首页默认展示穿戴同款高清座舱，支持左右滑动随时切换官方原卡", 12, PhoneUiKit.MUTED, false), 3);
         labels.setPadding(ui.dp(8), ui.dp(5), ui.dp(6), ui.dp(5));
         item.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
         nativeCockpitSwitch = ui.styledSwitch("原生座舱卡片");

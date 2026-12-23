@@ -116,8 +116,6 @@ public final class MainActivity extends Activity {
     private PhoneCockpitCard.StageView cockpitStage;
     private PhoneCockpitCard cockpitCard;
     private LinearLayout cockpitSwitcherBar;
-    private Button cockpitModeNativeBtn;
-    private Button cockpitModeOfficialBtn;
     private Button cockpitConfigureBtn;
     private TextView cockpitAutoRevealTag;
     private Button lynkSample;
@@ -665,10 +663,11 @@ public final class MainActivity extends Activity {
                 this,
                 ui,
                 this::refreshCockpitReading,
-                () -> wearableSection.openWearDialStudio(this::updateScreen),
+                null,
                 this::toggleControl,
                 this::onCockpitTileClicked);
-        cockpitStage = new PhoneCockpitCard.StageView(this, widgetContainer, cockpitCard, dp(app.brand.heightDp));
+        cockpitStage = new PhoneCockpitCard.StageView(
+                this, ui, widgetContainer, cockpitCard, dp(app.brand.heightDp), this::selectCockpitMode);
         cockpitStage.setVisibility(View.GONE);
         add(screen, cockpitStage, 8);
         readOnlyStatus = text("", 16, INK, false);
@@ -941,20 +940,18 @@ public final class MainActivity extends Activity {
             return;
         }
         Map<CarAction, BrandAdapter.Control> controls = app.widgets.resolve();
-        if (showCockpit) {
-            boolean cockpitBusy = externalControlBusy || app.actions.controlPause() != ActionRouter.ControlPause.NONE;
-            PhoneCockpitCard.Model cockpitModel = PhoneCockpitCard.compileModel(
-                    app.brand,
-                    app.vehicleName(),
-                    officialVehicleName,
-                    app.widgets.read(),
-                    app.wearDialSnapshot(),
-                    controls,
-                    app.isArmed(),
-                    cockpitBusy,
-                    app.actions.confirmations.switchStateCheckEnabled());
-            cockpitCard.render(app, cockpitModel, controls);
-        }
+        boolean cockpitBusy = externalControlBusy || app.actions.controlPause() != ActionRouter.ControlPause.NONE;
+        PhoneCockpitCard.Model cockpitModel = PhoneCockpitCard.compileModel(
+                app.brand,
+                app.vehicleName(),
+                officialVehicleName,
+                app.widgets.read(),
+                app.wearDialSnapshot(),
+                controls,
+                app.isArmed(),
+                cockpitBusy,
+                app.actions.confirmations.switchStateCheckEnabled());
+        cockpitCard.render(app, cockpitModel, controls);
         voiceSection.updateMiHomeCopyPage(card, controls);
         updateBandControls(controls);
         String statusOverride = WidgetConfigurationPolicy.mappingStatusOverride(
@@ -1639,39 +1636,24 @@ public final class MainActivity extends Activity {
 
     private LinearLayout buildCockpitSwitcherBar() {
         LinearLayout bar = row();
-        cockpitModeNativeBtn = buildCockpitModePill("原生座舱", () -> selectCockpitMode(true));
-        bar.addView(cockpitModeNativeBtn, new LinearLayout.LayoutParams(-2, dp(32)));
-
-        cockpitModeOfficialBtn = buildCockpitModePill("官方原卡", () -> selectCockpitMode(false));
-        LinearLayout.LayoutParams officialLp = new LinearLayout.LayoutParams(-2, dp(32));
-        officialLp.setMarginStart(dp(6));
-        bar.addView(cockpitModeOfficialBtn, officialLp);
 
         cockpitAutoRevealTag = text("", 11, 0xffffbd69, true);
         cockpitAutoRevealTag.setSingleLine(true);
-        cockpitAutoRevealTag.setPadding(dp(7), dp(3), dp(7), dp(3));
+        cockpitAutoRevealTag.setPadding(dp(8), dp(3), dp(8), dp(3));
         themeStyles.bind(cockpitAutoRevealTag, (view, palette) -> {
             boolean day = palette == ThemeStyles.DAY;
             view.setBackground(rounded(day ? 0xffffe3bd : 0xff492810, 9));
             ((TextView) view).setTextColor(day ? 0xff8d4b13 : 0xffffbd69);
         });
         cockpitAutoRevealTag.setVisibility(View.GONE);
-        LinearLayout.LayoutParams tagLp = new LinearLayout.LayoutParams(-2, -2);
-        tagLp.setMarginStart(dp(6));
-        bar.addView(cockpitAutoRevealTag, tagLp);
+        bar.addView(cockpitAutoRevealTag, new LinearLayout.LayoutParams(-2, -2));
 
         View spacer = new View(this);
         bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
         cockpitConfigureBtn = buildCockpitModePill("配置按钮", this::openWidgetConfiguration);
         cockpitConfigureBtn.setVisibility(View.GONE);
-        LinearLayout.LayoutParams configLp = new LinearLayout.LayoutParams(-2, dp(32));
-        configLp.setMarginEnd(dp(6));
-        bar.addView(cockpitConfigureBtn, configLp);
-
-        Button customizeBtn = buildCockpitModePill("定制外观",
-                () -> wearableSection.openWearDialStudio(this::updateScreen));
-        bar.addView(customizeBtn, new LinearLayout.LayoutParams(-2, dp(32)));
+        bar.addView(cockpitConfigureBtn, new LinearLayout.LayoutParams(-2, dp(32)));
         return bar;
     }
 
@@ -1692,20 +1674,25 @@ public final class MainActivity extends Activity {
             boolean hasOfficialConfirm,
             boolean canConfigureCard) {
         if (cockpitSwitcherBar == null) return;
-        cockpitSwitcherBar.setVisibility(hasCard ? View.VISIBLE : View.GONE);
-        if (!hasCard) return;
-        cockpitModeNativeBtn.setActivated(showingCockpit);
-        cockpitModeOfficialBtn.setActivated(!showingCockpit);
+        boolean showAutoTag = hasCard && prefersCockpit && autoRevealOfficial;
+        boolean showConfigBtn = hasCard && !showingCockpit && canConfigureCard;
+        if (!showAutoTag && !showConfigBtn) {
+            cockpitSwitcherBar.setVisibility(View.GONE);
+            return;
+        }
+        cockpitSwitcherBar.setVisibility(View.VISIBLE);
+        if (cockpitAutoRevealTag != null) {
+            if (showAutoTag) {
+                cockpitAutoRevealTag.setText(hasOfficialConfirm ? "待确认原卡" : "待配置原卡");
+                cockpitAutoRevealTag.setVisibility(View.VISIBLE);
+            } else {
+                cockpitAutoRevealTag.setVisibility(View.GONE);
+            }
+        }
         if (cockpitConfigureBtn != null) {
-            cockpitConfigureBtn.setVisibility(canConfigureCard ? View.VISIBLE : View.GONE);
+            cockpitConfigureBtn.setVisibility(showConfigBtn ? View.VISIBLE : View.GONE);
             boolean idleForConfig = !externalControlBusy && app.actions.controlPause() == ActionRouter.ControlPause.NONE;
             cockpitConfigureBtn.setEnabled(idleForConfig);
-        }
-        if (prefersCockpit && autoRevealOfficial) {
-            cockpitAutoRevealTag.setText(hasOfficialConfirm ? "待确认原卡" : "待配置原卡");
-            cockpitAutoRevealTag.setVisibility(View.VISIBLE);
-        } else {
-            cockpitAutoRevealTag.setVisibility(View.GONE);
         }
     }
 

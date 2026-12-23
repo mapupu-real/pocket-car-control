@@ -95,6 +95,7 @@ export function createZeppGarageController(options) {
     activeThemeVariant: 'night',
     themeScenes: THEME_SCENES.map(function (item) { return { id: item[0], name: item[1] } }),
     showTitle: true,
+    showSettings: true,
     textScale: 'M',
     vehicleName: '我的座驾',
     connectionText: '连接中',

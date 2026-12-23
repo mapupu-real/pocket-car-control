@@ -262,3 +262,63 @@ test('formatVehicleDisplay honors dial hero elec_pct, evKm preservation, hidden 
   assert.equal(hiddenBars.energyItems.length, 0)
   assert.equal(hiddenBars.motion, '车门未锁')
 })
+
+test('Zepp controller honors dial.settings toggle and auto-closes settings when paired', async () => {
+  const ctrl = createZeppGarageController({
+    bridge: {
+      async request(req) {
+        if (req.method === 'BRIDGE_HELLO') {
+          return { ok: true, state: 'paired', node: 'zepp:8716544' }
+        }
+        if (req.method === 'BAND_MESSAGE') {
+          const payload = JSON.parse(req.payload)
+          if (payload.type === 'hello') {
+            return {
+              ok: true,
+              state: 'paired',
+              messages: [JSON.stringify({ v: 1, id: payload.id, type: 'hello-reply', protocol: 1, phoneApp: '0.8.2', brand: 'GALAXY' })]
+            }
+          }
+          if (payload.type === 'status') {
+            return {
+              ok: true,
+              state: 'paired',
+              messages: [JSON.stringify({
+                v: 1,
+                id: payload.id,
+                type: 'reply',
+                status: 'ready',
+                brand: 'GALAXY',
+                dial: { rev: 1, settings: true },
+                mapped: ['lock'],
+                available: ['lock'],
+                vehicle: { totalKm: 520, updatedAt: 1700000100000 }
+              })]
+            }
+          }
+        }
+        return { ok: true }
+      }
+    }
+  })
+  ctrl.onShow()
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal(ctrl.getState().showSettings, true)
+  ctrl.openSettings()
+  assert.equal(ctrl.getState().settingsOpen, true)
+
+  ctrl.onSidePush({
+    type: 'PHONE_PUSH',
+    messages: [JSON.stringify({
+      v: 1,
+      id: 'cfg_zepp_hide_gear',
+      type: 'config',
+      trigger: 'dialog',
+      haptics: true,
+      dial: { rev: 2, settings: false }
+    })]
+  })
+  assert.equal(ctrl.getState().showSettings, false)
+  assert.equal(ctrl.getState().settingsOpen, false)
+  ctrl.onDestroy()
+})

@@ -416,6 +416,9 @@ public final class WatchProtocolTest {
         assertEquals(0.90f, WatchProtocol.textScaleFactor(new JSONObject().put("scale", "S")), 0.001f);
         assertFalse(WatchProtocol.dialShowsTitle(dial5));
         assertTrue(WatchProtocol.dialMinimalMeta(dial5));
+        assertTrue(WatchProtocol.dialShowsSettings(dial5));
+        assertTrue(WatchProtocol.dialShowsSettings(null));
+        assertFalse(WatchProtocol.dialShowsSettings(new JSONObject().put("settings", false)));
 
         JSONObject phev = new JSONObject()
                 .put("totalKm", 920)

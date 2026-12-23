@@ -205,8 +205,9 @@ Page({
 
     // Top Header: Vehicle Name + Connection Pill + Settings Gear
     const fontScale = v.textScale === 'S' ? 0.90 : (v.textScale === 'L' ? 1.14 : 1.0)
+    const showGear = v.showSettings !== false || v.needsPairingCard
     const gearSize = px(48)
-    const headerW = contentW - gearSize - px(10)
+    const headerW = showGear ? (contentW - gearSize - px(10)) : contentW
     if (v.showTitle !== false) {
       this.track(createWidget(widget.TEXT, {
         x: sidePad,
@@ -244,25 +245,27 @@ Page({
       text_style: text_style.ELLIPSIS
     }))
 
-    // Settings button
-    const gearX = sidePad + contentW - gearSize
-    const gearY = cursorY + px(8)
-    const gearBg = this.track(createWidget(widget.FILL_RECT, {
-      x: gearX,
-      y: gearY,
-      w: gearSize,
-      h: gearSize,
-      radius: px(24),
-      color: p.cardBg
-    }))
-    const gearIcon = this.track(createWidget(widget.IMG, {
-      x: gearX + px(10),
-      y: gearY + px(10),
-      src: v.themeDay ? 'day-icons/settings.png' : 'icons/settings.png'
-    }))
-    const openSettingsFn = function () { ctrl.openSettings() }
-    gearBg.addEventListener(event.CLICK_UP, openSettingsFn)
-    gearIcon.addEventListener(event.CLICK_UP, openSettingsFn)
+    // Settings button (honors dial.settings toggle while keeping fallback when unpaired)
+    if (showGear) {
+      const gearX = sidePad + contentW - gearSize
+      const gearY = cursorY + px(8)
+      const gearBg = this.track(createWidget(widget.FILL_RECT, {
+        x: gearX,
+        y: gearY,
+        w: gearSize,
+        h: gearSize,
+        radius: px(24),
+        color: p.cardBg
+      }))
+      const gearIcon = this.track(createWidget(widget.IMG, {
+        x: gearX + px(10),
+        y: gearY + px(10),
+        src: v.themeDay ? 'day-icons/settings.png' : 'icons/settings.png'
+      }))
+      const openSettingsFn = function () { ctrl.openSettings() }
+      gearBg.addEventListener(event.CLICK_UP, openSettingsFn)
+      gearIcon.addEventListener(event.CLICK_UP, openSettingsFn)
+    }
 
     cursorY += px(68)
 

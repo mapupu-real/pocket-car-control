@@ -18,7 +18,7 @@
           </div>
         </div>
         <div class="square-header-tools">
-          <div class="{{themeDay ? 'square-settings-btn surface-day' : 'square-settings-btn'}}" onclick="onOpenSettings">
+          <div class="{{themeDay ? 'square-settings-btn surface-day' : 'square-settings-btn'}}" if="{{showSettings || (!connectionOnline && slotRows.length === 0)}}" onclick="onOpenSettings">
             <image class="square-gear-icon" src="{{themeIconDir + 'settings.png'}}"></image>
           </div>
           <div class="square-states">
@@ -105,29 +105,29 @@
 
     <!-- 2. Round Watch Single-Screen Dial Shell (vivo WATCH 3 / 5 / 6) -->
     <div
-      class="{{themeDay ? 'round-shell shell-day' : (themeArt ? 'round-shell shell-night' : 'round-shell shell-classic')}}"
+      class="{{themeDay ? 'round-shell shell-photo-day' : (themeArt ? 'round-shell shell-photo-night' : 'round-shell shell-classic')}}"
       if="{{!settingsOpen && !useTwoPage && isRound}}"
     >
-      <text class="{{(themeDay ? 'round-name ink-day' : 'round-name') + (textScale === 'S' ? ' scale-rd-name-s' : (textScale === 'L' ? ' scale-rd-name-l' : ''))}}" if="{{showTitle}}">{{vehicleName}}</text>
+      <text class="{{'round-name' + (textScale === 'S' ? ' scale-rd-name-s' : (textScale === 'L' ? ' scale-rd-name-l' : ''))}}" if="{{showTitle}}">{{vehicleName}}</text>
       <image class="round-car" if="{{showCarImage && roundCarImage}}" src="{{roundCarImage}}" onclick="onTapRefresh"></image>
 
       <div class="round-summary">
-        <text class="{{(themeDay ? 'round-total ink-day' : 'round-total') + (textScale === 'S' ? ' scale-rd-total-s' : (textScale === 'L' ? ' scale-rd-total-l' : ''))}}">续航 {{heroValue}}{{heroUnit ? ' ' + heroUnit : ''}}</text>
+        <text class="{{'round-total' + (textScale === 'S' ? ' scale-rd-total-s' : (textScale === 'L' ? ' scale-rd-total-l' : ''))}}">续航 {{heroValue}}{{heroUnit ? ' ' + heroUnit : ''}}</text>
         <div class="round-motion-group" if="{{motion}}">
-          <div class="status-dot" style="background-color: {{motionDotColor}};"></div>
-          <text class="{{themeDay ? 'round-motion muted-day' : 'round-motion'}}">{{motion}}</text>
+          <div class="status-dot" style="background-color: {{photoMotionDotColor}};"></div>
+          <text class="round-motion">{{motion}}</text>
         </div>
       </div>
 
       <div class="round-energy" if="{{energyItems.length > 0}}">
         <div class="round-energy-item" for="{{item in energyItems}}">
           <div class="round-energy-reading">
-            <image class="round-sm-icon" src="{{themeIconDir + 'energy-' + item.id + '.png'}}"></image>
-            <text class="{{(themeDay ? 'round-energy-val ink-day' : 'round-energy-val') + (textScale === 'S' ? ' scale-rd-energy-s' : (textScale === 'L' ? ' scale-rd-energy-l' : ''))}}">{{item.compactValue}}</text>
+            <image class="round-sm-icon" src="{{'/common/images/energy-' + item.id + '.png'}}"></image>
+            <text class="{{'round-energy-val' + (textScale === 'S' ? ' scale-rd-energy-s' : (textScale === 'L' ? ' scale-rd-energy-l' : ''))}}">{{item.compactValue}}</text>
           </div>
-          <div class="{{themeDay ? 'round-track track-day' : 'round-track'}}" if="{{item.hasBar}}">
+          <div class="round-track" if="{{item.hasBar}}">
             <div
-              class="{{item.id === 'electric' ? (themeDay ? 'round-fill fill-elec-day' : 'round-fill fill-elec') : (themeDay ? 'round-fill fill-fuel-day' : 'round-fill fill-fuel')}}"
+              class="{{item.id === 'electric' ? 'round-fill fill-elec' : 'round-fill fill-fuel'}}"
               style="width: {{item.percent}}%;"
             ></div>
           </div>
@@ -141,7 +141,7 @@
         </div>
         <div class="round-conn-group" onclick="onTapRefresh">
           <div class="{{connectionOnline ? 'status-dot dot-online' : 'status-dot'}}"></div>
-          <text class="{{themeDay ? 'round-conn-text ink-day' : 'round-conn-text'}}">{{connectionText}}</text>
+          <text class="round-conn-text">{{connectionText}}</text>
         </div>
       </div>
 
@@ -174,15 +174,16 @@
         <text class="{{themeDay ? 'round-empty-text ink-day' : 'round-empty-text'}}">{{emptyText}}</text>
       </div>
 
-      <div class="{{themeDay ? 'round-settings-pill surface-day' : 'round-settings-pill'}}" onclick="onOpenSettings">
+      <div class="{{themeDay ? 'round-settings-pill surface-day' : 'round-settings-pill'}}" if="{{showSettings || (!connectionOnline && slotRows.length === 0)}}" onclick="onOpenSettings">
         <image class="round-sm-icon" src="{{themeIconDir + 'settings.png'}}"></image>
         <text class="{{themeDay ? 'round-settings-text ink-day' : 'round-settings-text'}}">设置</text>
       </div>
+      <div class="round-settings-spacer" if="{{!showSettings && (connectionOnline || slotRows.length > 0)}}"></div>
     </div>
 
     <!-- 3. Two-Page Vertical Swiper Shell ("双屏显示") -->
     <div
-      class="{{themeDay ? 'twopage-shell shell-day' : (themeArt ? 'twopage-shell shell-night' : 'twopage-shell shell-classic')}}"
+      class="{{themeDay ? 'twopage-shell shell-photo-day' : (themeArt ? 'twopage-shell shell-photo-night' : 'twopage-shell shell-classic')}}"
       if="{{!settingsOpen && useTwoPage}}"
     >
       <swiper
@@ -195,28 +196,28 @@
       >
         <div class="{{isRound ? 'tp-home tp-home-round' : 'tp-home'}}">
           <div class="{{isRound ? 'tp-top-row tp-top-round' : 'tp-top-row'}}">
-            <text class="{{(themeDay ? 'tp-model-left ink-day' : 'tp-model-left') + (textScale === 'S' ? ' scale-tp-left-s' : (textScale === 'L' ? ' scale-tp-left-l' : ''))}}" if="{{showTitle && !isRound}}">{{vehicleName}}</text>
+            <text class="{{'tp-model-left' + (textScale === 'S' ? ' scale-tp-left-s' : (textScale === 'L' ? ' scale-tp-left-l' : ''))}}" if="{{showTitle && !isRound}}">{{vehicleName}}</text>
             <div class="tp-conn-pill" onclick="onTapRefresh">
               <div class="{{connectionOnline ? 'status-dot dot-online' : 'status-dot'}}"></div>
-              <text class="{{themeDay ? 'tp-conn-text ink-day' : 'tp-conn-text'}}">{{connectionText}}</text>
+              <text class="tp-conn-text">{{connectionText}}</text>
             </div>
           </div>
 
           <div class="tp-hero-header">
-            <text class="{{(themeDay ? 'tp-model-center ink-day' : 'tp-model-center') + (textScale === 'S' ? ' scale-tp-center-s' : (textScale === 'L' ? ' scale-tp-center-l' : ''))}}" if="{{showTitle && isRound}}">{{vehicleName}}</text>
+            <text class="{{'tp-model-center' + (textScale === 'S' ? ' scale-tp-center-s' : (textScale === 'L' ? ' scale-tp-center-l' : ''))}}" if="{{showTitle && isRound}}">{{vehicleName}}</text>
             <div class="tp-num-row">
-              <text class="{{(themeDay ? 'tp-hero-num ink-day' : 'tp-hero-num') + (textScale === 'S' ? ' scale-tp-hero-s' : (textScale === 'L' ? ' scale-tp-hero-l' : ''))}}">{{heroValue}}</text>
-              <text class="{{themeDay ? 'tp-hero-unit muted-day' : 'tp-hero-unit'}}" if="{{heroUnit}}">{{heroUnit}}</text>
+              <text class="{{'tp-hero-num' + (textScale === 'S' ? ' scale-tp-hero-s' : (textScale === 'L' ? ' scale-tp-hero-l' : ''))}}">{{heroValue}}</text>
+              <text class="tp-hero-unit" if="{{heroUnit}}">{{heroUnit}}</text>
             </div>
             <div class="tp-energy-row" if="{{energyItems.length > 0}}">
               <div class="tp-energy-item" for="{{item in energyItems}}">
                 <div class="round-energy-reading">
-                  <image class="square-sm-icon" src="{{themeIconDir + 'energy-' + item.id + '.png'}}"></image>
-                  <text class="{{(themeDay ? 'square-energy-val ink-day' : 'square-energy-val') + (textScale === 'S' ? ' scale-sq-energy-s' : (textScale === 'L' ? ' scale-sq-energy-l' : ''))}}">{{item.compactValue}}</text>
+                  <image class="square-sm-icon" src="{{'/common/images/energy-' + item.id + '.png'}}"></image>
+                  <text class="{{'square-energy-val' + (textScale === 'S' ? ' scale-sq-energy-s' : (textScale === 'L' ? ' scale-sq-energy-l' : ''))}}">{{item.compactValue}}</text>
                 </div>
-                <div class="{{themeDay ? 'tp-track track-day' : 'tp-track'}}" if="{{item.hasBar}}">
+                <div class="tp-track" if="{{item.hasBar}}">
                   <div
-                    class="{{item.id === 'electric' ? (themeDay ? 'square-fill fill-elec-day' : 'square-fill fill-elec') : (themeDay ? 'square-fill fill-fuel-day' : 'square-fill fill-fuel')}}"
+                    class="{{item.id === 'electric' ? 'square-fill fill-elec' : 'square-fill fill-fuel'}}"
                     style="width: {{item.percent}}%;"
                   ></div>
                 </div>
@@ -228,11 +229,11 @@
 
           <div class="tp-footer">
             <div class="round-motion-group" if="{{motion}}">
-              <div class="status-dot" style="background-color: {{motionDotColor}};"></div>
-              <text class="{{themeDay ? 'tp-motion-text ink-day' : 'tp-motion-text'}}">{{motion}}</text>
+              <div class="status-dot" style="background-color: {{photoMotionDotColor}};"></div>
+              <text class="tp-motion-text">{{motion}}</text>
             </div>
             <div class="tp-next-btn" onclick="onNextWatchPage">
-              <image class="tp-chevron" src="{{themeIconDir + 'chevron-down.png'}}"></image>
+              <image class="tp-chevron" src="/common/images/chevron-down.png"></image>
             </div>
           </div>
         </div>
@@ -267,10 +268,11 @@
             <text class="{{themeDay ? 'square-empty-text ink-day' : 'square-empty-text'}}">{{emptyText}}</text>
           </div>
 
-          <div class="{{themeDay ? 'round-settings-pill surface-day' : 'round-settings-pill'}}" onclick="onOpenSettings">
+          <div class="{{themeDay ? 'round-settings-pill surface-day' : 'round-settings-pill'}}" if="{{showSettings || (!connectionOnline && slotRows.length === 0)}}" onclick="onOpenSettings">
             <image class="round-sm-icon" src="{{themeIconDir + 'settings.png'}}"></image>
             <text class="{{themeDay ? 'round-settings-text ink-day' : 'round-settings-text'}}">设置</text>
           </div>
+          <div class="round-settings-spacer" if="{{!showSettings && (connectionOnline || slotRows.length > 0)}}"></div>
         </div>
       </swiper>
     </div>
@@ -431,6 +433,7 @@ export default {
     roundCarImage: '',
     showCarImage: false,
     showTitle: true,
+    showSettings: true,
     textScale: 'M',
     vehicleName: '我的座驾',
     connectionText: '等待连接',
@@ -440,6 +443,7 @@ export default {
     heroCompact: false,
     motion: '',
     motionDotColor: '#8999a6',
+    photoMotionDotColor: '#8999a6',
     energyItems: [],
     updatedText: '点此连接刷新',
     refreshing: false,
@@ -503,6 +507,7 @@ export default {
         if (page.roundCarImage !== state.roundCarImage) page.roundCarImage = state.roundCarImage
         if (page.showCarImage !== state.showCarImage) page.showCarImage = state.showCarImage
         if (page.showTitle !== state.showTitle) page.showTitle = state.showTitle
+        if (page.showSettings !== state.showSettings) page.showSettings = state.showSettings
         if (page.textScale !== state.textScale) page.textScale = state.textScale
         if (page.vehicleName !== state.vehicleName) page.vehicleName = state.vehicleName
         if (page.connectionText !== state.connectionText) page.connectionText = state.connectionText
@@ -512,6 +517,7 @@ export default {
         if (page.heroCompact !== state.heroCompact) page.heroCompact = state.heroCompact
         if (page.motion !== state.motion) page.motion = state.motion
         if (page.motionDotColor !== state.motionDotColor) page.motionDotColor = state.motionDotColor
+        if (page.photoMotionDotColor !== state.photoMotionDotColor) page.photoMotionDotColor = state.photoMotionDotColor
         syncArray('energyItems', state.energyItems)
         if (page.updatedText !== state.updatedText) page.updatedText = state.updatedText
         if (page.refreshing !== state.refreshing) page.refreshing = state.refreshing
@@ -708,7 +714,15 @@ export default {
 }
 
 .shell-day {
-  background-color: rgba(229, 244, 246, 0.84);
+  background-color: rgba(229, 244, 246, 0.82);
+}
+
+.shell-photo-night {
+  background-color: rgba(8, 16, 26, 0.24);
+}
+
+.shell-photo-day {
+  background-color: rgba(8, 20, 34, 0.18);
 }
 
 .ink-day {
@@ -936,7 +950,7 @@ export default {
 }
 
 .square-energy {
-  width: 312px;
+  width: 372px;
   margin-top: 8px;
   flex-direction: row;
   align-items: center;
@@ -948,12 +962,12 @@ export default {
 }
 
 .square-energy-half {
-  width: 118px;
-  margin-left: 8px;
+  width: 156px;
+  margin: 0 8px;
 }
 
 .square-energy-full {
-  width: 210px;
+  width: 224px;
 }
 
 .square-energy-reading {
@@ -963,7 +977,7 @@ export default {
 }
 
 .square-energy-val {
-  width: 92px;
+  width: 126px;
   margin-left: 5px;
   color: #f2f7fa;
   font-size: 21px;
@@ -1239,7 +1253,7 @@ export default {
 }
 
 .round-energy {
-  width: 320px;
+  width: 340px;
   height: 34px;
   flex-direction: row;
   align-items: center;
@@ -1247,7 +1261,7 @@ export default {
 }
 
 .round-energy-item {
-  width: 136px;
+  width: 148px;
   margin: 0 8px;
   flex-direction: column;
   align-items: center;
@@ -1414,6 +1428,11 @@ export default {
   lines: 2;
 }
 
+.round-settings-spacer {
+  width: 136px;
+  height: 28px;
+}
+
 .round-settings-pill {
   width: 136px;
   height: 42px;
@@ -1529,13 +1548,14 @@ export default {
 .tp-hero-unit {
   margin-left: 6px;
   margin-bottom: 12px;
-  color: #b7c8db;
+  color: #e2eefb;
   font-size: 22px;
+  font-weight: bold;
   lines: 1;
 }
 
 .tp-energy-row {
-  width: 340px;
+  width: 376px;
   margin-top: 6px;
   flex-direction: row;
   align-items: center;
@@ -1543,14 +1563,14 @@ export default {
 }
 
 .tp-energy-item {
-  width: 148px;
+  width: 160px;
   margin: 0 8px;
   flex-direction: column;
   align-items: center;
 }
 
 .tp-track {
-  width: 136px;
+  width: 148px;
   height: 5px;
   margin-top: 4px;
   border-radius: 3px;

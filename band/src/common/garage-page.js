@@ -371,6 +371,7 @@ export function createGaragePage(options = {}) {
     refreshing: false,
     vehicleName: DEFAULT_VEHICLE_NAME,
     dialScale: 'M',
+    showSettings: true,
     brand: 'GALAXY',
     externalBrandName: '',
     refreshBeforePrepare: false,
@@ -497,6 +498,9 @@ export function createGaragePage(options = {}) {
     },
     motionDotColor() {
       return vehicleMotionDot(this.motion, this.themeDay)
+    },
+    photoMotionDotColor() {
+      return vehicleMotionDot(this.motion, false)
     },
     motionDotClass() {
       return 'motion-dot-' + vehicleMotionTone(this.motion)
@@ -1119,6 +1123,7 @@ export function createGaragePage(options = {}) {
       if (snapshot.dial && typeof snapshot.dial === 'object') {
         this.dial = snapshot.dial
         this.dialScale = snapshot.dial.scale === 'S' || snapshot.dial.scale === 'L' ? snapshot.dial.scale : 'M'
+        this.showSettings = snapshot.dial.settings !== false
       }
       if (this.dial && this.dial.title === false) {
         this.vehicleName = ''
@@ -1206,6 +1211,11 @@ export function createGaragePage(options = {}) {
       const summary = [time, entry.event, entry.type, entry.detail].filter(Boolean).join(' ')
       return entry.id ? summary + '\n' + entry.id : summary
     })
+  },
+
+  onConnectionMetaClick() {
+    if (this.showSettings) this.openSettings()
+    else this.refresh()
   },
 
   openSettings() {
@@ -2586,6 +2596,7 @@ export function createGaragePage(options = {}) {
     this.controlStates = {}
     this.dial = null
     this.dialScale = 'M'
+    this.showSettings = true
     this.imageSync = null
     this.carImageHash = ''
     this.carImageSrc = ''
@@ -3133,6 +3144,11 @@ export function createGaragePage(options = {}) {
     if (!dial || typeof dial !== 'object') return
     this.dial = dial
     this.dialScale = dial.scale === 'S' || dial.scale === 'L' ? dial.scale : 'M'
+    this.showSettings = dial.settings !== false
+    if (!this.showSettings && this.settingsOpen && this.homePhase === 'ready') {
+      this.settingsOpen = false
+      this.themeEditorOpen = false
+    }
     if (dial.car === 'off') {
       this.imageSync = null
       const cachedEntry = this.carImageCache && this.carImageCache.entries && this.carImageCache.entries[this.brand]
