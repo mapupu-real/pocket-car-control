@@ -1,0 +1,13 @@
+# QNAP Container Station / Portainer Stack (局域网验证用)
+# 只监听 NAS 局域网地址 192.168.1.228 的 1883 端口，不发布公网端口。
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2.0
+    container_name: galaxy-mosquitto
+    restart: unless-stopped
+    ports:
+      - "192.168.1.228:1883:1883"
+    volumes:
+      - /share/Container/mosquitto/config:/mosquitto/config
+      - /share/Container/mosquitto/data:/mosquitto/data
+      - /share/Container/mosquitto/log:/mosquitto/log

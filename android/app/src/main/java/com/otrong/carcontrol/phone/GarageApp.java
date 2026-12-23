@@ -75,6 +75,7 @@ public final class GarageApp extends Application {
     GalaxyWidgets widgets;
     WearLink link;
     ActionRouter actions;
+    MqttGateway mqtt;
     MiHomeVoiceStatus miHomeVoiceStatus;
     private MiHomeCustomCommands miHomeCustomCommands;
     private GalaxyProximity carKey;
@@ -181,6 +182,8 @@ public final class GarageApp extends Application {
         ProcessExitDiagnostics.inspectOnStartup(this, prefs,
                 (title, detail) -> appendEvent(title, detail, true));
         actions = new ActionRouter(this, prefs, main);
+        mqtt = new MqttGateway(this, prefs);
+        main.post(mqtt::onAppStarted);
         main.post(this::tryResumeWearCommunication);
         if (modules.hasBrand()) {
             widgets = createWidgets();
@@ -507,6 +510,8 @@ public final class GarageApp extends Application {
         return !brand.readOnly() && MiHomeVoice.supported(brand.namespace) && modules.voiceEnabled(source, brand);
     }
     boolean voiceListenerConnected() { return voiceListenerConnected; }
+    boolean mqttEnabled() { return mqtt != null && mqtt.isEnabled(); }
+    void runOnMain(Runnable action) { main.post(action); }
     String oppoTestResult() { return oppoTestResult; }
     String vehicleName() { return vehicleName; }
     private SmartVehicleAlerts smartAlerts;
@@ -1602,6 +1607,7 @@ public final class GarageApp extends Application {
         actions.onWidgetChange(id);
         tryResumeKeyMonitoring();
         changed();
+        if (mqtt != null) mqtt.publishStateIfActive();
     }
 
     OfficialAppUpgradeDetector.UpgradeAlert activeOfficialUpgradeAlert() {

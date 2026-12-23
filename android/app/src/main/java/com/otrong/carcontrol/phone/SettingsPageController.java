@@ -1,6 +1,7 @@
 package com.otrong.carcontrol.phone;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -9,6 +10,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.text.InputFilter;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -88,6 +90,7 @@ final class SettingsPageController {
     private TextView batteryStatus;
     private TextView lockGuideStatus;
     private TextView reclaimDiagStatus;
+    private TextView mqttGatewaySetting;
     private TextView updateVersionStatus;
 
     SettingsPageController(Activity activity, GarageApp app, SharedPreferences homeDisplay,
@@ -218,6 +221,9 @@ final class SettingsPageController {
         lockGuideStatus = ui.addSettingsRow(background, "应用锁定引导", "", host::showLockGuide);
         reclaimDiagStatus = ui.addSettingsRow(background, "通知监听与受限解锁", "后台重绑或侧载灰开关解锁引导",
                 host::showNotificationKeepAliveGuide);
+
+        LinearLayout gateway = ui.addSettingsGroup(fields, "远程网关", 12);
+        mqttGatewaySetting = ui.addSettingsRow(gateway, "MQTT 网关", "", this::showMqttGatewayDialog);
 
         LinearLayout about = ui.addSettingsGroup(fields, AppNotices.SUPPORT_GROUP_TITLE, 12);
         updateVersionStatus = ui.addSettingsRow(about, "检查更新", currentVersionSubtitle(),
@@ -421,6 +427,72 @@ final class SettingsPageController {
         if (updateVersionStatus != null) {
             updateVersionStatus.setText(currentVersionSubtitle());
         }
+        if (mqttGatewaySetting != null && app.mqtt != null) {
+            mqttGatewaySetting.setText(app.mqtt.subtitle());
+        }
+    }
+
+    private void showMqttGatewayDialog() {
+        if (app.mqtt == null) return;
+        MqttGatewayConfig.Values current = app.mqtt.config();
+        ScrollView scroll = new ScrollView(dialogs.context());
+        LinearLayout box = ui.column();
+        box.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(8));
+        scroll.addView(box, new ScrollView.LayoutParams(-1, -2));
+        ui.add(box, ui.text("当前状态：" + app.mqtt.subtitle(), 14, PhoneUiKit.MUTED, false), 0);
+        ui.add(box, ui.text("手机主动连接 NAS Mosquitto（局域网 1883），订阅 galaxy_e5/cmd，"
+                + "发布 result / state / availability。", 13, PhoneUiKit.MUTED, false), 4);
+
+        Switch enabled = ui.styledSwitch("启用 MQTT 网关");
+        enabled.setChecked(current.enabled());
+        ui.add(box, enabled, 10);
+        EditText host = mqttInput(box, "NAS 地址（如 192.168.1.228）", current.host(), false);
+        EditText port = mqttInput(box, "端口（默认 1883）", String.valueOf(current.port()), false);
+        port.setInputType(InputType.TYPE_CLASS_NUMBER);
+        EditText username = mqttInput(box, "MQTT 用户名", current.username(), false);
+        EditText password = mqttInput(box, "MQTT 密码", current.password(), true);
+        EditText secret = mqttInput(box, "共享密钥（HMAC-SHA256）", current.sharedSecret(), true);
+        ui.add(box, ui.text("保存后立即按新配置连接；总开关「允许车控」关闭时所有 MQTT 指令都会被拒绝。",
+                12, PhoneUiKit.MUTED, false), 8);
+
+        AlertDialog dialog = dialogs.builder()
+                .setTitle("MQTT 远程网关")
+                .setView(scroll)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", null)
+                .show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            int parsedPort;
+            try {
+                parsedPort = Integer.parseInt(port.getText().toString().trim());
+            } catch (NumberFormatException invalid) {
+                parsedPort = -1;
+            }
+            MqttGatewayConfig.Values next = new MqttGatewayConfig.Values(
+                    enabled.isChecked(), host.getText().toString(), parsedPort,
+                    username.getText().toString(), password.getText().toString(),
+                    secret.getText().toString());
+            String error = app.mqtt.saveConfig(next);
+            if (!error.isEmpty()) {
+                Toast.makeText(activity, error, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            dialog.dismiss();
+            updateSettingsSummary();
+            Toast.makeText(activity, app.mqtt.subtitle(), Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    private EditText mqttInput(LinearLayout parent, String hint, String value, boolean secret) {
+        EditText input = new EditText(dialogs.context());
+        dialogs.styleInput(input);
+        input.setSingleLine(true);
+        input.setHint(hint);
+        input.setText(value == null ? "" : value);
+        input.setSelection(input.getText().length());
+        if (secret) input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        ui.add(parent, input, 8);
+        return input;
     }
 
     private void updateLockGuideStatus() {

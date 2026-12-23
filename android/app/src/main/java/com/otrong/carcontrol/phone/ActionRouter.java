@@ -575,6 +575,64 @@ final class ActionRouter {
         }
     }
 
+    /**
+     * Signed MQTT gateway entry. Reuses the existing direction check, master switch, in-flight
+     * guard and Galaxy dispatch path without changing the voice or brand adapters.
+     */
+    void onMqttCommand(String id, CarAction requestedAction, ControlDirection requiredDirection, String label,
+                       java.util.function.Consumer<DispatchResult> reply) {
+        if (app.widgets == null) {
+            reply.accept(new DispatchResult("blocked", "请先绑定官方小组件"));
+            return;
+        }
+        if (!app.mqttEnabled()) {
+            reply.accept(new DispatchResult("blocked", "MQTT 网关未启用"));
+            return;
+        }
+        if (!app.isArmed()) {
+            reply.accept(new DispatchResult("blocked", "请在手机点击「允许车控」"));
+            return;
+        }
+        Map<CarAction, BrandAdapter.Control> controls = app.activeBrand().resolve();
+        ResolvedVoiceControl resolved = resolveVoiceControl(controls, requestedAction, requiredDirection);
+        CarAction action = resolved.action();
+        BrandAdapter.Control control = resolved.control();
+        String blocked = voiceBlockedReason(action, control);
+        if (blocked.isEmpty() && confirmations.switchStateCheckEnabled() && requiredDirection != null
+                && (control == null || control.wearDirection() != requiredDirection)) {
+            blocked = MiHomeVoice.formatDirectionBlockMessage(app.brand.namespace, requestedAction,
+                    requiredDirection, label);
+        }
+        if (blocked.isEmpty() && confirmations.pendingMiHome() != null) {
+            blocked = "已有语音指令等待手机确认";
+        }
+        if (blocked.isEmpty() && control != null && control.target() != null
+                && confirmations.confirmationSettings(action, control.target()).voice()) {
+            blocked = "该动作已开启手机二次确认，MQTT 指令未执行";
+        }
+        LegacyEntry entry = LegacyEntry.PHONE_WIDGET;
+        if (!blocked.isEmpty()) {
+            recordDispatch(entry.name(), action.id, "blocked", blocked);
+            Log.i(TAG, "event=dispatch_result id=" + id + " type=mqtt action=" + action.id + " result=blocked");
+            reply.accept(new DispatchResult("blocked", blocked));
+            return;
+        }
+        if (app.brand.controls != null) {
+            confirmLi(app.brand, action, control, entry, app::mqttEnabled, (state, note) -> {
+                Log.i(TAG, "event=dispatch_result id=" + id + " type=mqtt action=" + action.id + " result=" + state);
+                reply.accept(new DispatchResult(state, note));
+            });
+            return;
+        }
+        String title = control.target().title();
+        DispatchResult result = app.brand.ownerButtons != null
+                ? dispatchOwnerControl(new AuthorizedTarget(entry, null, action, control.target(), null, title))
+                : dispatchControl(new AuthorizedTarget(entry, null, action, control.target(),
+                        lynkConfirmation(control.target()), title));
+        Log.i(TAG, "event=dispatch_result id=" + id + " type=mqtt action=" + action.id + " result=" + result.state());
+        reply.accept(result);
+    }
+
     record ResolvedVoiceControl(CarAction action, BrandAdapter.Control control) {}
 
     static ResolvedVoiceControl resolveVoiceControl(

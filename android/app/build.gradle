@@ -45,6 +45,9 @@ android {
     }
     buildTypes {
         debug {
+            // Fork build coexists with the official release: same signing cannot overwrite it.
+            applicationIdSuffix '.mqtt'
+            versionNameSuffix '-mqtt'
             buildConfigField 'String', 'THEME_CATALOG_URL', '"' + themeCatalog + '"'
             buildConfigField 'String', 'BRAND_CATALOG_URL', '"' + brandCatalog + '"'
             signingConfig signingConfigs.localPair
@@ -73,6 +76,7 @@ android {
 
 dependencies {
     implementation files(new File(workspace, '.local/xms-wearable-lib_1.4_release.aar'))
+    implementation 'org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
 }
