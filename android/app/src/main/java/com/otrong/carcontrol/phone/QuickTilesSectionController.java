@@ -53,6 +53,20 @@ final class QuickTilesSectionController {
             app.setQuickTilesEnabled(checked);
             picker.setVisibility(checked ? View.VISIBLE : View.GONE);
         });
+        android.content.SharedPreferences garagePrefs =
+                app.getSharedPreferences("garage", android.content.Context.MODE_PRIVATE);
+        TextView[] automationRowRef = new TextView[1];
+        Runnable refreshAutomationSubtitle = () -> {
+            if (automationRowRef[0] != null) {
+                automationRowRef[0].setText(ExternalAutomationManager.settingsRowSubtitle(garagePrefs));
+            }
+        };
+        automationRowRef[0] = ui.addSettingsRow(
+                card,
+                "NFC 碰一碰与外部自动化",
+                ExternalAutomationManager.settingsRowSubtitle(garagePrefs),
+                () -> ExternalAutomationManager.showSettingsDialog(
+                        activity, app, dialogs, ui, refreshAutomationSubtitle));
         return card;
     }
 
