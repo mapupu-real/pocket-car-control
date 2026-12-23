@@ -108,6 +108,32 @@ final class CustomCarImageStore {
         return file.exists() && file.delete();
     }
 
+    synchronized java.util.List<String> listCustomBrandIds() {
+        File[] files = storeDir.listFiles((dir, name) -> name.endsWith(".png") && !name.endsWith(".png.tmp"));
+        if (files == null || files.length == 0) return java.util.List.of();
+        var ids = new java.util.ArrayList<String>(files.length);
+        for (File file : files) {
+            if (file.isFile() && file.length() > 0) {
+                String name = file.getName();
+                ids.add(name.substring(0, name.length() - 4));
+            }
+        }
+        java.util.Collections.sort(ids);
+        return java.util.List.copyOf(ids);
+    }
+
+    synchronized void clearAllCustomImages() {
+        customBytesCache.clear();
+        customPackagedCache.clear();
+        File[] files = storeDir.listFiles((dir, name) -> name.endsWith(".png") || name.endsWith(".png.tmp"));
+        if (files != null) {
+            for (File file : files) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+        }
+    }
+
     synchronized CarImage.Packaged packagedForMode(String brandId, WearDialConfig.CarMode mode) {
         if (mode != WearDialConfig.CarMode.CUSTOM) return null;
         String key = safeBrandId(brandId);

@@ -73,7 +73,7 @@ Android 手机应用「**口袋车控**」支持托管读取 **4 个内置品牌
 | **小米汽车** | `v1` | `com.mi.car.mobile`（4×2 `HomeWidgetMiddleProvider`，兼容标准与小米系统布局） | 续航公里/电量百分比双模式及增程分项续航；车锁、空调、后备箱、前备厢、除霜、哨兵模式、车窗通风、车窗、寻车 | `XIAOMI_EXTERNAL` |
 | **长安启源** | `v1` | `com.changan.oushangCos1`（4×2 `CarMediumWidgetProvider`） | 纯电与插混/增程综合及油电分项续航、电量条、告警状态；车锁、空调、寻车、车窗、后备箱、天窗、除霜除雾、空气净化、极速降温、极速升温、哨塔模式 | `QIYUAN_EXTERNAL` |
 | **沃尔沃** | `v1` | `cn.volvo.vcc`（4×2 `CarAppWidgetMediumSizeProvider`） | 油电双续航与双百分比、车辆位置、更新时间；闭锁、解锁、发动机、空调、空气净化、车辆位置 | `VOLVO_EXTERNAL` |
-| **荣威** | `v1` | `com.saicmotor.tocapp`（4×2 `MiddleAppWidget`） | 综合续航、电量与油量双百分比、车辆名称与更新时间；车锁、空调、后备箱、车窗、方向盘加热、寻车 | `ROEWE_EXTERNAL` |
+| **荣威** | `v2` | `com.saicmotor.tocapp`（4×2 `MiddleAppWidget`） | **需跳官方App（手机解锁态配合语音/快捷磁贴可用）**；综合续航、电量与油量双百分比、车辆名称与更新时间；车锁、空调、后备箱、车窗、方向盘加热、寻车 | `ROEWE_EXTERNAL` |
 | **萤火虫** | `v1` | `com.nio.fy`（4×2 `RbAppWidgetProvider2x4`） | 纯电续航、电量百分比、车名与分钟精度时间；车锁、空调、后备箱、车窗、寻车、车辆守卫 | `FIREFLY_EXTERNAL` |
 | **智己汽车** | `v1` | `com.immotors.lapp`（5×2 `AppWidgetNormal`） | 纯电续航、电量百分比、车辆昵称、维护状态与更新时间；车锁、空调、寻车鸣笛 | `ZHIJI_EXTERNAL` |
 | **红旗** | `v1` | `com.sunao.qm.qm_android`（4×2 `VehStateAppWidget4x2Provider`） | 保持红旗智联后台运行可后台直控；奇淼体位图总续航与油电续航、双进度条、更新时间；兼容 2.0/1.0/E-QM5 共 10 项车控（车锁、空调、发动机、车窗、后备箱、天窗、充电口盖、哨兵模式、授权驾驶、寻车） | `HONGQI_EXTERNAL` |

@@ -4,6 +4,7 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -23,6 +24,37 @@ public class WearableProfileTest {
         assertEquals(WearableProfile.WATCH_5, WearableProfile.fromBluetoothName("Xiaomi Watch 6"));
         assertEquals(WearableProfile.WATCH_5, WearableProfile.fromBluetoothName("小米 Watch 6 eSIM"));
         assertEquals(WearableProfile.WATCH_5, WearableProfile.fromBluetoothName("小米手表6_1a2b"));
+        assertFalse(WearableProfile.WATCH_5.usesLegacyDirectAdbPort());
+    }
+
+    @Test
+    public void recognizesHuaweiWatch3And4DualFrameworkAndExcludesGtFitBandAndNext() {
+        assertEquals(WearableProfile.HUAWEI_WATCH_3_4, WearableProfile.fromBluetoothName("HUAWEI WATCH 3"));
+        assertEquals(WearableProfile.HUAWEI_WATCH_3_4, WearableProfile.fromBluetoothName("HUAWEI WATCH 3 Pro-1A2B"));
+        assertEquals(WearableProfile.HUAWEI_WATCH_3_4, WearableProfile.fromBluetoothName("HUAWEI WATCH 3 Pro new"));
+        assertEquals(WearableProfile.HUAWEI_WATCH_3_4, WearableProfile.fromBluetoothName("HUAWEI WATCH 4 Pro 太空探索"));
+        assertEquals(WearableProfile.HUAWEI_WATCH_3_4, WearableProfile.fromBluetoothName("华为 WATCH 4_8f3c"));
+        assertEquals(WearableProfile.HUAWEI_WATCH_3_4, WearableProfile.fromLogMetadata("日常手表", "GLL-AL04"));
+        assertEquals(WearableProfile.HUAWEI_WATCH_3_4, WearableProfile.fromLogMetadata("日常手表", "ARC-AL00"));
+        assertEquals(WearableProfile.HUAWEI_WATCH_3_4, WearableProfile.fromLogMetadata("日常手表", "MDS-AL10"));
+
+        assertTrue(WearableProfile.HUAWEI_WATCH_3_4.isAndroidWatchApk());
+        assertTrue(WearableProfile.HUAWEI_WATCH_3_4.usesLegacyDirectAdbPort());
+        assertFalse(WearableProfile.HUAWEI_WATCH_3_4.unverified);
+
+        for (String unsupportedHuawei : new String[]{
+                "HUAWEI WATCH GT 3", "HUAWEI WATCH GT 4", "HUAWEI WATCH GT 5 Pro", "华为 WATCH GT 6",
+                "HUAWEI WATCH FIT 3", "华为手环 9", "HUAWEI Band 8", "HUAWEI WATCH Ultimate",
+                "HUAWEI WATCH D2", "HUAWEI WATCH Buds", "HUAWEI WATCH 5", "华为 WATCH 5", "纯血鸿蒙 NEXT"
+        }) {
+            assertNull("Must not match APK profile: " + unsupportedHuawei,
+                    WearableProfile.fromBluetoothName(unsupportedHuawei));
+            assertNull("Must not match log metadata: " + unsupportedHuawei,
+                    WearableProfile.fromLogMetadata(unsupportedHuawei, ""));
+            WearableProfile.UnsupportedInfo info = WearableProfile.classifyUnsupported(unsupportedHuawei, "");
+            assertNotNull("Expected unsupported classification for: " + unsupportedHuawei, info);
+            assertTrue(info.alternatives().contains("WATCH 3 / 4"));
+        }
     }
 
     @Test
@@ -143,7 +175,19 @@ public class WearableProfileTest {
     }
 
     @Test
-    public void disambiguatesConfusingModelQueries() {
+    public void disambiguatesConfusingModelQueriesIncludingHuaweiEcosystem() {
+        WearableProfile.DisambiguationHint huawei = WearableProfile.disambiguateModelQuery("华为");
+        assertNotNull(huawei);
+        assertEquals(1, huawei.options().size());
+        assertEquals(WearableProfile.HUAWEI_WATCH_3_4, huawei.options().get(0));
+        assertTrue(huawei.message().contains("5555"));
+        assertTrue(huawei.message().contains("GT"));
+        assertTrue(huawei.message().contains("NEXT"));
+
+        // HarmonyOS 5 must be classified as unsupported NEXT rather than misfiring Xiaomi S5 disambiguation
+        assertNull(WearableProfile.disambiguateModelQuery("HarmonyOS 5"));
+        assertNotNull(WearableProfile.classifyUnsupported("HarmonyOS 5", ""));
+
         WearableProfile.DisambiguationHint redmiS4 = WearableProfile.disambiguateModelQuery("红米 S4");
         assertTrue(redmiS4 != null);
         assertEquals(2, redmiS4.options().size());

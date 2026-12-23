@@ -1,8 +1,8 @@
 import { MAILBOX_UUID, SERVICE_UUID, createWatchMailbox } from './frames.mjs'
 
-export const HEALTH_INTERVAL_MS = 3000
-export const READVERTISE_AFTER_MS = 6000
-export const REOPEN_AFTER_MS = 10000
+export const HEALTH_INTERVAL_MS = 5000
+export const READVERTISE_AFTER_MS = 30000
+export const REOPEN_AFTER_MS = 25000
 export const DISCONNECT_READVERTISE_MS = 400
 export const RESUME_STALE_SESSION_MS = 10000
 export const PEER_SILENCE_DISCONNECT_MS = 35000
@@ -85,8 +85,35 @@ export function createBleMailboxServer(options) {
   let lastClientActivityMs = 0
   let watchdogTimer = null
   let readvertiseTimer = null
+  let deliveryTimer = null
+  const pendingDeliveries = []
   let stage = 'stopped'
   let lastError = ''
+
+  function clearPendingDeliveries() {
+    cancelSchedule(deliveryTimer)
+    deliveryTimer = null
+    pendingDeliveries.length = 0
+  }
+
+  function flushDeliveries() {
+    deliveryTimer = null
+    while (pendingDeliveries.length > 0) {
+      if (!running || !connected) {
+        pendingDeliveries.length = 0
+        return
+      }
+      const task = pendingDeliveries.shift()
+      try { task() } catch (_e) {}
+    }
+  }
+
+  function enqueueDelivery(fn) {
+    pendingDeliveries.push(fn)
+    if (deliveryTimer === null) {
+      deliveryTimer = schedule(flushDeliveries, 0)
+    }
+  }
 
   function emitState() {
     if (typeof hooks.onState === 'function') {
@@ -145,6 +172,7 @@ export function createBleMailboxServer(options) {
     connected = false
     connectedDeviceId = ''
     lastClientActivityMs = 0
+    clearPendingDeliveries()
     mailbox.resetSession()
     stage = serviceReady ? (inBackground ? 'standby' : 'advertising') : 'disconnected'
     if (wasConnected && typeof hooks.onConnectionChange === 'function') {
@@ -291,13 +319,17 @@ export function createBleMailboxServer(options) {
           const outcome = mailbox.handleWrite(new Uint8Array(req.value))
           if (outcome.kind === 'invalid') return
           const promoted = !mailbox.isClosing() && markConnected(req.deviceId || '')
+          // Offload JSON parsing, Flash storage writes, and UI re-renders out of the native
+          // BlueOS C++ GATT write callback stack so heavy JS work cannot trip the BLE watchdog.
           if (!promoted && connected && outcome.kind === 'reset' && typeof hooks.onSessionReset === 'function') {
-            hooks.onSessionReset()
+            enqueueDelivery(function () { hooks.onSessionReset() })
           }
           if (outcome.kind === 'message' && typeof hooks.onMessage === 'function') {
-            hooks.onMessage(outcome.text)
+            const text = outcome.text
+            enqueueDelivery(function () { hooks.onMessage(text) })
           } else if (outcome.kind === 'error' && typeof hooks.onProtocolError === 'function') {
-            hooks.onProtocolError(outcome.reason)
+            const reason = outcome.reason
+            enqueueDelivery(function () { hooks.onProtocolError(reason) })
           }
         },
         fail: function (_data, code) {
@@ -443,6 +475,7 @@ export function createBleMailboxServer(options) {
     inBackground = false
     cancelSchedule(watchdogTimer)
     watchdogTimer = null
+    clearPendingDeliveries()
     mailbox.clearAll()
     teardownNativeServer()
     stage = 'stopped'

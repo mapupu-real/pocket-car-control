@@ -344,7 +344,9 @@ final class BandInstallController {
         if (profile != null && profile.isAndroidWatchApk()) {
             host.changeWearable(profile, null);
             host.showWatchSettingsAndNotice();
-            host.setStatus(activity.getString(R.string.band_log_watch_claimed));
+            host.setStatus(activity.getString(profile.usesLegacyDirectAdbPort()
+                    ? R.string.watch_detected_huawei_notice
+                    : R.string.band_log_watch_claimed));
             return;
         }
         if (profile == null && !mac.isEmpty()) {

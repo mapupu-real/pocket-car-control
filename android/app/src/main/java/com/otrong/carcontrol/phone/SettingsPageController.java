@@ -30,7 +30,7 @@ import java.util.Map;
 
 /**
  * Builds and synchronizes the secondary phone Settings screen, home-feature visibility/order,
- * recents exclusion, custom vehicle name dialog, and widget/probe management menus.
+ * recents exclusion, custom vehicle name dialog, onboarding checklist re-entry, and widget/probe menus.
  */
 final class SettingsPageController {
     private static final String HOME_FEATURE_ORDER = "order";
@@ -44,6 +44,7 @@ final class SettingsPageController {
         void openPhoneTheme();
         void openLauncherIcons(Runnable onChanged);
         void openLedger();
+        void openConfigBackup();
         void setLedgerEnabled(boolean enabled);
         void updateLedgerSpacing();
         void onHomeFeatureToggled(HomeFeature feature, boolean checked);
@@ -54,6 +55,7 @@ final class SettingsPageController {
         void showBatteryGuide();
         void showLockGuide();
         void showNotificationKeepAliveGuide();
+        void reopenOnboardingChecklist();
         void checkForUpdates();
     }
 
@@ -73,12 +75,14 @@ final class SettingsPageController {
     private TextView brandSetting;
     private TextView vehicleNameSetting;
     private TextView widgetManageSetting;
+    private TextView smartAlertsSetting;
     private TextView phoneThemeSetting;
     private TextView launcherIconSetting;
     private Switch nativeCockpitSwitch;
     private Switch hideFromRecentsSwitch;
     private TextView batteryStatus;
     private TextView lockGuideStatus;
+    private TextView reclaimDiagStatus;
     private TextView updateVersionStatus;
 
     SettingsPageController(Activity activity, GarageApp app, SharedPreferences homeDisplay,
@@ -149,6 +153,8 @@ final class SettingsPageController {
         brandSetting = ui.addSettingsRow(vehicle, "车辆品牌", app.brand.name, host::chooseBrand);
         vehicleNameSetting = ui.addSettingsRow(vehicle, "车辆名称", app.vehicleName(), this::editVehicleName);
         widgetManageSetting = ui.addSettingsRow(vehicle, "官方小组件", "", this::showWidgetManagement);
+        smartAlertsSetting = ui.addSettingsRow(vehicle, "离车主动提醒", "",
+                () -> app.smartAlerts().showSettingsDialog(activity, dialogs, ui, this::updateSettingsSummary));
         ui.addSettingsRow(vehicle, "适配快照与探测沙盒", "导出零隐私结构快照或采样未收录品牌", this::showSnapshotAndSandboxMenu);
 
         LinearLayout appearance = ui.addSettingsGroup(fields, "外观", 12);
@@ -159,6 +165,8 @@ final class SettingsPageController {
         LinearLayout homeDisplayGroup = ui.addSettingsGroup(fields, "首页功能展示", 12);
         ui.add(homeDisplayGroup, buildNativeCockpitDisplaySetting(), 5);
         ui.add(homeDisplayGroup, buildLedgerDisplaySetting(), 8);
+        ui.addSettingsRow(homeDisplayGroup, "虚拟演示座驾", "免绑卡沙盒体验原生座舱、四类车况与控车反馈",
+                () -> DemoCockpitController.showPreviewDialog(activity, app, dialogs, ui, null));
         ui.add(homeDisplayGroup, ui.text("按住右侧把手拖动下方功能排序", 13, PhoneUiKit.MUTED, false), 8);
         homeFeatureSettings = new ReorderableRows(activity, scroll, this::moveHomeFeature);
         ui.add(homeDisplayGroup, homeFeatureSettings, 6);
@@ -192,19 +200,26 @@ final class SettingsPageController {
         }
 
         LinearLayout data = ui.addSettingsGroup(fields, "数据管理", 12);
+        ui.addSettingsRow(data, "配置备份与迁移", "导出或恢复品牌配置、表盘外观、钥匙方案与车图",
+                host::openConfigBackup);
         ui.addSettingsRow(data, "账本管理", "查看记录、导入或导出", host::openLedger);
 
         LinearLayout background = ui.addSettingsGroup(fields, "后台运行", 12);
+        ui.addSettingsRow(background, "新手激活与保活体检", "在首页展开 4 步快速激活与权限自检向导",
+                host::reopenOnboardingChecklist);
         ui.add(background, buildHideFromRecentsSetting(), 8);
-        batteryStatus = ui.addSettingsRow(background, "省电策略设置", "", host::showBatteryGuide);
+        batteryStatus = ui.addSettingsRow(background, "省电策略与自启动", "", host::showBatteryGuide);
         lockGuideStatus = ui.addSettingsRow(background, "应用锁定引导", "", host::showLockGuide);
-        ui.addSettingsRow(background, "通知监听保活", "后台回收或通知读取失效时检查", host::showNotificationKeepAliveGuide);
+        reclaimDiagStatus = ui.addSettingsRow(background, "通知监听与受限解锁", "后台重绑或侧载灰开关解锁引导",
+                host::showNotificationKeepAliveGuide);
 
         LinearLayout about = ui.addSettingsGroup(fields, AppNotices.SUPPORT_GROUP_TITLE, 12);
         updateVersionStatus = ui.addSettingsRow(about, "检查更新", currentVersionSubtitle(),
                 host::checkForUpdates);
         ui.addSettingsRow(about, AppNotices.SUPPORT_ROW_TITLE, AppNotices.SUPPORT_ROW_SUBTITLE,
                 this::showSupportDialog);
+        ui.addSettingsRow(about, "意见反馈与日志上报", "提交问题、建议或一键上传脱敏诊断包",
+                this::showFeedbackDialog);
         return page;
     }
 
@@ -323,6 +338,9 @@ final class SettingsPageController {
 
     void updateSettingsSummary() {
         host.showBrandIcon(brandSetting, app.brand, 20);
+        if (smartAlertsSetting != null && app.smartAlerts() != null) {
+            smartAlertsSetting.setText(app.smartAlerts().settingsSubtitle());
+        }
         GalaxyWidgets.Card card = app.widgets == null ? null : app.widgets.primary();
         widgetManageSetting.setText(app.needsBrandSelection() ? "请先选择车辆品牌"
                 : card == null ? "未添加"
@@ -330,10 +348,18 @@ final class SettingsPageController {
                 : app.widgets.canConfigure(card) ? "配置或重新绑定" : "重新绑定");
         refreshLauncherIconTitle();
         boolean exempt = VendorKeepAlive.isIgnoringBatteryOptimizations(activity);
-        batteryStatus.setText(VendorKeepAlive.batterySettingsSubtitle(
-                exempt, VendorKeepAlive.isColorOsFamily()));
+        VendorKeepAlive.RomFamily rom = VendorKeepAlive.currentRomFamily();
+        String reclaimBanner = app.activeReclaimBanner();
+        String baseBattery = VendorKeepAlive.batterySettingsSubtitle(exempt, rom);
+        batteryStatus.setText(reclaimBanner.isEmpty() ? baseBattery : (baseBattery + " · 近期曾被系统回收"));
         hideFromRecentsSwitch.setChecked(app.hideFromRecents());
         updateLockGuideStatus();
+        if (reclaimDiagStatus != null) {
+            boolean hasAccess = MiHomeNotificationListener.hasAccess(activity);
+            reclaimDiagStatus.setText(hasAccess
+                    ? "通知使用权已开启 · 异常时可重绑"
+                    : "未开启 · 支持侧载灰开关三步解锁引导");
+        }
         if (updateVersionStatus != null) {
             updateVersionStatus.setText(currentVersionSubtitle());
         }
@@ -341,7 +367,7 @@ final class SettingsPageController {
 
     private void updateLockGuideStatus() {
         lockGuideStatus.setText(VendorKeepAlive.lockGuideSubtitle(
-                app.hideFromRecents(), VendorKeepAlive.isColorOsFamily()));
+                app.hideFromRecents(), VendorKeepAlive.currentRomFamily()));
     }
 
     private void editVehicleName() {
@@ -462,5 +488,10 @@ final class SettingsPageController {
         } catch (ActivityNotFoundException unavailable) {
             Toast.makeText(activity, AppNotices.SUPPORT_OPEN_FAILED_TOAST, Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void showFeedbackDialog() {
+        String snap = probeSandbox == null ? "" : probeSandbox.latestCapturedSnapshotJson();
+        FeedbackDialog.show(activity, app, dialogs, snap, FeedbackUploader.Category.CONTROL, "", false);
     }
 }

@@ -250,6 +250,9 @@ test('GATT server replies to ATT write synchronously before dispatching reassemb
     assert.equal(resp.status, 0)
   }
   assert.equal(server.isConnected(), true)
+  // Must NOT run heavy JSON/UI onMessage synchronously inside native GATT write callback
+  assert.equal(receivedOrder.length, 0)
+  env.advance(0)
   assert.equal(receivedOrder.length, 1)
   assert.equal(receivedOrder[0].priorEvent, 'sendResponse')
   assert.equal(receivedOrder[0].text, replyJson)
@@ -319,6 +322,8 @@ test('promotes connection on GATT read/write when BlueOS skips subscribeConnectS
   env.phoneWrite(buildPhoneCursorFrame(step1.msgId, CURSOR_DONE))
 
   env.phoneWrite(buildPhoneResetFrame(), 30, true)
+  assert.equal(sessionResets, 0)
+  env.advance(0)
   assert.equal(sessionResets, 1)
   const rx2 = createChunkAssembler(TYPE_WATCH_CHUNK)
   let step2 = rx2.accept(env.phoneRead(31))
@@ -405,7 +410,7 @@ test('watchdog recovers failed addService and re-advertises after idle and disco
 
   env.phoneWrite(buildPhoneResetFrame(), 5, true)
   const advWhileConnected = env.getAdvertiseCount()
-  env.advance(READVERTISE_AFTER_MS * 2)
+  env.advance(PEER_SILENCE_DISCONNECT_MS - HEALTH_INTERVAL_MS)
   assert.equal(env.getAdvertiseCount(), advWhileConnected)
 
   env.triggerConnectUsingState('AA:BB:CC:DD:EE:FF', 0)

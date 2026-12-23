@@ -20,11 +20,11 @@ import java.util.List;
 
 /**
  * Wearable device catalog grouped by package type and install method (A/B/C/D):
- * A. Android smart watches (Watch APK via wireless ADB)
+ * A. Android / HarmonyOS 2-4 dual-framework smart watches (Watch APK via wireless ADB)
  * B. Vela full RPK default (with one-tap switch to Lite without re-selecting device)
  * C. Vela Lite RPK default (with optional manual switch to full RPK)
- * D. Unsupported Xiaomi wearables (collapsed at bottom, no package offered)
- * plus a separate collapsed section for vivo/iQOO BlueOS and Huami Zepp OS.
+ * D. Unsupported wearables (collapsed at bottom, no package offered)
+ * plus a separate collapsed section for Huawei notes, vivo/iQOO BlueOS, and Huami Zepp OS.
  */
 final class WearableCatalog {
     record ModelChoice(WearableProfile profile, int titleRes, int subtitleRes) {}
@@ -93,10 +93,11 @@ final class WearableCatalog {
 
     private WearableCatalog() {}
 
-    /** Category A: Android smart watches installed with Watch APK via wireless ADB. */
+    /** Category A: Android / HarmonyOS 2-4 smart watches installed with Watch APK via wireless ADB. */
     static List<ModelChoice> categoryAModels() {
         return List.of(
                 new ModelChoice(WearableProfile.WATCH_5, R.string.watch_5, R.string.catalog_badge_watch_adb),
+                new ModelChoice(WearableProfile.HUAWEI_WATCH_3_4, R.string.huawei_watch_3_4, R.string.catalog_badge_huawei_watch_adb),
                 new ModelChoice(WearableProfile.WATCH_2, R.string.watch_2, R.string.catalog_badge_watch_adb_unverified)
         );
     }
@@ -134,6 +135,7 @@ final class WearableCatalog {
     static List<ModelChoice> watchModels() {
         return List.of(
                 new ModelChoice(WearableProfile.WATCH_5, R.string.watch_5, R.string.catalog_badge_watch_adb),
+                new ModelChoice(WearableProfile.HUAWEI_WATCH_3_4, R.string.huawei_watch_3_4, R.string.catalog_badge_huawei_watch_adb),
                 new ModelChoice(WearableProfile.WATCH_2, R.string.watch_2, R.string.catalog_badge_watch_adb_unverified),
                 new ModelChoice(WearableProfile.WATCH_S4, R.string.catalog_watch_s4_full, R.string.catalog_badge_full_bt),
                 new ModelChoice(WearableProfile.WATCH_S5, R.string.catalog_watch_s5_full, R.string.catalog_badge_full_bt_unverified),
@@ -156,6 +158,7 @@ final class WearableCatalog {
                 new ModelChoice(WearableProfile.WATCH_H1, R.string.watch_h1, R.string.choose_full_help),
                 new ModelChoice(WearableProfile.VELA_WATCH, R.string.vela_watch, R.string.choose_full_help),
                 new ModelChoice(WearableProfile.WATCH_5, R.string.manual_watch, R.string.choose_watch_help),
+                new ModelChoice(WearableProfile.HUAWEI_WATCH_3_4, R.string.huawei_watch_3_4, R.string.choose_huawei_watch_help),
                 new ModelChoice(WearableProfile.WATCH_2, R.string.watch_2, R.string.choose_watch_help)
         );
     }
@@ -192,6 +195,9 @@ final class WearableCatalog {
             if (settings == null) return "";
             String ip = settings.getString("watchIp", "").trim();
             String port = settings.getString("watchPort", "").trim();
+            if (port.isEmpty() && profile.usesLegacyDirectAdbPort() && !ip.isEmpty()) {
+                port = Integer.toString(WatchAdb.LEGACY_ADB_PORT);
+            }
             return !ip.isEmpty() && !port.isEmpty() ? ip + ":" + port : ip;
         }
         String current = WearableLog.address(currentBandAddress);
@@ -305,7 +311,7 @@ final class WearableCatalog {
         add(unsupportedSection, unsupportedBox, 6, host);
         add(container, unsupportedSection, 0, host);
 
-        // 8. Other ecosystems (vivo/iQOO BlueOS, Huami Zepp OS) kept separate & collapsed
+        // 8. Other ecosystems (Huawei notes, vivo/iQOO BlueOS, Huami Zepp OS) kept separate & collapsed
         LinearLayout otherSection = vertical(activity);
         otherSection.setVisibility(View.GONE);
         Button otherToggle = outlineButton(activity,

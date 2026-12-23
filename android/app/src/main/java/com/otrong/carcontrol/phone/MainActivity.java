@@ -103,7 +103,9 @@ public final class MainActivity extends Activity {
     private VoiceSectionController voiceSection;
     private WearableSectionController wearableSection;
     private BluetoothKeyPanelController bluetoothKeySection;
+    private OnboardingChecklistController onboardingSection;
     private SettingsPageController settingsController;
+    private ScrollView homeScroll;
     private SharedPreferences homeDisplay;
     private SharedPreferences noticePrefs;
     private LinearLayout homeFeatures;
@@ -118,12 +120,14 @@ public final class MainActivity extends Activity {
     private Button cockpitModeOfficialBtn;
     private TextView cockpitAutoRevealTag;
     private Button lynkSample;
+    private TextView officialUpgradeBanner;
     private LinearLayout setupPanel;
     private TextView vehicleNameText;
     private TextView homeBrand;
     private View settingsPage;
     private boolean settingsOpen;
     private LedgerScreen ledger;
+    private ConfigBackupController configBackup;
     private Runnable ledgerSpacing;
     private Object pageBackCallback;
     private TextView setupStatus;
@@ -149,6 +153,7 @@ public final class MainActivity extends Activity {
     private Button lynkManualMark;
     private Button voiceConfirmation;
     private ThemeClock themeClock;
+    private DemoCockpitController demoCockpit;
     private final ThemeStyles themeStyles = new ThemeStyles();
     private final ThemeDialogs dialogs = new ThemeDialogs(this, themeStyles);
     private FrameLayout homeRoot;
@@ -172,6 +177,10 @@ public final class MainActivity extends Activity {
         }
         ui = new PhoneUiKit(this, themeStyles);
         ledger = new LedgerScreen(this, themeStyles, dialogs, () -> setLedgerOpen(true), () -> setLedgerOpen(false));
+        configBackup = new ConfigBackupController(this, app, homeDisplay, dialogs, ui, this::toast, () -> {
+            settingsOpen = false;
+            recreate();
+        });
         brandCenter = new BrandCenterUi(this, app, themeStyles, dialogs,
                 this::onBrandCenterOpened, this::onBrandCenterClosed);
         probeSandbox = new WidgetProbeSandbox(this, app, dialogs);
@@ -237,6 +246,9 @@ public final class MainActivity extends Activity {
             @Override public void openPhoneTheme() { wearableSection.openPhoneTheme(); }
             @Override public void openLauncherIcons(Runnable onChanged) { wearableSection.openLauncherIcons(onChanged); }
             @Override public void openLedger() { setLedgerOpen(true); }
+            @Override public void openConfigBackup() {
+                if (configBackup != null) configBackup.showBackupDialog();
+            }
             @Override public void setLedgerEnabled(boolean enabled) { ledger.setEnabled(enabled); }
             @Override public void updateLedgerSpacing() {
                 if (ledgerSpacing != null) ledgerSpacing.run();
@@ -252,6 +264,14 @@ public final class MainActivity extends Activity {
             @Override public void showBatteryGuide() { runtimeLogs.showBatteryGuide(); }
             @Override public void showLockGuide() { runtimeLogs.showLockGuide(); }
             @Override public void showNotificationKeepAliveGuide() { runtimeLogs.showNotificationKeepAliveGuide(); }
+            @Override public void reopenOnboardingChecklist() {
+                setSettingsOpen(false);
+                if (onboardingSection != null) {
+                    onboardingSection.reopenFromSettings();
+                    updateScreen();
+                    if (homeScroll != null) homeScroll.post(() -> homeScroll.smoothScrollTo(0, 0));
+                }
+            }
             @Override public void checkForUpdates() {
                 if (appUpdater != null) appUpdater.checkManually();
             }
@@ -284,6 +304,36 @@ public final class MainActivity extends Activity {
         wearableSection.bindInstallerActions(
                 appUpdater::openOrDownloadInstaller,
                 appUpdater::cachedLatestWearVersion);
+        onboardingSection = new OnboardingChecklistController(ui, homeDisplay,
+                new OnboardingChecklistController.Actions() {
+                    @Override public void chooseBrand() { MainActivity.this.chooseBrand(); }
+                    @Override public void completeWidgetOrControlStep() {
+                        if (app.needsBrandSelection()) {
+                            MainActivity.this.chooseBrand();
+                            return;
+                        }
+                        GalaxyWidgets.Card card = app.widgets == null ? null : app.widgets.primary();
+                        if (card == null) {
+                            MainActivity.this.bindWidget();
+                        } else if (app.widgets.needsConfiguration(card) && app.widgets.canConfigure(card)) {
+                            MainActivity.this.openWidgetConfiguration();
+                        } else if (!app.brand.readOnly() && !app.isArmed()) {
+                            MainActivity.this.toggleControl();
+                        }
+                    }
+                    @Override public void openKeepAliveGuide() { runtimeLogs.showBatteryGuide(); }
+                    @Override public void scrollToWearableOrVoice() {
+                        if (!settingsController.showsHomeFeature(HomeFeature.WEARABLE)) {
+                            homeDisplay.edit().putBoolean(HomeFeature.WEARABLE.key, true).apply();
+                            updateHomeFeature(HomeFeature.WEARABLE);
+                        }
+                        LinearLayout wearPanel = wearableSection.panelView();
+                        if (wearPanel != null && wearPanel.getVisibility() == View.VISIBLE) {
+                            wearPanel.post(() -> wearPanel.requestRectangleOnScreen(
+                                    new Rect(0, 0, wearPanel.getWidth(), dp(160)), true));
+                        }
+                    }
+                });
     }
 
     private void chooseBrand() {
@@ -401,7 +451,7 @@ public final class MainActivity extends Activity {
         settingsController.applyRecentTaskVisibility(app.hideFromRecents());
         voiceSection.updateVoiceControls();
         voiceSection.refreshCopyPageIfOpen();
-        OppoVoiceShortcut.sync(this, app.oppoEnabled());
+        LauncherShortcuts.sync(this, app);
         Intent entry = getIntent();
         if (entry != null && GalaxyLiveIsland.OPEN.equals(entry.getAction())) {
             entry.setAction(null);
@@ -529,6 +579,7 @@ public final class MainActivity extends Activity {
         homeRoot.addView(navigationShade, new FrameLayout.LayoutParams(-1, 0, Gravity.BOTTOM));
 
         ScrollView scroll = new ScrollView(this);
+        homeScroll = scroll;
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         layout.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -600,6 +651,10 @@ public final class MainActivity extends Activity {
         addHeaderIcon(vehicleHeader, R.drawable.ic_settings, "设置", () -> setSettingsOpen(true), true);
         add(screen, vehicleHeader, 0);
 
+        if (onboardingSection != null) {
+            add(screen, onboardingSection.buildCard(), 10);
+        }
+
         cockpitSwitcherBar = buildCockpitSwitcherBar();
         cockpitSwitcherBar.setVisibility(View.GONE);
         add(screen, cockpitSwitcherBar, 8);
@@ -633,6 +688,18 @@ public final class MainActivity extends Activity {
         pendingConfirmationBanner.setVisibility(View.GONE);
         add(screen, pendingConfirmationBanner, 8);
 
+        officialUpgradeBanner = text("", 13, INK, true);
+        officialUpgradeBanner.setPadding(dp(14), dp(10), dp(14), dp(10));
+        themeStyles.bind(officialUpgradeBanner, (view, palette) -> {
+            int bg = palette == ThemeStyles.DAY ? 0xffffe0b3 : 0xff492810;
+            int fg = palette == ThemeStyles.DAY ? 0xff8d4b13 : 0xffffbd69;
+            view.setBackground(rounded(bg, 12));
+            ((TextView) view).setTextColor(fg);
+        });
+        officialUpgradeBanner.setOnClickListener(view -> showOfficialUpgradeAlertDialog());
+        officialUpgradeBanner.setVisibility(View.GONE);
+        add(screen, officialUpgradeBanner, 8);
+
         lynkSample = button("查看领克卡片采样", this::showLynkSample);
         lynkSample.setVisibility(View.GONE);
         add(screen, lynkSample, 6);
@@ -646,7 +713,16 @@ public final class MainActivity extends Activity {
         addWidget = button(addWidgetLabel, this::bindWidget);
         addWidget.setActivated(true);
         add(setupPanel, addWidget, 12);
+        demoCockpit = new DemoCockpitController(
+                this,
+                app,
+                ui,
+                this::bindWidget,
+                () -> wearableSection.openWearDialStudio(this::updateScreen),
+                this::updateScreen);
+        add(setupPanel, button("体验虚拟演示座驾（免绑卡预览）", () -> demoCockpit.setInlineActive(true)), 8);
         add(screen, setupPanel, 18);
+        add(screen, demoCockpit.homeContainer(), 14);
         add(screen, ledger.homePanel(), 12);
         ledger.setEnabled(settingsController.showsHomeLedger());
 
@@ -787,6 +863,33 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void refreshOnboardingChecklist(GalaxyWidgets.Card card, boolean needsConfig) {
+        if (onboardingSection == null) return;
+        VendorKeepAlive.RomFamily rom = VendorKeepAlive.currentRomFamily();
+        boolean wearReady = app.hasService() || app.wearServiceEnabled()
+                || AppUpdater.isVersion(app.installedWearVersion());
+        boolean voiceReady = app.voiceEnabled() && MiHomeNotificationListener.hasAccess(this);
+        boolean keyActive = app.wantsAnyKeyMonitoring();
+        boolean dismissed = homeDisplay != null
+                && homeDisplay.getBoolean(OnboardingChecklistController.KEY_ONBOARDING_DISMISSED, false);
+        OnboardingChecklistController.ChecklistState state = OnboardingChecklistController.evaluate(
+                app.needsBrandSelection(),
+                app.brand.name,
+                app.brand.readOnly(),
+                card != null,
+                needsConfig,
+                app.isArmed(),
+                VendorKeepAlive.isIgnoringBatteryOptimizations(this),
+                rom,
+                app.vendorKeepAliveConfirmed(rom),
+                wearReady,
+                voiceReady,
+                keyActive,
+                dismissed,
+                onboardingSection.isForceShown());
+        onboardingSection.refresh(state);
+    }
+
     private void updateScreen() {
         wearableSection.refreshStatus();
         vehicleNameText.setText(app.vehicleName());
@@ -794,6 +897,7 @@ public final class MainActivity extends Activity {
         GalaxyWidgets.Card card = app.widgets == null ? null : app.widgets.primary();
         boolean prefersCockpit = PhoneCockpitCard.isNativeCockpitPreferred(homeDisplay);
         boolean needsConfig = card != null && app.widgets.needsConfiguration(card);
+        refreshOnboardingChecklist(card, needsConfig);
         boolean showsSetup = card != null && app.widgets.showsSetup(card);
         boolean showsUnavailable = card != null && app.widgets.showsUnavailable(card);
         boolean hasOfficialConfirm = app.actions.phoneConfirmationCard() != null;
@@ -814,6 +918,7 @@ public final class MainActivity extends Activity {
             voiceSection.updateMiHomeCopyPage(null, Map.of());
             phoneConfirmation.setVisibility(View.GONE);
             pendingConfirmationBanner.setVisibility(View.GONE);
+            if (officialUpgradeBanner != null) officialUpgradeBanner.setVisibility(View.GONE);
             boolean hasProvider = app.widgets != null && app.widgets.probe();
             String missingProviderHint = "请先安装并登录" + app.brand.appName + " App。";
             if (!hasProvider && app.brand.external() && app.brand.pack != null) {
@@ -856,6 +961,40 @@ public final class MainActivity extends Activity {
         if (!statusOverride.isEmpty()) {
             mappingStatus.setText(statusOverride);
         }
+        updateOfficialUpgradeBanner();
+    }
+
+    private void updateOfficialUpgradeBanner() {
+        if (officialUpgradeBanner == null) return;
+        OfficialAppUpgradeDetector.UpgradeAlert alert = app.activeOfficialUpgradeAlert();
+        if (alert == null || !alert.brandId().equals(app.brand.id)) {
+            officialUpgradeBanner.setVisibility(View.GONE);
+            return;
+        }
+        officialUpgradeBanner.setText(alert.bannerText());
+        officialUpgradeBanner.setVisibility(View.VISIBLE);
+    }
+
+    private void showOfficialUpgradeAlertDialog() {
+        OfficialAppUpgradeDetector.UpgradeAlert alert = app.activeOfficialUpgradeAlert();
+        if (alert == null) return;
+        dialogs.builder()
+                .setTitle("官方 App 升级兼容提示")
+                .setMessage(alert.logDetail()
+                        + "\n\n建议先点「打开官方 App」确认登录态并刷新桌面小组件；若卡片仍无法解析，可点「导出适配快照」协助快速适配新版布局。")
+                .setPositiveButton("导出适配快照", (d, w) -> {
+                    if (probeSandbox != null) probeSandbox.openActiveBrandSnapshot();
+                })
+                .setNeutralButton("打开" + alert.appName(), (d, w) -> {
+                    if (!OfficialAppUpgradeDetector.launchOfficialApp(this, app.brand.packageName)) {
+                        toast("未找到可打开的" + alert.appName());
+                    }
+                })
+                .setNegativeButton("不再提示此版本", (d, w) -> {
+                    app.dismissOfficialUpgradeAlert(alert);
+                    updateOfficialUpgradeBanner();
+                })
+                .show();
     }
 
     private void updateReadOnlyStatus() {
@@ -1220,7 +1359,49 @@ public final class MainActivity extends Activity {
         } else if (SHOW_VOICE_CONFIRMATION.equals(intent.getAction())) {
             intent.setAction(null);
             if (intent.getData() != null) showVoiceConfirmation(intent.getData().getSchemeSpecificPart());
+        } else if (LauncherShortcuts.ACTION_SHORTCUT_LEDGER.equals(intent.getAction())) {
+            intent.setAction(null);
+            if (brandCenter != null && brandCenter.pageOpen() && !app.needsBrandSelection()) {
+                brandCenter.close();
+            }
+            setSettingsOpen(false);
+            setLedgerOpen(true);
+        } else if (resumed && LauncherShortcuts.ACTION_SHORTCUT_REFRESH.equals(intent.getAction())) {
+            intent.setAction(null);
+            refreshCockpitReading();
+        } else if (resumed && LauncherShortcuts.ACTION_SHORTCUT_CONTROL.equals(intent.getAction())) {
+            String targetBrandId = intent.getStringExtra(LauncherShortcuts.EXTRA_BRAND_ID);
+            String actionId = intent.getStringExtra(LauncherShortcuts.EXTRA_CAR_ACTION_ID);
+            intent.setAction(null);
+            triggerLauncherShortcutControl(targetBrandId, actionId);
         }
+    }
+
+    private void triggerLauncherShortcutControl(String targetBrandId, String actionId) {
+        CarAction action = CarAction.fromId(actionId);
+        if (action == null || app.needsBrandSelection() || app.widgets == null) return;
+        if (targetBrandId != null && !targetBrandId.isEmpty() && !targetBrandId.equals(app.brand.id)) {
+            toast("当前车辆品牌已切换，请重新长按图标选择操作");
+            LauncherShortcuts.sync(this, app);
+            return;
+        }
+        if (brandCenter != null && brandCenter.pageOpen()) brandCenter.close();
+        if (ledger.pageOpen()) setLedgerOpen(false);
+        setSettingsOpen(false);
+
+        Map<CarAction, BrandAdapter.Control> live = app.widgets.resolve();
+        BrandAdapter.Control ctrl = live.get(action);
+        boolean ready = ctrl != null && ctrl.ready() && ctrl.target() != null;
+        String blockedReason = ctrl == null ? "当前小组件未识别到「" + action.label + "」按钮" : ctrl.blockedReason();
+        onCockpitTileClicked(new PhoneCockpitCard.TileModel(
+                action,
+                action,
+                action.label,
+                ready ? "待确认" : "不可用",
+                ready,
+                false,
+                false,
+                blockedReason));
     }
 
     private boolean controlScreenReady() {
@@ -1408,6 +1589,7 @@ public final class MainActivity extends Activity {
         super.onActivityResult(request, resultCode, data);
         if (probeSandbox != null && probeSandbox.onActivityResult(request, resultCode, data)) return;
         if (wearableSection != null && wearableSection.onActivityResult(request, resultCode, data)) return;
+        if (configBackup != null && configBackup.onActivityResult(request, resultCode, data)) return;
         if (ledger.onActivityResult(request, resultCode, data)) return;
         if (request == IMPORT_BRAND_PACK_REQUEST) {
             if (brandCenter != null) brandCenter.handleLocalImportResult(resultCode, data);
@@ -1590,7 +1772,8 @@ public final class MainActivity extends Activity {
         cockpitStage.updateStageState(card != null, targetHeight, showCockpit);
         lynkSample.setVisibility(card != null && !showCockpit && app.brand == BrandConfig.LYNKCO
                 ? View.VISIBLE : View.GONE);
-        setupPanel.setVisibility(card == null ? View.VISIBLE : View.GONE);
+        boolean showingDemo = demoCockpit != null && demoCockpit.syncHomeState(card != null);
+        setupPanel.setVisibility(card == null && !showingDemo ? View.VISIBLE : View.GONE);
         if (card == shownWidget && (card == null || card.view.getParent() == widgetContainer)) return;
         widgetContainer.removeAllViews();
         shownWidget = card;

@@ -183,6 +183,12 @@ public final class PhoneControllersTest {
 
         JSONObject state = new JSONObject()
                 .put("type", "reply")
+                .put("status", "ready")
+                .put("message", "已读取手机车况")
+                .put("mode", "live")
+                .put("switchStateCheck", false)
+                .put("brandControls", true)
+                .put("refreshBeforePrepare", false)
                 .put("autoExitSeconds", 10)
                 .put("carImageHash", "abc")
                 .put("carImageChunks", 4)
@@ -193,7 +199,17 @@ public final class PhoneControllersTest {
         assertFalse(state.has("carImageHash"));
         assertFalse(state.has("carImageChunks"));
         assertFalse(state.has("noCarImage"));
+        assertFalse(state.has("mode"));
+        assertFalse(state.has("switchStateCheck"));
+        assertFalse(state.has("brandControls"));
+        assertFalse(state.has("refreshBeforePrepare"));
+        assertFalse(state.has("message"));
         assertEquals("ridge", state.getJSONObject("theme").getString("themeId"));
+
+        JSONObject compactConfirm = BandMessage.reply("prep_1", "confirm", "解锁")
+                .put("token", "123e4567-e89b-12d3-a456-426614174000");
+        assertTrue(GarageApp.isBlueOsCompactConfirmReply(compactConfirm));
+        assertFalse(GarageApp.isBlueOsCompactConfirmReply(BandMessage.reply("st_1", "ready", "ok")));
 
         // Online theme whose id matches a built-in scene ('ridge') remaps themeId from 'classic' to 'ridge'
         JSONObject onlineBuiltInMatch = new JSONObject()

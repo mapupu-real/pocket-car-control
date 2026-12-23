@@ -22,6 +22,7 @@
     <string name="choose_lite_help">适用于 C 类默认设备：小米手环 8 Pro（SPP V1）、9 Pro、9 / 10 / 11 标准版及 NFC（蓝牙直装）。</string>
     <string name="choose_full_help">适用于 B 类默认设备：小米手环 10 Pro、Watch S3 / S4 / S5、Watch H1（SPP V1）、REDMI Watch 4（SPP V1）/ 5 / 6（蓝牙直装）。</string>
     <string name="choose_watch_help">适用于 A 类安卓手表：小米 Watch 5 / 6（现行支持），Watch 2 / 2 Pro（Wear OS，待验证）。开启无线调试后两步配对安装。</string>
+    <string name="choose_huawei_watch_help">适用于华为 WATCH 3 / 3 Pro / 4 / 4 Pro（HarmonyOS 2–4 双框架，需配安卓或未升 NEXT 的鸿蒙 2–4 手机）。GT / FIT / 手环与纯血鸿蒙 NEXT 不支持。</string>
     <string name="wearable_unknown">未识别到具体型号，请选择你的穿戴设备</string>
     <string name="manual_lite">Lite RPK</string>
     <string name="manual_full">普通 RPK</string>
@@ -48,6 +49,7 @@
     <string name="redmi_watch_4">REDMI Watch 4</string>
     <string name="vela_watch">小米 Watch S3 · REDMI Watch 5 / 6 等</string>
     <string name="watch_5">小米 Watch 5 / 6</string>
+    <string name="huawei_watch_3_4">华为 WATCH 3 / 4 系列（鸿蒙 2–4）</string>
     <string name="watch_2">小米 Watch 2 / 2 Pro（Wear OS · 待验证）</string>
     <string name="full_rpk">普通 RPK</string>
     <string name="lite_rpk">Lite RPK</string>
@@ -64,6 +66,8 @@
     <string name="band_claim_from_log">从运动健康日志自动识别（推荐）</string>
     <string name="band_log_claimed">已从日志自动识别：%1$s（%2$s）· 已匹配 AuthKey。按下方提示准备设备后，点「安装或更新」。</string>
     <string name="band_log_watch_claimed">日志识别到小米 Watch 5 / 6，已切换到手表无线调试安装。</string>
+    <string name="watch_detected_adb_notice">识别到 %1$s。按下方两步引导开启手表无线调试即可安装。</string>
+    <string name="watch_detected_huawei_notice">识别到华为 WATCH 3 / 4 系列（鸿蒙 2–4）。按下方提示开启手表 WLAN 调试并填写 IP（端口默认 5555）即可免配对码安装。</string>
     <string name="band_rtos_unsupported">识别到「%1$s」暂不支持安装口袋车控。%2$s %3$s</string>
     <string name="band_log_picker_title">从日志选择要安装的设备</string>
     <string name="band_log_switch_title">当前设备不在新日志中，是否切换？</string>
@@ -94,6 +98,7 @@
     <string name="catalog_badge_lite_v1">Lite RPK · SPP V1 蓝牙直装</string>
     <string name="catalog_badge_full_v1">普通 RPK · SPP V1 蓝牙直装</string>
     <string name="catalog_badge_watch_adb">手表 APK · 无线 ADB（现行支持）</string>
+    <string name="catalog_badge_huawei_watch_adb">手表 APK · 无线 ADB（5555 免配对码 · 需安卓或鸿蒙 2–4 手机）</string>
     <string name="catalog_badge_watch_adb_unverified">手表 APK · Wear OS · 待验证（不默认推荐）</string>
     <string name="catalog_badge_full_bt_unverified">普通 RPK · 蓝牙直装 · 无上限 · 待验证</string>
     <string name="catalog_badge_full_bt_unlimited">普通 RPK · 蓝牙直装 · 快应用无上限</string>
@@ -104,12 +109,12 @@
     <string name="catalog_watch_s5_full">小米 Watch S5（41mm / 46mm）</string>
     <string name="catalog_redmi_watch_5_6">REDMI Watch 5 / 5 eSIM / 6</string>
     <string name="catalog_watch_s3">小米 Watch S3（蓝牙 / eSIM 同包）</string>
-    <string name="catalog_section_cat_a">A. 安卓全智能表 · Watch APK（无线 ADB）</string>
+    <string name="catalog_section_cat_a">A. 安卓 / 鸿蒙双框架智能表 · Watch APK（无线 ADB）</string>
     <string name="catalog_section_cat_b">B. Vela 普通（完整版）RPK 默认</string>
     <string name="catalog_section_cat_c">C. Vela Lite RPK 默认</string>
     <string name="catalog_section_bands">小米手环系列</string>
     <string name="catalog_section_watches">小米与 REDMI 手表系列</string>
-    <string name="catalog_search_hint">搜索型号或纠错（如 红米 S4 / S5 / 手环 8 / Active）</string>
+    <string name="catalog_search_hint">搜索型号或纠错（如 华为 / GT / 红米 S4 / S5 / 手环 8）</string>
     <string name="catalog_unsupported_toggle">D. 不支持型号清单（能装官方应用但装不了口袋车控）</string>
     <string name="catalog_unsupported_body">以下型号不提供选包：
 • 仅支持官方商店：Watch Color / Color 2、Watch S1 / S1 Pro / S2
@@ -118,14 +123,21 @@
 • Active / Lite / 活力版入门款：手环 8 / 9 Active（活力版）、REDMI Watch 5 / 6 Active / Lite（活力版 / 青春版）等
 
 可替代方向：A 类（Watch 5 / 6）、B 类（手环 10 Pro、Watch S3 / S4 / S5 / H1、REDMI Watch 4 / 5 / 6）、C 类（手环 8 Pro、9 Pro、9 / 10 / 11 标准版及 NFC）。</string>
+• 仅支持官方商店：小米 Watch Color 2、Watch S1 / S1 Pro / S2
+• 2019 老款小米手表：系统与协议过旧
+• 无快应用引擎（RTOS）：小米手环 8 标准版、7 / 7 Pro 及更早、REDMI Watch 2 / 3、REDMI 手环
+• Active / Lite 入门款：手环 9 Active、REDMI Watch 5 Active / Lite 等
+• 华为轻鸿蒙与纯血鸿蒙：华为 WATCH GT 全系 / FIT 全系 / 手环 / Ultimate（LiteOS/轻鸿蒙），以及 WATCH 5 / 纯血鸿蒙 NEXT（5.0+ 单框架）
+
+可替代方向：A 类（小米 Watch 5 / 6、华为 WATCH 3 / 4 鸿蒙 2–4）、B 类（手环 10 Pro、Watch S3 / S4 / S5、REDMI Watch 4 / 5 / 6）、C 类（手环 8 Pro、9 Pro、9 / 10 / 11 标准版及 NFC）。</string>
     <string name="catalog_redmi5_esim_note">REDMI Watch 5 eSIM 提示：eSIM 与蓝牙版同包安装；部分 eSIM 固件有快应用数量上限（20 个）且后台/蓝牙通道易被占用，安装前请先清理无用快应用并关闭运动健康后台。</string>
     <string name="variant_switch_to_lite">性能不足/卡顿？切换 Lite 版（不用重选设备）</string>
     <string name="variant_restore_full">当前为 Lite 版 · 恢复默认普通版</string>
     <string name="variant_switch_to_full_adv">高级：手动切换普通版（卡顿请切回）</string>
     <string name="variant_restore_lite">当前为普通版 · 卡顿请切回 Lite 版</string>
     <string name="quickapp_limit_fail_hint">提示：该机型通常有 20 个快应用上限（10 Pro、S5 无上限）。如设备端报错安装失败，请先在手环/手表卸载不常用快应用后重试。</string>
-    <string name="catalog_other_ecosystems_toggle">其他品牌（vivo / iQOO 蓝河 · 华米 Zepp）与通用 Vela 入口</string>
-    <string name="catalog_other_ecosystems_body">• vivo / iQOO 手表（蓝河 OS）：独立通道，不与小米混排；无需此助手，直接在手机「口袋车控 → 穿戴连接」配合官方健康应用使用。\n• 华米 / Amazfit（Zepp OS）：独立 .zab 通道，不与小米混排；请使用官方 Zepp 应用体系，勿走小米蓝牙直装。\n• 华为穿戴等其他品牌：暂不走此助手。</string>
+    <string name="catalog_other_ecosystems_toggle">其他品牌（华为说明 · vivo 蓝河 · 华米 Zepp）与通用 Vela 入口</string>
+    <string name="catalog_other_ecosystems_body">• 华为穿戴：仅 WATCH 3 / 3 Pro / 4 / 4 Pro 数字系列（HarmonyOS 2–4 双框架）支持直接点选上方 A 类卡片走无线 ADB（5555 端口免配对码）安装手表 APK，手机需为安卓或未升 NEXT 的鸿蒙 2–4；WATCH GT / FIT / 手环 / Ultimate（轻鸿蒙）与 WATCH 5 / 纯血鸿蒙 NEXT（5.0+）均不支持。\n• vivo / iQOO 手表（蓝河 OS）：独立通道，不与小米混排；无需此助手，直接在手机「口袋车控 → 穿戴连接」配合官方健康应用使用。\n• 华米 / Amazfit（Zepp OS）：独立 .zab 通道，不与小米混排；请使用官方 Zepp 应用体系，勿走小米蓝牙直装。</string>
     <string name="catalog_generic_lite_rpk">其他 Vela（Lite RPK）</string>
     <string name="catalog_generic_full_rpk">其他 Vela（普通 RPK）</string>
     <string name="wizard_step_1">选设备</string>
@@ -148,22 +160,27 @@
     <string name="reject_retry_after_uninstall">卸载旧版后重试</string>
     <string name="reject_reselect_model">重选穿戴型号</string>
     <string name="reject_saved_downloads">已保存至系统「%1$s」\n可直接在 AstroBox 或表盘自定义工具中选择此 RPK 安装。</string>
-    <string name="reject_astrobox_guide">部分固件限制蓝牙覆盖或第三方直装时，可按以下 3 步兜底：\n1. 点上方按钮将匹配的 RPK 一键保存到手机「下载/腕上车控」目录；\n2. 打开 AstroBox（或表盘自定义工具蓝牙快应用安装），连接手环并填入同一把 AuthKey；\n3. 选择刚保存的 RPK 安装；若仍失败，点下方复制 4 行脱敏摘要发至车友群。</string>
+    <string name="reject_astrobox_guide">部分固件限制蓝牙覆盖或第三方直装时，可按以下 3 步兜底：\n1. 点上方按钮将匹配的 RPK 一键保存到手机「下载/腕上车控」目录；\n2. 打开 AstroBox（或表盘自定义工具蓝牙快应用安装），连接手环并填入同一把 AuthKey；\n3. 选择刚保存的 RPK 安装；若仍失败，点下方复制 4 行脱敏求助摘要发至车友群。</string>
     <string name="reject_copy_summary">复制 4 行脱敏求助摘要</string>
     <string name="reject_summary_copied">已复制 4 行脱敏求助摘要（不含蓝牙地址与 AuthKey），可直接粘贴反馈。</string>
     <string name="watch_manual_setup">手动填写 IP 与端口（自动扫描未发现时使用）</string>
     <string name="watch_hotspot_tip">省心窍门：推荐开启手机「个人热点」让手表连接，既能绕过路由器隔离，又能秒级自动发现手表，全程免填 IP 与端口。操作期间请保持手表亮屏。</string>
+    <string name="watch_huawei_tip">华为 WATCH 3 / 4 准备（免 6 位配对码）：\n1. 手表连手机「个人热点」或同一 Wi-Fi，在手表「设置 → 关于」连续点击版本号开启开发人员选项；\n2. 进入手表「设置 → 系统和更新 → 开发人员选项」，开启「HDC 调试」与「通过 WLAN 调试」，记下显示的 IP:5555；\n3. 手机需为安卓或未升纯血鸿蒙 NEXT 的鸿蒙 2–4 系统（GT / FIT 系列与鸿蒙 NEXT 不适用）。</string>
     <string name="watch_stage_pair_tab">1. 首次配对</string>
     <string name="watch_stage_connect_tab">2. 无线安装</string>
     <string name="watch_pair_stage_guide">在手表打开「开发者选项 → 无线调试 → 使用配对码配对设备」，保持配对弹窗亮屏，输入表上显示的 6 位数字（每台手机仅需首次配对一次）。</string>
     <string name="watch_pair_action">完成配对并进入下一步</string>
     <string name="watch_skip_to_connect">已与本手机配对过？直接去无线安装 ›</string>
     <string name="watch_connect_stage_guide">保持手表停留在「无线调试」首页亮屏（不要点进配对码弹窗），点下方「安装或更新」即可一键推送。</string>
+    <string name="watch_huawei_connect_guide">在下方填入手表显示的 IP（端口默认 5555），保持手表亮屏后点「安装或更新」；首次连接时请在手表屏幕勾选「始终允许」并点确定。</string>
+    <string name="watch_huawei_direct_status">华为鸿蒙 2–4 使用 5555 端口直连，无需 6 位配对码</string>
     <string name="watch_endpoint_ready">已自动就绪 · 手表连接地址 %1$s:%2$s</string>
     <string name="watch_endpoint_saved">当前连接地址 %1$s:%2$s（若手表重开过无线调试，等待自动刷新端口或手动修改）</string>
     <string name="watch_endpoint_waiting">等待自动捕获手表「无线调试」首页端口… 若未自动发现，可点「重新扫描手表」或展开下方手动填写。</string>
+    <string name="watch_huawei_endpoint_waiting">请在下方填写手表「通过 WLAN 调试」显示的局域网 IP（端口默认 5555）。</string>
     <string name="watch_manual_pair_hint">仅在未自动扫到配对弹窗时填写：请填手表「配对码弹窗」上的 IP 与配对端口。</string>
     <string name="watch_manual_connect_hint">仅在未自动扫到手表时填写：请填手表「无线调试首页」上的 IP 与连接端口。</string>
+    <string name="watch_huawei_manual_hint">请填写手表「通过 WLAN 调试」下方显示的 IP 地址（端口通常固定为 5555）：</string>
     <string name="watch_read_version">读取手表版本</string>
     <string name="watch_version_reading">正在读取手表版本…</string>
     <string name="watch_version_known">手表已安装 %1$s</string>
@@ -217,7 +234,9 @@
     <string name="watch_port">无线调试首页连接端口（安装时使用）</string>
     <string name="watch_missing_pair_endpoint">暂未自动扫到配对弹窗。请确认手表已点开「使用配对码配对设备」并连入手机热点/同一 Wi-Fi，或在下方手动填写配对弹窗上的 IP 与配对端口。</string>
     <string name="watch_missing_connect_endpoint">暂未捕获手表无线调试首页端口。请确认手表停留在「无线调试」首页亮屏，或在下方手动填写首页显示的 IP 与连接端口。</string>
+    <string name="watch_huawei_missing_endpoint">请在下方填入手表「通过 WLAN 调试」显示的局域网 IP（端口默认 5555）。</string>
     <string name="watch_connect_failed_guide">手表连接中断。请确认手表停留在「无线调试」首页亮屏且端口一致；若本手机尚未配对过该手表，请切到「1. 首次配对」先完成六位码配对。</string>
+    <string name="watch_huawei_connect_failed_guide">未能连接华为手表（5555 端口）。请确认：1. 手表已开启「HDC 调试 + 通过 WLAN 调试」并保持亮屏；2. 手表与手机连在同一热点或 Wi-Fi；3. 手表屏幕弹出授权提示时已勾选「始终允许」并点确定。</string>
     <string name="stop">停止当前操作</string>
     <string name="open_health">打开小米运动健康</string>
     <string name="health_unavailable">手机上未找到小米运动健康。</string>

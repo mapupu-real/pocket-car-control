@@ -229,6 +229,7 @@ public final class InstallerActivity extends Activity {
             @Override public boolean isWatchSelected() {
                 return !showingCatalog && selectedWearable != null && selectedWearable.isAndroidWatchApk();
             }
+            @Override public WearableProfile selectedWearable() { return selectedWearable; }
             @Override public BundledPackages packages() { return packages; }
             @Override public InstallPackages installPackages() { return installPackages; }
             @Override public GitHubRelease.Updates updates() { return releaseController.updates(); }
@@ -294,7 +295,14 @@ public final class InstallerActivity extends Activity {
                         InstallerActivity.this.openDeviceCatalogForSwitch();
                     }
                     @Override public void showWatchSettingsAndNotice() {
-                        setStatus("识别到小米 Watch 5 / 6。按下方两步引导开启手表无线调试即可安装。");
+                        if (selectedWearable != null && selectedWearable.usesLegacyDirectAdbPort()) {
+                            setStatus(getString(R.string.watch_detected_huawei_notice));
+                        } else {
+                            String label = selectedWearable != null
+                                    ? getString(selectedWearable.label)
+                                    : getString(R.string.watch_5);
+                            setStatus(getString(R.string.watch_detected_adb_notice, label));
+                        }
                     }
                     @Override public void showWearableChoices(String mac, boolean installAfter) {
                         InstallerActivity.this.showWearableChoices(mac, installAfter);
@@ -487,6 +495,8 @@ public final class InstallerActivity extends Activity {
         }
         if (selectedWearable != null && selectedWearable.target.isRpk()) {
             address.setText(profileAddress(selectedWearable));
+        } else if (selectedWearable != null && selectedWearable.isAndroidWatchApk()) {
+            watchController.applySelectedProfile();
         }
         targets.setOnCheckedChangeListener((group, id) -> showTarget());
         boolean showWearable = pendingLocalPackage != null || !previous.equals(InstallTarget.PHONE.name());
@@ -738,7 +748,8 @@ public final class InstallerActivity extends Activity {
     }
 
     private WatchViews createWatchControls() {
-        add(watchPanel, wearableHeading(R.string.watch_5), 0);
+        TextView watchTitle = heading(R.string.watch_5);
+        add(watchPanel, wearableHeading(watchTitle), 0);
         add(watchPanel, text(getString(R.string.watch_product), 14, COLOR_SECONDARY), 5);
         TextView watchUpdate = text("", 14, COLOR_SECONDARY);
         add(watchPanel, watchUpdate, 4);
@@ -747,7 +758,8 @@ public final class InstallerActivity extends Activity {
         GradientDrawable tipBg = rounded(COLOR_INSET, 12);
         tipBg.setStroke(dp(1), COLOR_BORDER);
         hotspotTip.setBackground(tipBg);
-        add(hotspotTip, text(getString(R.string.watch_hotspot_tip), 13, COLOR_SECONDARY), 0);
+        TextView watchTipText = text(getString(R.string.watch_hotspot_tip), 13, COLOR_SECONDARY);
+        add(hotspotTip, watchTipText, 0);
         add(watchPanel, hotspotTip, 10);
 
         RadioGroup watchStages = new RadioGroup(this);
@@ -785,7 +797,8 @@ public final class InstallerActivity extends Activity {
 
         // Stage 2: One-tap wireless connect & APK install
         LinearLayout connectStagePanel = column();
-        add(connectStagePanel, text(getString(R.string.watch_connect_stage_guide), 14, COLOR_SECONDARY), 8);
+        TextView watchConnectGuide = text(getString(R.string.watch_connect_stage_guide), 14, COLOR_SECONDARY);
+        add(connectStagePanel, watchConnectGuide, 8);
         TextView watchEndpointSummary = text(getString(R.string.watch_endpoint_waiting), 13, COLOR_SECONDARY);
         add(connectStagePanel, watchEndpointSummary, 8);
         Button install = button(R.string.install_or_update, true, watchController::installWatch);
@@ -812,7 +825,8 @@ public final class InstallerActivity extends Activity {
         add(connectStagePanel, watchCompleteBox, 8);
         LinearLayout watchActions = new LinearLayout(this);
         addAction(watchActions, button(R.string.watch_read_version, false, () -> watchController.probeWatch(true)));
-        addAction(watchActions, button(R.string.watch_scan, false, watchController::rescan));
+        Button topRescanButton = button(R.string.watch_scan, false, watchController::rescan);
+        addAction(watchActions, topRescanButton);
         add(connectStagePanel, watchActions, 6);
         add(connectStagePanel, button(R.string.choose_local_watch_apk, false,
                 () -> chooseLocalPackage(InstallTarget.WATCH)), 4);
@@ -824,9 +838,10 @@ public final class InstallerActivity extends Activity {
         watchFeedback = column();
         add(watchPanel, watchFeedback, 0);
 
-        // Collapsed manual IP & stage-specific single port fallback
+        // Collapsed manual IP & stage-specific single port fallback (auto-expanded for Huawei 5555 direct mode)
         watchManualSection = column();
-        add(watchPanel, disclosure(R.string.watch_manual_setup, watchManualSection), 6);
+        Button manualDisclosure = disclosure(R.string.watch_manual_setup, watchManualSection);
+        add(watchPanel, manualDisclosure, 6);
         add(watchPanel, watchManualSection, 6);
         TextView watchManualHint = text(getString(R.string.watch_manual_pair_hint), 13, COLOR_SECONDARY);
         add(watchManualSection, watchManualHint, 0);
@@ -839,12 +854,17 @@ public final class InstallerActivity extends Activity {
         watchConnectPort = input(R.string.watch_port, InputType.TYPE_CLASS_NUMBER);
         watchConnectPort.setText(deviceSettings().getString("watchPort", ""));
         add(watchManualSection, watchConnectPort, 4);
-        add(watchManualSection, button(R.string.watch_scan, false, watchController::rescan), 6);
+        Button bottomRescanButton = button(R.string.watch_scan, false, watchController::rescan);
+        add(watchManualSection, bottomRescanButton, 6);
         watchManualSection.setVisibility(View.GONE);
 
-        watchController.bindViews(watchStages, pairStageTab, connectStageTab,
-                pairStagePanel, connectStagePanel, watchScanStatus, watchEndpointSummary,
-                watchManualSection, watchManualHint, watchIp, watchPairPort, watchPairCode, watchConnectPort);
+        watchController.bindViews(watchTitle, watchTipText,
+                watchStages, pairStageTab, connectStageTab,
+                pairStagePanel, connectStagePanel, watchConnectGuide,
+                watchScanStatus, watchEndpointSummary,
+                topRescanButton, manualDisclosure, bottomRescanButton,
+                watchManualSection, watchManualHint,
+                watchIp, watchPairPort, watchPairCode, watchConnectPort);
 
         TextWatcher endpointListener = new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
@@ -883,9 +903,16 @@ public final class InstallerActivity extends Activity {
         if (packages != null) setStatus("");
         refreshBandVariantButton();
         bandController.refreshButtons();
+        if (watch) {
+            watchController.applySelectedProfile();
+        }
         releaseController.refreshUpdates();
         if (watch) {
-            if (visible) watchController.startDiscovery();
+            if (visible && !selectedWearable.usesLegacyDirectAdbPort()) {
+                watchController.startDiscovery();
+            } else {
+                watchController.stopDiscovery();
+            }
             watchController.probeWatch(false);
         } else {
             watchController.stopDiscovery();
@@ -945,6 +972,8 @@ public final class InstallerActivity extends Activity {
         if (profile.target.isRpk()) {
             if (mac != null) address.setText(mac);
             else if (changed) address.setText(profileAddress(profile));
+        } else if (profile.isAndroidWatchApk()) {
+            watchController.applySelectedProfile();
         }
         if (targets.getCheckedRadioButtonId() == wearTarget.getId()) showTarget();
         else targets.check(wearTarget.getId());
@@ -1237,7 +1266,7 @@ public final class InstallerActivity extends Activity {
                 WearableProfile targetProfile = CompanionBridge.resolveProfileForHint(
                         req.wearModeHint(), selectedWearable, findRememberedRpkProfile());
                 if (targetProfile != null && targetProfile.isAndroidWatchApk()) {
-                    changeWearable(WearableProfile.WATCH_5, null);
+                    changeWearable(targetProfile, null);
                 } else {
                     if (targetProfile != selectedWearable) {
                         bandController.closeSession();
@@ -1396,8 +1425,11 @@ public final class InstallerActivity extends Activity {
         releaseController.checkForUpdates();
         if (targets.getCheckedRadioButtonId() == wearTarget.getId()
                 && !showingCatalog
-                && selectedWearable == WearableProfile.WATCH_5) {
-            watchController.startDiscovery();
+                && selectedWearable != null
+                && selectedWearable.isAndroidWatchApk()) {
+            if (!selectedWearable.usesLegacyDirectAdbPort()) {
+                watchController.startDiscovery();
+            }
         } else {
             diagnosticsController.checkLatestLogFolderOnResume();
         }
@@ -1546,10 +1578,6 @@ public final class InstallerActivity extends Activity {
         view.setTypeface(null, Typeface.BOLD);
         view.setAccessibilityHeading(true);
         return view;
-    }
-
-    private LinearLayout wearableHeading(int label) {
-        return wearableHeading(heading(label));
     }
 
     private LinearLayout wearableHeading(TextView title) {

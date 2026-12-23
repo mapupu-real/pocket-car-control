@@ -1,0 +1,38 @@
+name = "pcc-feedback-worker"
+main = "src/index.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+routes = [
+  { pattern = "feedback.otrong.com", custom_domain = true }
+]
+
+[triggers]
+# Weekly maintenance (Mondays 04:00 UTC): prunes Gzip BLOBs older than 90 days while keeping summaries
+crons = ["0 4 * * 1"]
+
+[vars]
+PUBLIC_BASE_URL = "https://feedback.otrong.com"
+POW_DIFFICULTY = "18"
+CHALLENGE_TTL_SEC = "300"
+DAILY_GLOBAL_CAP = "200"
+PER_IP_HOURLY_CAP = "3"
+PER_IP_DAILY_CAP = "8"
+BLOB_RETENTION_DAYS = "90"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "pcc-feedback-db"
+# Fill database_id returned by `npx wrangler d1 create pcc-feedback-db` before running `wrangler deploy`
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+# Required Worker Secrets (`npx wrangler secret put <NAME>`):
+# - POW_HMAC_SECRET          (32+ random hex/base64 chars)
+# - IP_HASH_SALT             (32+ random hex/base64 chars)
+# - FEISHU_APP_ID            (Feishu custom app cli_xxx)
+# - FEISHU_APP_SECRET        (Feishu custom app secret)
+# - FEISHU_BITABLE_APP_TOKEN (Bitable app_token from URL /base/<app_token>?table=<table_id>)
+# - FEISHU_BITABLE_TABLE_ID  (Bitable table_id tblxxx)
+# Optional Worker Secrets:
+# - FEISHU_BOT_WEBHOOK_URL   (Feishu group custom bot webhook URL for instant card push)
+# - FEISHU_BOT_SIGN_SECRET   (Optional signing secret if bot security setting uses signature check)

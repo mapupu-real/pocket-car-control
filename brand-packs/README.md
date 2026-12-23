@@ -18,7 +18,7 @@
 - [小米汽车 v1](xiaomi-v1.brandpack)
 - [长安启源 v1](qiyuan-v1.brandpack)
 - [沃尔沃 v1](volvo-v1.brandpack)
-- [荣威 v1](roewe-v1.brandpack)
+- [荣威 v2](roewe-v2.brandpack)（需跳官方App · 手机解锁态配合语音/快捷磁贴可用）
 - [极越汽车 v3](jiyue-v3.brandpack)
 - [萤火虫 v1](firefly-v1.brandpack)
 - [智己汽车 v1](zhiji-v1.brandpack)
@@ -162,11 +162,13 @@
 
 - 手机、Watch、Vela 与 Lite 的既有模拟器/协议测试覆盖签名校验、车况读取、按钮识别、确认目标失效、防重放和穿戴回执。新增品牌资源中心与语音路由由单元测试覆盖；官网通过本地构建和预览路由验证。
 - 以上均不等于真实账号登录后的官方小组件回读、云端刷新、实体穿戴通信或实车动作结果；这些项目仍需车主在安全条件下逐项确认。
-## 荣威 v1
+## 荣威 v2（需跳转官方 App 执行）
 
-官方 App 3.4.1（202601210，`com.saicmotor.tocapp`），仅支持官方 4x2 中号小组件 `com.rm.module.widget.rw.MiddleAppWidget`（布局 `middle_app_widget`）。与上汽名爵 MG Live 共用同源的 4x2 布局结构与 view ID 体系，支持综合续航、油电双百分比、车辆名称与分钟精度更新时间，以及车锁、空调、后备箱、车窗、方向盘加热、闪灯鸣笛/寻车六项车控（自动隔离 `*_disable` / `*_unauth` 灰态及未授权图标），并接入米家语音（`ROEWE_EXTERNAL`）与快捷磁贴。官方 APK 额外提供的座椅加热、座椅通风、一键备车留待后续版本扩展。
+> **使用条件标记（`foregroundLaunch: true`）**：上汽荣威官方小组件车控需跳转荣威 App 前台执行。请在口袋车控「授权确认」中开启**「允许跳转官方 App 执行」**并授予后台弹出界面/悬浮窗权限；在**手机解锁状态下配合米家/小布语音或系统快捷磁贴**即可顺畅完成控车。
 
-荣威官方 App 签名证书 SHA-256 为 `b9b77c274332f1b0ce15fdfbaa4d1c36ee773ed94458ec013d06b6ee94aae99c`。`MiddleAppWidget` 与 `SmallAppWidget` 均为 `exported=true`（配置页 `WidgetConfigureActivity` 为 `exported=false`，需通过系统配置页绑定）。APK 经 DexVMP/stub 加壳，登录后的点击回调（后台广播 vs 前台跳转）、刷新时间戳格式及实车动作待真机安全环境验证。
+官方 App 3.4.1（202601210，`com.saicmotor.tocapp`），仅支持官方 4x2 中号小组件 `com.rm.module.widget.rw.MiddleAppWidget`（布局 `middle_app_widget`）。与上汽名爵 MG Live 共用同源的 4x2 布局结构与 view ID 体系，支持综合续航、油电双百分比、车辆名称与分钟精度更新时间，以及车锁、空调、后备箱、车窗、方向盘加热、闪灯鸣笛/寻车六项车控（自动隔离 `*_disable` / `*_unauth` 灰态及未授权图标），并接入米家语音（`ROEWE_EXTERNAL`）与快捷磁贴。v2 使用统一长期公钥（`kid=50d365f3cdc03364`，最低手机版本 0.7.3 / `203`）签发 `roewe-v2.brandpack`（保留 `roewe-v1.brandpack` 供旧版兼容与平滑升级校验）。官方 APK 额外提供的座椅加热、座椅通风、一键备车留待后续版本扩展。
+
+荣威官方 App 签名证书 SHA-256 为 `b9b77c274332f1b0ce15fdfbaa4d1c36ee773ed94458ec013d06b6ee94aae99c`。`MiddleAppWidget` 与 `SmallAppWidget` 均为 `exported=true`（配置页 `WidgetConfigureActivity` 为 `exported=false`，需通过系统配置页绑定）。
 
 ## 萤火虫 v1
 

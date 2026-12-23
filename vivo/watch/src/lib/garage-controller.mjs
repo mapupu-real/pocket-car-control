@@ -19,7 +19,7 @@ export const PROTOCOL_VERSION = 1
 export const MIN_PHONE_APP = '0.1.14'
 export const SNAPSHOT_STORAGE_KEY = 'pcc.snapshot.v1'
 export const PREFS_STORAGE_KEY = 'pcc.prefs.v2'
-export const STATUS_POLL_MS = 12000
+export const STATUS_POLL_MS = 30000
 export const PHONE_CONFIRM_POLL_MS = 2500
 export const POST_EXECUTE_SYNC_MS = 1500
 export const REQUEST_TIMEOUT_MS = 9500
@@ -312,6 +312,10 @@ export function createGarageController(options) {
   let controlPending = false
   let controlNotice = ''
   let compatibilityError = ''
+  let prefsLoaded = false
+  let snapshotLoaded = false
+  let lastSavedPrefsJson = ''
+  let lastSavedSnapshotJson = ''
   const diagnostics = []
 
   const view = {
@@ -434,7 +438,7 @@ export function createGarageController(options) {
   function savePrefs() {
     if (!storage || typeof storage.set !== 'function') return
     try {
-      storage.set(PREFS_STORAGE_KEY, JSON.stringify({
+      const record = JSON.stringify({
         followPhoneTheme: followPhoneTheme,
         phoneTheme: phoneTheme,
         localTheme: localTheme,
@@ -444,7 +448,10 @@ export function createGarageController(options) {
         triggerMode: triggerMode,
         localAutoExitEnabled: autoExitEnabled,
         localAutoExitSeconds: autoExitSeconds
-      }))
+      })
+      if (record === lastSavedPrefsJson) return
+      lastSavedPrefsJson = record
+      storage.set(PREFS_STORAGE_KEY, record)
     } catch (_e) {}
   }
 
@@ -645,6 +652,8 @@ export function createGarageController(options) {
         dial: dialConfig,
         vehicle: vehicleObj
       })
+      if (record === lastSavedSnapshotJson) return
+      lastSavedSnapshotJson = record
       storage.set(SNAPSHOT_STORAGE_KEY, record)
     } catch (_e) {}
   }
@@ -774,6 +783,7 @@ export function createGarageController(options) {
     if (typeof msg.vehicleName === 'string' && msg.vehicleName.trim()) {
       view.vehicleName = msg.vehicleName.trim().slice(0, 24)
     }
+    let vehicleToPersist = null
     if (msg.vehicle && typeof msg.vehicle === 'object') {
       const formatted = formatVehicleDisplay(msg.vehicle, brand, dialConfig)
       view.heroValue = formatted.heroValue
@@ -782,7 +792,7 @@ export function createGarageController(options) {
       view.motion = formatted.motion
       view.isCached = !!msg.vehicleCached
       view.updatedText = (view.isCached ? '缓存 · ' : '') + formatted.updatedLabel
-      if (formatted.hasReading) saveCachedSnapshot(msg.vehicle)
+      if (formatted.hasReading) vehicleToPersist = msg.vehicle
     }
 
     const hasStateSnapshot = Array.isArray(msg.mapped) || Array.isArray(msg.available) || !!msg.vehicle
@@ -831,6 +841,7 @@ export function createGarageController(options) {
         }
       }
     }
+    if (vehicleToPersist) saveCachedSnapshot(vehicleToPersist)
     rebuildSlots()
   }
 
@@ -1105,8 +1116,14 @@ export function createGarageController(options) {
     visible = true
     cancelSchedule(autoExitTimer)
     autoExitTimer = null
-    loadPrefs()
-    loadCachedSnapshot()
+    if (!prefsLoaded) {
+      prefsLoaded = true
+      loadPrefs()
+    }
+    if (!snapshotLoaded) {
+      snapshotLoaded = true
+      loadCachedSnapshot()
+    }
     renewKeepScreenOn()
     if (transport) {
       transport.resumeForeground()

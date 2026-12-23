@@ -217,6 +217,16 @@ public final class GalaxyProximityService extends Service {
             if (session == 0) stopSelfResult(startId);
             return START_NOT_STICKY;
         }
+        if (intent != null && ProximityMonitorRuntime.ACTION_TOGGLE_WASH.equals(intent.getAction())) {
+            if (session == requested) {
+                if (app.washMode.state() > 0L) app.washMode.resume();
+                else app.washMode.start();
+                getSystemService(NotificationManager.class).notify(NOTICE_ID, notification());
+                app.galaxyProximityChanged();
+                requestEvaluation();
+            }
+            return START_STICKY;
+        }
         if (intent != null && WINDOW_CHANGED.equals(intent.getAction())) {
             if (session == requested) requestEvaluation();
             return START_STICKY;
@@ -526,9 +536,14 @@ public final class GalaxyProximityService extends Service {
         boolean createChannel = !foregroundChannelCreated;
         foregroundChannelCreated = true;
         Intent stopIntent = new Intent(this, GalaxyProximityService.class).setAction(STOP).putExtra(SESSION, session);
+        Intent washIntent = new Intent(this, GalaxyProximityService.class)
+                .setAction(ProximityMonitorRuntime.ACTION_TOGGLE_WASH)
+                .putExtra(SESSION, session);
+        long activeWash = app == null || app.washMode == null ? 0L : app.washMode.state();
         return ProximityMonitorRuntime.buildMonitorNotification(
                 this, CHANNEL, "银河自动车锁监测", createChannel, NOTICE_ID,
-                "银河蓝牙钥匙监测", notificationText, stopIntent, true);
+                "银河蓝牙钥匙监测", notificationText, stopIntent,
+                washIntent, KeySetupAdvisor.washNotificationActionLabel(activeWash), true);
     }
     private void hideQuickControlNotice() {
         liveIsland.clear(this);
@@ -1242,6 +1257,7 @@ public final class GalaxyProximityService extends Service {
         long phase = app.washMode.state();
         if (phase != washPhase) {
             washPhase = phase;
+            getSystemService(NotificationManager.class).notify(NOTICE_ID, notification());
             washSampleFloor = lastEvaluatedAt;
             runtime.arbiter.reset();
             engine.suspendAutomation(lastEvaluatedAt);
@@ -2172,7 +2188,9 @@ public final class GalaxyProximityService extends Service {
         if (!fresh && callback != null) {
             if (lastScanCallbackAtMs == 0L || lastScanCallbackAtMs < scanStartedAtMs
                     || now - lastScanCallbackAtMs >= GalaxyKeyScanHealthPolicy.STALE_CALLBACK_MS) {
-                details.add("扫描暂无回调");
+                details.add(connectedRssi.connected()
+                        ? "官方钥匙已直连车机 · 连接态测距正常"
+                        : "附近暂未搜到本车蓝牙广播（远离车辆或官方钥匙已占满连接）");
             } else if (!recentSignal(lastAcceptedBroadcastAtMs, now)) {
                 details.add(discoveryBoost.active(now)
                         ? "扫描已收到通用车机广播，正在快扫确认本车身份"

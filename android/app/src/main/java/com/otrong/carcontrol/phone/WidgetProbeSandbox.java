@@ -871,6 +871,18 @@ final class WidgetProbeSandbox {
             ensureFallbackFrameBeforeExport(sandboxMode);
             copySnapshotToClipboard(activeSession.toJsonString(2));
         });
+        addChipButton(actionRow, palette, "一键上报", 8, () -> {
+            if (activeSession == null) return;
+            ensureFallbackFrameBeforeExport(sandboxMode);
+            WidgetSnapshotDumper.TargetMeta t = activeSession.target();
+            String prefill = t.packageName().isEmpty()
+                    ? ""
+                    : "请求适配/核对组件：" + t.packageName()
+                            + (t.officialVersionName().isEmpty() ? "" : " (v" + t.officialVersionName() + ")")
+                            + "，点击动作是否需跳前台：" + (activeSession.redirectedToOfficialApp() ? "是" : "否") + "。";
+            FeedbackDialog.show(activity, app, dialogs, activeSession.toJsonString(0),
+                    FeedbackUploader.Category.BRAND_ADAPT, prefill, true);
+        });
 
         if (sandboxMode && probeWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
             AppWidgetProviderInfo info = manager.getAppWidgetInfo(probeWidgetId);
@@ -1019,5 +1031,10 @@ final class WidgetProbeSandbox {
 
     private int dp(int value) {
         return Math.round(activity.getResources().getDisplayMetrics().density * value);
+    }
+
+    String latestCapturedSnapshotJson() {
+        if (activeSession == null || activeSession.capturedFrameCount() == 0) return "";
+        return activeSession.toJsonString(0);
     }
 }

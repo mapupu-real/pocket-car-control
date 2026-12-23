@@ -51,7 +51,7 @@ public final class InstallerControllersTest {
     }
 
     @Test
-    public void watchInitialStageSelectsPairForFirstTimeAndConnectForPairedOrSavedPort() {
+    public void watchInitialStageAndDefaultPortSupportLegacyHuawei5555AndAndroidTwoStageMdns() {
         assertEquals(WatchInstallController.Stage.PAIR,
                 WatchInstallController.initialStage(false, ""));
         assertEquals(WatchInstallController.Stage.PAIR,
@@ -60,6 +60,16 @@ public final class InstallerControllersTest {
                 WatchInstallController.initialStage(true, ""));
         assertEquals(WatchInstallController.Stage.CONNECT,
                 WatchInstallController.initialStage(false, "41235"));
+
+        // Huawei WATCH 3 / 4 bypasses Stage 1 pairing and prefills port 5555 when empty
+        assertEquals(WatchInstallController.Stage.CONNECT,
+                WatchInstallController.initialStage(true, false, ""));
+        assertEquals("5555",
+                WatchInstallController.resolveInitialConnectPort(true, "", ""));
+        assertEquals("39100",
+                WatchInstallController.resolveInitialConnectPort(true, "", "39100"));
+        assertEquals("",
+                WatchInstallController.resolveInitialConnectPort(false, "", ""));
     }
 
     @Test
@@ -85,6 +95,10 @@ public final class InstallerControllersTest {
             DiagnosticsExportController.ClaimDecision watchAutoScan =
                     DiagnosticsExportController.decideLogClaim(keys, "", WearableProfile.WATCH_5, true);
             assertEquals(DiagnosticsExportController.ClaimAction.KEEP_CURRENT, watchAutoScan.action());
+
+            DiagnosticsExportController.ClaimDecision huaweiWatchAutoScan =
+                    DiagnosticsExportController.decideLogClaim(keys, "", WearableProfile.HUAWEI_WATCH_3_4, true);
+            assertEquals(DiagnosticsExportController.ClaimAction.KEEP_CURRENT, huaweiWatchAutoScan.action());
 
             DiagnosticsExportController.ClaimDecision upgradeGeneric =
                     DiagnosticsExportController.decideLogClaim(keys, MAC_A, WearableProfile.MANUAL_FULL, false);
@@ -176,7 +190,7 @@ public final class InstallerControllersTest {
     }
 
     @Test
-    public void wearableCatalogExposesSppV1AndVelaV2ModelsCleanly() {
+    public void wearableCatalogExposesSppV1VelaV2AndHuaweiWatchModelsCleanly() {
         Set<WearableProfile> bandProfiles = WearableCatalog.bandModels().stream()
                 .map(WearableCatalog.ModelChoice::profile).collect(Collectors.toSet());
         assertTrue(bandProfiles.contains(WearableProfile.BAND_8_PRO));
@@ -190,10 +204,11 @@ public final class InstallerControllersTest {
         assertTrue(watchProfiles.contains(WearableProfile.WATCH_S4));
         assertTrue(watchProfiles.contains(WearableProfile.VELA_WATCH));
         assertTrue(watchProfiles.contains(WearableProfile.WATCH_5));
-        assertEquals(11, WearableCatalog.unrecognizedDeviceModelChoices().size());
+        assertTrue(watchProfiles.contains(WearableProfile.HUAWEI_WATCH_3_4));
+        assertEquals(12, WearableCatalog.unrecognizedDeviceModelChoices().size());
         assertTrue(WearableCatalog.categoryAModels().stream()
                 .map(WearableCatalog.ModelChoice::profile).collect(Collectors.toSet())
-                .containsAll(Set.of(WearableProfile.WATCH_5, WearableProfile.WATCH_2)));
+                .containsAll(Set.of(WearableProfile.WATCH_5, WearableProfile.HUAWEI_WATCH_3_4, WearableProfile.WATCH_2)));
         assertTrue(WearableCatalog.categoryBModels().stream()
                 .map(WearableCatalog.ModelChoice::profile).collect(Collectors.toSet())
                 .containsAll(Set.of(WearableProfile.BAND_10_PRO, WearableProfile.WATCH_S4,
@@ -274,8 +289,12 @@ public final class InstallerControllersTest {
 
         assertEquals(WearableProfile.WATCH_5, CompanionBridge.resolveProfileForHint(
                 "android_watch", WearableProfile.BAND_8_PRO, WearableProfile.BAND_8_PRO));
+        assertEquals(WearableProfile.HUAWEI_WATCH_3_4, CompanionBridge.resolveProfileForHint(
+                "android_watch", WearableProfile.HUAWEI_WATCH_3_4, WearableProfile.BAND_8_PRO));
         assertEquals(WearableProfile.BAND_8_PRO, CompanionBridge.resolveProfileForHint(
                 "vela", WearableProfile.WATCH_5, WearableProfile.BAND_8_PRO));
+        assertEquals(WearableProfile.BAND_8_PRO, CompanionBridge.resolveProfileForHint(
+                "vela", WearableProfile.HUAWEI_WATCH_3_4, WearableProfile.BAND_8_PRO));
         assertEquals(WearableProfile.BAND_10_PRO, CompanionBridge.resolveProfileForHint(
                 "vela", WearableProfile.BAND_10_PRO, WearableProfile.BAND_8_PRO));
 

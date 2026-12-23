@@ -83,6 +83,8 @@ public final class GarageApp extends Application {
     private SharedPreferences prefs;
     private WearDialConfig wearDialConfig;
     private CustomCarImageStore customCarImages;
+    private CrashRecoveryStore crashRecovery;
+    private volatile OfficialAppUpgradeDetector.UpgradeAlert activeOfficialUpgradeAlert;
     GalaxyWashMode washMode;
     private ModuleSettings modules;
     private Runnable observer;
@@ -121,6 +123,9 @@ public final class GarageApp extends Application {
     @Override public void onCreate() {
         super.onCreate();
         prefs = getSharedPreferences("garage", MODE_PRIVATE);
+        crashRecovery = new CrashRecoveryStore(this);
+        crashRecovery.installGlobalHandler(BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT,
+                () -> modules == null ? "" : modules.brand().id);
         wearDialConfig = new WearDialConfig(prefs);
         customCarImages = new CustomCarImageStore(this);
         washMode = new GalaxyWashMode(prefs);
@@ -131,6 +136,7 @@ public final class GarageApp extends Application {
         loadExternalBrands();
         miHomeVoiceStatus = new MiHomeVoiceStatus(prefs);
         miHomeCustomCommands = new MiHomeCustomCommands(prefs);
+        smartAlerts = new SmartVehicleAlerts(this, prefs, main);
         vehicleName = normalizeVehicleName(prefs.getString(VEHICLE_NAME_KEY, DEFAULT_VEHICLE_NAME));
         ThemeConfig savedWearableTheme = ThemeConfig.parse(prefs.getString(WEARABLE_THEME_KEY, ""));
         if (savedWearableTheme != null) wearableTheme = savedWearableTheme;
@@ -154,6 +160,7 @@ public final class GarageApp extends Application {
         if (savedPhoneTheme != null) phoneTheme = savedPhoneTheme;
         bandDisplay = new BandDisplay(prefs.getBoolean(BAND_DISPLAY_TWO_PAGE, false), prefs.getLong(BAND_DISPLAY_REV, 0));
         wearableHaptics = prefs.getBoolean(HAPTICS_ENABLED_KEY, true);
+        ExternalAutomationManager.syncComponentEnabled(this, prefs);
         wearableTriggerMode = BandMessage.normalizeTrigger(prefs.getString(TRIGGER_MODE_KEY, TRIGGER_DIALOG));
         wearableAutoExitSeconds = normalizeAutoExitSeconds(prefs.getInt(AUTO_EXIT_SECONDS_KEY, DEFAULT_AUTO_EXIT_SECONDS));
         List<UiEvent> savedEvents = new ArrayList<>();
@@ -174,6 +181,8 @@ public final class GarageApp extends Application {
                 XiaomiLink.isObsoletePersistedWarning(event, link.deviceMode(), hasMiWearService));
         uiEvents.restore(savedEvents);
         if (prunedObsoleteEvents) saveUiEvents(savedEvents);
+        ProcessExitDiagnostics.inspectOnStartup(this, prefs,
+                (title, detail) -> appendEvent(title, detail, true));
         actions = new ActionRouter(this, prefs, main);
         main.post(this::tryResumeWearCommunication);
         if (modules.hasBrand()) {
@@ -182,6 +191,12 @@ public final class GarageApp extends Application {
             main.post(this::tryResumeKeyMonitoring);
         }
         main.post(this::syncNotificationListener);
+        main.post(() -> {
+            if (crashRecovery != null) {
+                crashRecovery.consumePendingStartupNotice(
+                        prefs, System.currentTimeMillis(), (title, detail) -> note(title, detail, true));
+            }
+        });
         syncRestartReceiver();
     }
 
@@ -467,6 +482,7 @@ public final class GarageApp extends Application {
         widgets = createWidgets();
         widgets.restore();
         actions.onBrandChanged();
+        if (smartAlerts != null) smartAlerts.onBrandChanged();
         loggedMissingCarImage = false;
         lastLoggedCarImageKey = "";
         lastResult = BrandProfileStore.switchResultBanner(previous, brand, switchOutcome);
@@ -496,6 +512,8 @@ public final class GarageApp extends Application {
     boolean voiceListenerConnected() { return voiceListenerConnected; }
     String oppoTestResult() { return oppoTestResult; }
     String vehicleName() { return vehicleName; }
+    private SmartVehicleAlerts smartAlerts;
+    SmartVehicleAlerts smartAlerts() { return smartAlerts; }
 
     ThemeConfig phoneTheme() { return phoneTheme; }
 
@@ -595,13 +613,34 @@ public final class GarageApp extends Application {
     }
 
     boolean colorOsKeepAliveConfirmed() {
-        return prefs.getBoolean(COLOROS_KEEPALIVE_CONFIRMED_KEY, false);
+        return vendorKeepAliveConfirmed(VendorKeepAlive.RomFamily.COLOROS);
     }
 
     void setColorOsKeepAliveConfirmed(boolean confirmed) {
-        if (colorOsKeepAliveConfirmed() == confirmed) return;
-        prefs.edit().putBoolean(COLOROS_KEEPALIVE_CONFIRMED_KEY, confirmed).apply();
+        setVendorKeepAliveConfirmed(VendorKeepAlive.RomFamily.COLOROS, confirmed);
+    }
+
+    boolean vendorKeepAliveConfirmed(VendorKeepAlive.RomFamily rom) {
+        if (rom == null || !rom.requiresVendorChecklist()) return true;
+        String key = rom == VendorKeepAlive.RomFamily.COLOROS
+                ? COLOROS_KEEPALIVE_CONFIRMED_KEY
+                : "vendorKeepAliveConfirmed." + rom.name();
+        return prefs.getBoolean(key, false);
+    }
+
+    void setVendorKeepAliveConfirmed(VendorKeepAlive.RomFamily rom, boolean confirmed) {
+        if (rom == null || !rom.requiresVendorChecklist()) return;
+        if (vendorKeepAliveConfirmed(rom) == confirmed) return;
+        String key = rom == VendorKeepAlive.RomFamily.COLOROS
+                ? COLOROS_KEEPALIVE_CONFIRMED_KEY
+                : "vendorKeepAliveConfirmed." + rom.name();
+        prefs.edit().putBoolean(key, confirmed).apply();
+        if (confirmed) ProcessExitDiagnostics.clearRecentReclaimHint(prefs);
         changed();
+    }
+
+    String activeReclaimBanner() {
+        return ProcessExitDiagnostics.activeReclaimBanner(prefs, System.currentTimeMillis());
     }
 
     ThemeConfig wearableTheme() { return wearableTheme; }
@@ -882,6 +921,17 @@ public final class GarageApp extends Application {
         if (brand == BrandConfig.LYNKCO) snapshot += lynkKey.diagnostic();
         else if (genericKey.supportedForCurrentBrand()) snapshot += genericKey.diagnostic();
         GalaxyProximity key = loadedCarKey();
+        String wearPeerSection = WearDiagnostics.formatWearablePeerSection(
+                wearDeviceMode(),
+                wearVersionSnapshot(),
+                link.connectedDevices(),
+                wearableThemeSync().text(),
+                link.hasBlueOsTarget(),
+                link.blueOsStatus(),
+                link.hasZeppTarget(),
+                link.zeppStatus());
+        String crashSection = crashRecovery == null
+                ? "" : crashRecovery.formatDiagnosticSection(System.currentTimeMillis());
         return WearDiagnostics.formatSanitizedDiagnosticBundle(
                 BuildConfig.VERSION_NAME,
                 Build.VERSION.SDK_INT,
@@ -891,12 +941,14 @@ public final class GarageApp extends Application {
                 link.status(),
                 link.canAuthorize(),
                 link.isAuthorizing(),
+                wearPeerSection,
                 snapshot,
                 actions.recentDispatches(),
                 brand == BrandConfig.LYNKCO ? lynkKey.recentTransitions()
                         : genericKey.supportedForCurrentBrand() ? genericKey.recentTransitions()
                         : key == null ? List.of() : key.recentTransitions(),
-                uiEvents());
+                uiEvents(),
+                crashSection);
     }
 
     void clearUiEvents() {
@@ -907,6 +959,139 @@ public final class GarageApp extends Application {
     void note(String title, String detail, boolean warning) {
         appendEvent(title, detail, warning);
         changed();
+    }
+
+    record BackupInventory(int installedPackCount, int customImageCount) {}
+    record BackupRestoreSummary(String activeBrandName, int restoredPackCount, int restoredImageCount) {}
+
+    BackupInventory inspectBackupInventory() {
+        int packs = brandPacks == null ? 0 : brandPacks.installed().size();
+        int images = customCarImages == null ? 0 : customCarImages.listCustomBrandIds().size();
+        return new BackupInventory(packs, images);
+    }
+
+    byte[] exportConfigBackupBytes(SharedPreferences homeDisplayPrefs) throws java.io.IOException {
+        var packItems = new ArrayList<AppConfigBackup.BrandPackItem>();
+        if (brandPacks != null) {
+            for (BrandPack pack : brandPacks.installed()) {
+                byte[] envelope = brandPacks.readInstalledEnvelope(pack.id());
+                if (envelope != null && envelope.length > 0) {
+                    packItems.add(new AppConfigBackup.BrandPackItem(pack.id(), envelope));
+                }
+            }
+        }
+        var imageItems = new ArrayList<AppConfigBackup.CustomImageItem>();
+        if (customCarImages != null) {
+            for (String brandId : customCarImages.listCustomBrandIds()) {
+                byte[] png = customCarImages.readCustomPngBytes(brandId);
+                if (png != null && png.length > 0) {
+                    imageItems.add(new AppConfigBackup.CustomImageItem(brandId, png));
+                }
+            }
+        }
+        return AppConfigBackup.serializeBackup(
+                System.currentTimeMillis(),
+                BuildConfig.VERSION_NAME,
+                BuildConfig.VERSION_CODE,
+                AppConfigBackup.safeAll(prefs),
+                AppConfigBackup.safeAll(lynkPlanPreferences()),
+                AppConfigBackup.safeAll(genericPlanPreferences()),
+                AppConfigBackup.safeAll(homeDisplayPrefs),
+                packItems,
+                imageItems);
+    }
+
+    BackupRestoreSummary importConfigBackupBytes(byte[] rawBytes, SharedPreferences homeDisplayPrefs)
+            throws java.io.IOException {
+        AppConfigBackup.ParsedBackup parsed = AppConfigBackup.parseBackup(rawBytes);
+
+        // 1. Safely disarm and tear down active widget/key/voice sessions on this device.
+        actions.revoke();
+        disarm();
+        suspendCarKey();
+        carKey = null;
+        voiceIngress.stop();
+        miHomeVoiceStatus.cancelTest(brand);
+        oppoTestResult = "";
+        if (widgets != null) {
+            widgets.cancelRefresh("正在从备份恢复配置");
+            widgets.setListening(false);
+            int guard = 0;
+            while (widgets.primary() != null && guard++ < 16) {
+                widgets.remove(widgets.primary().id);
+            }
+        }
+
+        // 2. Restore signed online .brandpack envelopes (skipping if local version is already >= incoming).
+        int installedOrUpdatedPacks = 0;
+        if (brandPacks != null) {
+            for (AppConfigBackup.BrandPackItem item : parsed.brandPacks()) {
+                BrandPack incoming = BrandPackStore.verified(item.envelopeBytes());
+                BrandPack local = brandPacks.installed(incoming.id());
+                if (local != null && local.version() >= incoming.version()) {
+                    continue;
+                }
+                BrandResourceCenter.commit(this, brandPacks, brandPacks.prepare(item.envelopeBytes()), null);
+                installedOrUpdatedPacks++;
+            }
+            loadExternalBrands();
+        }
+
+        // 3. Apply sanitized preference maps (forcing disarmed state & preserving local logs/pairing secrets).
+        AppConfigBackup.applyRestoredSecondaryPrefs(lynkPlanPreferences(), parsed.lynkPlanPrefs());
+        AppConfigBackup.applyRestoredSecondaryPrefs(genericPlanPreferences(), parsed.genericPlanPrefs());
+        if (homeDisplayPrefs != null) {
+            AppConfigBackup.applyRestoredSecondaryPrefs(homeDisplayPrefs, parsed.homeDisplayPrefs());
+        }
+        AppConfigBackup.applyRestoredGaragePrefs(prefs, parsed.garagePrefs());
+
+        // 4. Restore custom cutout car images.
+        int restoredImages = 0;
+        if (customCarImages != null) {
+            customCarImages.clearAllCustomImages();
+            for (AppConfigBackup.CustomImageItem img : parsed.customImages()) {
+                try {
+                    customCarImages.saveCustomPngBytes(img.brandId(), img.pngBytes());
+                    restoredImages++;
+                } catch (java.io.IOException ignored) {
+                    // Skip unpackageable images without failing the whole config restore.
+                }
+            }
+        }
+
+        // 5. Reload all in-memory fields cleanly.
+        loadExternalBrands();
+        brand = modules.brand();
+        reloadBrandScopedPreferences();
+        ThemeConfig savedWearTheme = ThemeConfig.parse(prefs.getString(WEARABLE_THEME_KEY, ""));
+        wearableTheme = savedWearTheme != null ? savedWearTheme : ThemeConfig.CLASSIC_SYSTEM;
+        ThemeConfig savedPhoneTheme = ThemeConfig.parse(prefs.getString(PHONE_THEME_KEY, ""));
+        phoneTheme = savedPhoneTheme != null ? savedPhoneTheme : ThemeConfig.CLASSIC_SYSTEM;
+        bandDisplay = new BandDisplay(
+                prefs.getBoolean(BAND_DISPLAY_TWO_PAGE, false),
+                prefs.getLong(BAND_DISPLAY_REV, 0));
+        wearableHaptics = prefs.getBoolean(HAPTICS_ENABLED_KEY, true);
+        wearableTriggerMode = BandMessage.normalizeTrigger(prefs.getString(TRIGGER_MODE_KEY, TRIGGER_DIALOG));
+        wearableAutoExitSeconds = normalizeAutoExitSeconds(
+                prefs.getInt(AUTO_EXIT_SECONDS_KEY, DEFAULT_AUTO_EXIT_SECONDS));
+        lynkKey.reload();
+        genericKey.reload();
+        widgets = modules.hasBrand() ? createWidgets() : null;
+        actions.onBrandChanged();
+        loggedMissingCarImage = false;
+        lastLoggedCarImageKey = "";
+        OppoVoiceShortcut.sync(this, oppoEnabled());
+        syncNotificationListener();
+        updateWidgetListening();
+        pushWearableConfig();
+
+        String activeLabel = modules.hasBrand() ? brand.name : "待选品牌";
+        String detail = "当前座驾：" + activeLabel
+                + " · 适配包 +" + installedOrUpdatedPacks
+                + " · 自定义车图 " + restoredImages + " 张（车控默认未启用，请重新绑定本机小组件）";
+        appendEvent("已恢复配置备份", detail, false);
+        changed();
+        return new BackupRestoreSummary(activeLabel, installedOrUpdatedPacks, restoredImages);
     }
 
     void appendEvent(String title, String detail, boolean warning) {
@@ -1194,7 +1379,7 @@ public final class GarageApp extends Application {
         serviceRunning = running;
     }
 
-    private boolean wantsAnyKeyMonitoring() {
+    boolean wantsAnyKeyMonitoring() {
         return (carKey != null && (carKey.running() || carKey.wantsMonitoring()))
                 || lynkKey.run() != null || lynkKey.wantsMonitoring()
                 || genericKey.run() != null || genericKey.wantsMonitoring();
@@ -1372,6 +1557,7 @@ public final class GarageApp extends Application {
             observedWindowBlock = recordObservedBlock("车窗暂不可用", windowBlock, observedWindowBlock);
         }
         QuickTiles.refreshListening();
+        if (smartAlerts != null) smartAlerts.onAppStateChanged();
         if (observer != null) observer.run();
     }
 
@@ -1397,9 +1583,54 @@ public final class GarageApp extends Application {
         }
         if (lynkKey.run() != null && lynkKey.cardState() == LynkKeyAutomation.CardState.NEEDS_REVIEW) lynkKey.revokeWidget();
         if (genericKey.run() != null && genericKey.cardState() == GenericKeyAutomation.CardState.NEEDS_REVIEW) genericKey.revokeWidget();
+        evaluateOfficialAppUpgradeHealth();
         actions.onWidgetChange(id);
         tryResumeKeyMonitoring();
         changed();
+    }
+
+    OfficialAppUpgradeDetector.UpgradeAlert activeOfficialUpgradeAlert() {
+        return activeOfficialUpgradeAlert;
+    }
+
+    void dismissOfficialUpgradeAlert(OfficialAppUpgradeDetector.UpgradeAlert alert) {
+        if (alert == null) return;
+        OfficialAppUpgradeDetector.dismissAlertForVersion(prefs, alert.brandId(), alert.currentVersionCode());
+        activeOfficialUpgradeAlert = null;
+        changed();
+    }
+
+    private void evaluateOfficialAppUpgradeHealth() {
+        if (needsBrandSelection() || widgets == null) {
+            activeOfficialUpgradeAlert = null;
+            return;
+        }
+        GalaxyWidgets.Card card = widgets.primary();
+        OfficialAppUpgradeDetector.AppVersion installed =
+                OfficialAppUpgradeDetector.queryInstalledVersion(this, brand.packageName);
+        if (card == null || installed == null) {
+            activeOfficialUpgradeAlert = null;
+            return;
+        }
+        boolean setupOrConfig = widgets.isConfiguring()
+                || widgets.showsSetup(card)
+                || widgets.needsConfiguration(card);
+        boolean loading = widgets.isPrimaryCarImageRefreshing();
+        boolean validReading = widgets.hasValidReading(card.id);
+        int controlCount = widgets.resolve().size();
+        OfficialAppUpgradeDetector.UpgradeAlert alert = OfficialAppUpgradeDetector.evaluateObservation(
+                prefs,
+                brand,
+                installed,
+                true,
+                setupOrConfig,
+                loading,
+                validReading,
+                controlCount);
+        activeOfficialUpgradeAlert = alert;
+        if (alert != null && alert.newlyTriggeredLog()) {
+            appendEvent("检测到" + brand.appName + "升级后小组件解析异常", alert.logDetail(), true);
+        }
     }
 
     void setResult(String value) {
@@ -1588,7 +1819,12 @@ public final class GarageApp extends Application {
     void send(WearTransport.Session session, String id, BandMessage.ReplyBuilder builder) {
         Boolean themeDay = nodeThemeDay.get(session);
         sendReply(session, id, () -> {
-            JSONObject response = wireState(builder.build(), themeDay);
+            JSONObject base = builder.build();
+            if (session.transport() == ModuleRegistry.Wear.BLUEOS_BLE
+                    && isBlueOsCompactConfirmReply(base)) {
+                return base;
+            }
+            JSONObject response = wireState(base, themeDay);
             if (session.transport() == ModuleRegistry.Wear.VELA) {
                 response.put("bandDisplay", bandDisplay.json()).put("autoExitSeconds", wearableAutoExitSeconds);
             } else if (session.transport() == ModuleRegistry.Wear.BLUEOS_BLE
@@ -1741,6 +1977,12 @@ public final class GarageApp extends Application {
         return hello;
     }
 
+    static boolean isBlueOsCompactConfirmReply(JSONObject reply) {
+        return reply != null
+                && "confirm".equals(reply.optString("status"))
+                && !reply.optString("token").isEmpty();
+    }
+
     static JSONObject applyBlueOsStateFields(JSONObject response, JSONObject sanitizedTheme, JSONObject bandDisplayJson)
             throws JSONException {
         response.remove("actionIcons");
@@ -1748,6 +1990,14 @@ public final class GarageApp extends Application {
         response.remove("carImageChunks");
         response.remove("noCarImage");
         response.remove("autoExitSeconds");
+        response.remove("mode");
+        response.remove("switchStateCheck");
+        response.remove("brandControls");
+        response.remove("refreshBeforePrepare");
+        if ("ready".equals(response.optString("status"))
+                && "已读取手机车况".equals(response.optString("message"))) {
+            response.remove("message");
+        }
         if (sanitizedTheme != null) response.put("theme", sanitizedTheme);
         else response.remove("theme");
         response.put("bandDisplay", bandDisplayJson);
