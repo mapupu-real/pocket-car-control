@@ -638,7 +638,7 @@ class GalaxyWidgets implements BrandAdapter {
         if (!hasNormalLayout(card)) return false;
         layoutForScan(card);
         View settings = tree.settingsButton(card.view);
-        if (settings == null || !settings.performClick()) return false;
+        if (settings == null || !performWidgetClick(settings, true)) return false;
         recheckAfterConfiguration();
         return true;
     }
@@ -1243,11 +1243,13 @@ class GalaxyWidgets implements BrandAdapter {
             Binding binding = card.binding(button);
             CarAction baseAction = binding == null ? null : CarAction.fromId(binding.action());
             ControlDirection rawDirection = button.match() == null ? null : button.match().direction();
-            CarAction action = resolveSlotAction(config, baseAction, rawDirection, live);
+            String variantLabel = button.match() == null ? "" : button.match().variantLabel();
+            CarAction action = resolveSlotAction(config, baseAction, rawDirection, variantLabel, live);
             if (action == null) continue;
             boolean promotedCompanion = action != baseAction;
 
-            String title = config.controls == null ? baseAction.label : button.label();
+            String title = config.controls == null ? baseAction.label
+                    : (baseAction == CarAction.FIND && !variantLabel.isEmpty() ? variantLabel : button.label());
             String lockState = "";
             String blockedReason = "";
             ControlDirection direction = rawDirection;
@@ -1313,7 +1315,12 @@ class GalaxyWidgets implements BrandAdapter {
             // Preserve the icon direction for display and directional voice/tiles without changing the v1 trunk confirmation target.
             ControlDirection display = promotedCompanion && rawDirection != null
                     ? rawDirection : resolveDisplayDirection(config, baseAction, button.match(), direction);
-            String slotLabel = resolveDirectionalSlotLabel(config, baseAction, display, promotedCompanion);
+            String slotLabel = baseAction == CarAction.FIND && !variantLabel.isEmpty()
+                    ? variantLabel
+                    : resolveDirectionalSlotLabel(config, baseAction, display, promotedCompanion);
+            if (promotedCompanion && baseAction == CarAction.FIND && slotLabel.isEmpty()) {
+                slotLabel = !title.isEmpty() ? title : CarAction.FIND.label;
+            }
             if (promotedCompanion) {
                 Control primarySlot = live.get(baseAction);
                 if (primarySlot != null && primarySlot.slotLabel().isEmpty()) {
@@ -1385,21 +1392,44 @@ class GalaxyWidgets implements BrandAdapter {
             case CLIMATE -> CarAction.CLIMATE_TOGGLE;
             case TRUNK -> CarAction.LI_FRUNK;
             case WINDOW_OPEN -> CarAction.WINDOW_TOGGLE;
+            case ENGINE -> CarAction.LI_REMOTE;
             default -> null;
         };
     }
 
+    static CarAction companionStatelessAction(CarAction baseAction) {
+        return baseAction == CarAction.FIND ? CarAction.LI_LEFT : null;
+    }
+
     static CarAction resolveSlotAction(BrandConfig config, CarAction baseAction,
                                        ControlDirection candidateDirection, Map<CarAction, Control> live) {
+        return resolveSlotAction(config, baseAction, candidateDirection, "", live);
+    }
+
+    static CarAction resolveSlotAction(BrandConfig config, CarAction baseAction,
+                                       ControlDirection candidateDirection, String candidateVariant,
+                                       Map<CarAction, Control> live) {
         if (baseAction == null) return null;
         if (!live.containsKey(baseAction)) return baseAction;
-        if (config != null && config.controls != null && config.controls.isIconButtons()
-                && candidateDirection != null) {
+        if (config != null && config.controls != null && config.controls.isIconButtons()) {
             Control existing = live.get(baseAction);
-            ControlDirection existingDir = existing == null ? null : existing.displayDirection();
-            if (existingDir != null && existingDir != candidateDirection) {
-                CarAction companion = companionDirectionalAction(baseAction);
-                if (companion != null && !live.containsKey(companion)
+            if (candidateDirection != null) {
+                ControlDirection existingDir = existing == null ? null : existing.displayDirection();
+                if (existingDir != null && existingDir != candidateDirection) {
+                    CarAction companion = companionDirectionalAction(baseAction);
+                    if (companion != null && !live.containsKey(companion)
+                            && !config.controls.actionLabels().containsKey(companion)) {
+                        return companion;
+                    }
+                }
+            } else if (baseAction == CarAction.FIND) {
+                String existingVariant = existing == null || existing.slotLabel() == null ? "" : existing.slotLabel();
+                String nextVariant = candidateVariant == null ? "" : candidateVariant;
+                boolean distinctFind = !nextVariant.isEmpty() || !existingVariant.isEmpty()
+                        ? !nextVariant.equals(existingVariant)
+                        : true;
+                CarAction companion = companionStatelessAction(baseAction);
+                if (distinctFind && companion != null && !live.containsKey(companion)
                         && !config.controls.actionLabels().containsKey(companion)) {
                     return companion;
                 }
@@ -1417,7 +1447,9 @@ class GalaxyWidgets implements BrandAdapter {
             case CLIMATE -> direction == ControlDirection.OPEN ? "开空调" : "关空调";
             case TRUNK -> direction == ControlDirection.OPEN ? "开后备箱" : "关后备箱";
             case WINDOW_OPEN -> direction == ControlDirection.OPEN ? "开窗" : "关窗";
-            case ENGINE -> staticDirectional && direction == ControlDirection.CLOSE ? "一键熄火" : "";
+            case ENGINE -> direction == ControlDirection.OPEN
+                    ? "启动"
+                    : (config != null && BrandConfig.BYD_NAMESPACE.equals(config.namespace) ? "一键熄火" : "熄火");
             default -> "";
         };
     }
@@ -1992,6 +2024,19 @@ class GalaxyWidgets implements BrandAdapter {
     String liVehicle() {
         Card card = primary();
         return card == null ? "" : tree.liVehicle(card.view);
+    }
+
+    String officialCardVehicleName() {
+        if (!config.external() || config.mileageValue == null || config.mileageValue.isEmpty()) {
+            return "";
+        }
+        Card card = primary();
+        if (card == null || !hasNormalLayout(card) || showsSetup(card)
+                || showsUnavailable(card) || needsConfiguration(card)) {
+            return "";
+        }
+        String raw = tree.liVehicle(card.view);
+        return PhoneCockpitCard.isUsableOfficialVehicleName(raw) ? raw.trim() : "";
     }
 
     private static boolean sameTelemetryPayload(VehicleStatus a, VehicleStatus b) {

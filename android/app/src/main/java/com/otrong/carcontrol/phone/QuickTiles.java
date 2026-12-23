@@ -67,11 +67,26 @@ final class QuickTiles {
             for (Map.Entry<CarAction, BrandAdapter.Control> entry : raw.entrySet()) {
                 resolved.put(entry.getKey(), new ResolvedTile(entry.getKey(), entry.getValue()));
             }
+            if (!resolved.containsKey(CarAction.LOCK) && raw.containsKey(CarAction.UNLOCK)) {
+                resolved.put(CarAction.LOCK, new ResolvedTile(CarAction.UNLOCK, raw.get(CarAction.UNLOCK)));
+            }
             if (!resolved.containsKey(CarAction.CLIMATE) && raw.containsKey(CarAction.CLIMATE_TOGGLE)) {
                 resolved.put(CarAction.CLIMATE, new ResolvedTile(CarAction.CLIMATE_TOGGLE, raw.get(CarAction.CLIMATE_TOGGLE)));
             }
             if (!resolved.containsKey(CarAction.WINDOW_OPEN) && raw.containsKey(CarAction.WINDOW_TOGGLE)) {
                 resolved.put(CarAction.WINDOW_OPEN, new ResolvedTile(CarAction.WINDOW_TOGGLE, raw.get(CarAction.WINDOW_TOGGLE)));
+            }
+            if (!resolved.containsKey(CarAction.TRUNK) && raw.containsKey(CarAction.LI_FRUNK)
+                    && brand != null && brand.canonicalControlAction(CarAction.LI_FRUNK) == CarAction.TRUNK) {
+                resolved.put(CarAction.TRUNK, new ResolvedTile(CarAction.LI_FRUNK, raw.get(CarAction.LI_FRUNK)));
+            }
+            if (!resolved.containsKey(CarAction.ENGINE) && raw.containsKey(CarAction.LI_REMOTE)
+                    && brand != null && brand.canonicalControlAction(CarAction.LI_REMOTE) == CarAction.ENGINE) {
+                resolved.put(CarAction.ENGINE, new ResolvedTile(CarAction.LI_REMOTE, raw.get(CarAction.LI_REMOTE)));
+            }
+            if (!resolved.containsKey(CarAction.FIND) && raw.containsKey(CarAction.LI_LEFT)
+                    && brand != null && brand.canonicalControlAction(CarAction.LI_LEFT) == CarAction.FIND) {
+                resolved.put(CarAction.FIND, new ResolvedTile(CarAction.LI_LEFT, raw.get(CarAction.LI_LEFT)));
             }
             return resolved;
         }
@@ -144,9 +159,12 @@ final class QuickTiles {
 
     static Icon displayIcon(GarageApp app, CarAction action, BrandAdapter.Control control) {
         // Use the official button direction for state, never scale the provider's small bitmap.
-        if (action == CarAction.LOCK && control != null && control.ready() && control.target() != null
-                && control.target().direction() == ControlDirection.LOCK) {
-            return Icon.createWithResource(app, R.drawable.ic_tile_unlocked);
+        if (action == CarAction.LOCK && control != null && control.ready() && control.target() != null) {
+            String lockState = control.target().lockState() == null ? "" : control.target().lockState();
+            boolean dedicatedStatic = MiHomeVoice.usesDedicatedUnlockButton(app.brand) && lockState.isEmpty();
+            if (dedicatedStatic ? control.statelessTap() : control.target().direction() == ControlDirection.LOCK) {
+                return Icon.createWithResource(app, R.drawable.ic_tile_unlocked);
+            }
         }
         return Icon.createWithResource(app, iconFor(action));
     }
@@ -258,7 +276,7 @@ final class QuickTiles {
             }
             BrandAdapter.Control control = resolveControl(app.brand, app.activeBrand().resolve(), action);
             boolean switchStateCheck = app.actions.confirmations.switchStateCheckEnabled();
-            var view = QuickSettingsTilePolicy.evaluate(action, true, control, switchStateCheck);
+            var view = QuickSettingsTilePolicy.evaluate(app.brand, action, true, control, switchStateCheck);
             if (view.state() == QuickSettingsTilePolicy.TileState.UNAVAILABLE
                     || !control.target().key().equals(displayedKey)) {
                 feedbackSubtitle = "状态已变化，请重新点击";
@@ -366,7 +384,7 @@ final class QuickTiles {
                     : resolveControl(app.brand, app.activeBrand().resolve(), action);
             boolean switchStateCheck = app.actions != null && app.actions.confirmations.switchStateCheckEnabled();
             QuickSettingsTilePolicy.Presentation presentation =
-                    QuickSettingsTilePolicy.evaluate(action, app.isArmed(), control, switchStateCheck);
+                    QuickSettingsTilePolicy.evaluate(app.brand, action, app.isArmed(), control, switchStateCheck);
             if (presentation.state() != QuickSettingsTilePolicy.TileState.UNAVAILABLE) {
                 displayedKey = control.target().key();
             } else feedbackSubtitle = "";

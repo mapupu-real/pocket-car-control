@@ -400,9 +400,10 @@ final class LiAuto {
                     throw new JSONException("车控动作不支持该方向");
                 }
                 int count = 0;
+                boolean multiFindVariants = action == CarAction.FIND && direction == null && hasMultipleFindVariants(entry);
                 WidgetIcons.Match tapMatch = new WidgetIcons.Match(action, "", direction);
-                if (entry.has("tap")) count += addIcons(icons, entry, "tap", tapMatch);
-                if (entry.has("tapLabels")) count += addTextLabels(textMatches, entry, "tapLabels", tapMatch);
+                if (entry.has("tap")) count += addIcons(icons, entry, "tap", tapMatch, multiFindVariants);
+                if (entry.has("tapLabels")) count += addTextLabels(textMatches, entry, "tapLabels", tapMatch, multiFindVariants);
                 if (count == 0) throw new JSONException("缺少车控方向图标");
                 if (direction == null) statelessTapActions.add(action);
             }
@@ -481,11 +482,19 @@ final class LiAuto {
 
         private static int addIcons(Map<String, WidgetIcons.Match> icons, JSONObject entry, String key,
                                     WidgetIcons.Match match) throws JSONException {
+            return addIcons(icons, entry, key, match, false);
+        }
+
+        private static int addIcons(Map<String, WidgetIcons.Match> icons, JSONObject entry, String key,
+                                    WidgetIcons.Match match, boolean inferFindVariants) throws JSONException {
             var names = entry.getJSONArray(key);
             if (names.length() == 0) throw new JSONException("缺少车控方向图标");
             for (int i = 0; i < names.length(); i++) {
                 String name = names.getString(i);
-                if (!name.matches("[a-zA-Z_][a-zA-Z0-9_]{0,79}") || icons.put(name, match) != null)
+                WidgetIcons.Match itemMatch = inferFindVariants
+                        ? withFindVariant(match, inferFindVariantLabel(name))
+                        : match;
+                if (!name.matches("[a-zA-Z_][a-zA-Z0-9_]{0,79}") || icons.put(name, itemMatch) != null)
                     throw new JSONException("无效或重复的车控图标");
             }
             return names.length();
@@ -493,16 +502,77 @@ final class LiAuto {
 
         private static int addTextLabels(Map<String, WidgetIcons.Match> textMatches, JSONObject entry, String key,
                                          WidgetIcons.Match match) throws JSONException {
+            return addTextLabels(textMatches, entry, key, match, false);
+        }
+
+        private static int addTextLabels(Map<String, WidgetIcons.Match> textMatches, JSONObject entry, String key,
+                                         WidgetIcons.Match match, boolean inferFindVariants) throws JSONException {
             var labels = entry.getJSONArray(key);
             if (labels.length() == 0 || labels.length() > 16) throw new JSONException("无效的车控方向文本标签");
             for (int i = 0; i < labels.length(); i++) {
                 String raw = labels.getString(i);
+                WidgetIcons.Match itemMatch = inferFindVariants
+                        ? withFindVariant(match, inferFindVariantLabel(raw))
+                        : match;
                 if (raw == null || !raw.equals(raw.trim()) || !raw.matches("[^\\p{C}]{1,24}")
-                        || textMatches.put(raw, match) != null) {
+                        || textMatches.put(raw, itemMatch) != null) {
                     throw new JSONException("无效或重复的车控方向文本标签");
                 }
             }
             return labels.length();
+        }
+
+        private static WidgetIcons.Match withFindVariant(WidgetIcons.Match base, String variant) {
+            return (variant == null || variant.isEmpty() || "寻车".equals(variant))
+                    ? base
+                    : new WidgetIcons.Match(base.action(), base.lockState(), base.direction(), variant);
+        }
+
+        private static boolean hasMultipleFindVariants(JSONObject entry) throws JSONException {
+            Set<String> specific = new java.util.HashSet<>();
+            if (entry.has("tap")) {
+                var arr = entry.getJSONArray("tap");
+                for (int i = 0; i < arr.length(); i++) {
+                    String v = inferFindVariantLabel(arr.getString(i));
+                    if (!v.isEmpty() && !"寻车".equals(v)) specific.add(v);
+                }
+            }
+            if (entry.has("tapLabels")) {
+                var arr = entry.getJSONArray("tapLabels");
+                for (int i = 0; i < arr.length(); i++) {
+                    String v = inferFindVariantLabel(arr.getString(i));
+                    if (!v.isEmpty() && !"寻车".equals(v)) specific.add(v);
+                }
+            }
+            return specific.size() >= 2;
+        }
+
+        static String inferFindVariantLabel(String token) {
+            if (token == null) return "";
+            String t = token.trim();
+            if (t.isEmpty()) return "";
+            if (t.contains("闪灯") || t.contains("双闪")) {
+                return t.contains("鸣笛") ? "闪灯鸣笛" : "闪灯";
+            }
+            if (t.contains("鸣笛") || t.contains("音效")) {
+                return "鸣笛";
+            }
+            if (t.contains("位置")) {
+                return "车辆位置";
+            }
+            if (t.contains("寻车")) {
+                return "寻车";
+            }
+            String lower = t.toLowerCase(java.util.Locale.ROOT)
+                    .replaceAll("_(close|open|off|on)_light$", "_$1")
+                    .replaceAll("_(night|white|dark|black|day|normal|selected|sel|off|on|close|open|un|widget|x|n|s|c|36)+$", "");
+            boolean hasFlash = lower.matches(".*(^|_)(flash|light)($|_).*") || lower.contains("hornlight");
+            boolean hasHorn = lower.matches(".*(^|_)(bb|horn|honk|whistle|noice|voice|sound)($|_).*") || lower.contains("hornlight");
+            if (hasFlash && hasHorn) return "闪灯鸣笛";
+            if (hasFlash) return "闪灯";
+            if (hasHorn) return "鸣笛";
+            if (lower.matches(".*(^|_)(position|location)($|_).*")) return "车辆位置";
+            return "";
         }
     }
 

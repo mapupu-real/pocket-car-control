@@ -183,6 +183,32 @@ public final class QuickSettingsTilePolicyTest {
         assertTrue(GarageApp.isDirectionUnknownBlock(unknownSlotControl));
     }
 
+    @Test public void dedicatedStaticLockAndUnlockBridgeWithoutFalseUnlockedSubtitle() throws Exception {
+        byte[] raw = java.nio.file.Files.readAllBytes(
+                java.util.List.of("../../brand-packs/byd.json", "../brand-packs/byd.json", "brand-packs/byd.json")
+                        .stream().map(java.nio.file.Path::of).filter(java.nio.file.Files::isRegularFile).findFirst().orElseThrow());
+        BrandConfig byd = new BrandConfig(BrandPack.parse(new org.json.JSONObject(new String(raw, java.nio.charset.StandardCharsets.UTF_8))));
+
+        var staticLock = new BrandAdapter.Control(
+                new BrandAdapter.Target(BrandConfig.Brand.EXTERNAL, 3, 1L, "s1", "fp_l", "闭锁", "", ControlDirection.LOCK, null, 1L),
+                "", "", "", ControlDirection.LOCK);
+        var lockPres = QuickSettingsTilePolicy.evaluate(byd, CarAction.LOCK, true, staticLock, true);
+        assertEquals(QuickSettingsTilePolicy.TileState.INACTIVE, lockPres.state());
+        assertEquals("闭锁", lockPres.label());
+        assertEquals("点击闭锁", lockPres.subtitle());
+
+        // When only 解锁 is on the card, LockTile bridges to CarAction.UNLOCK cleanly
+        var staticUnlock = new BrandAdapter.Control(
+                new BrandAdapter.Target(BrandConfig.Brand.EXTERNAL, 3, 1L, "s2", "fp_u", "解锁", "", null, null, 1L),
+                "", "", "", null, true);
+        var bridged = QuickTiles.resolveTiles(byd, Map.of(CarAction.UNLOCK, staticUnlock));
+        assertEquals(CarAction.UNLOCK, bridged.get(CarAction.LOCK).dispatchAction());
+        var unlockPres = QuickSettingsTilePolicy.evaluate(byd, CarAction.LOCK, true, bridged.get(CarAction.LOCK).control(), true);
+        assertEquals(QuickSettingsTilePolicy.TileState.INACTIVE, unlockPres.state());
+        assertEquals("解锁", unlockPres.label());
+        assertEquals("点击解锁", unlockPres.subtitle());
+    }
+
     private static BrandAdapter.Control control(ControlDirection direction, String blockedReason) {
         var target = new BrandAdapter.Target(
                 BrandConfig.Brand.GALAXY, 1, 1L, "slot", "fp", "测试", "", direction, null, 0L);

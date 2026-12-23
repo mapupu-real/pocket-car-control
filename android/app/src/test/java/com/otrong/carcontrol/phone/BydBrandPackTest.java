@@ -376,6 +376,40 @@ public final class BydBrandPackTest {
         assertEquals("开后备箱", dualCockpit.tiles().get(2).label());
         assertEquals("关后备箱", dualCockpit.tiles().get(3).label());
         assertEquals(CarAction.TRUNK, dualCockpit.tiles().get(3).iconAction());
+
+        // 4. Coexisting 鸣笛 (bb) + 闪灯 (open_light) slots both resolve with distinct labels & official vehicle title "钛7" + deduplicated "更新于"
+        assertEquals("鸣笛", byd.controls.icons().get("bb_white").variantLabel());
+        assertEquals("闪灯", byd.controls.icons().get("open_light_white").variantLabel());
+
+        var hornFlashLive = new java.util.LinkedHashMap<CarAction, BrandAdapter.Control>();
+        hornFlashLive.put(CarAction.LOCK, lockCtrl);
+        hornFlashLive.put(CarAction.ENGINE, new BrandAdapter.Control(new BrandAdapter.Target(
+                BrandConfig.Brand.EXTERNAL, cardId, 3L, "item_widget2", "fp_stop", "一键熄火", "", ControlDirection.CLOSE, null, 3L),
+                "", "", "一键熄火", ControlDirection.CLOSE));
+        CarAction firstFind = GalaxyWidgets.resolveSlotAction(byd, CarAction.FIND, null, "鸣笛", hornFlashLive);
+        assertEquals(CarAction.FIND, firstFind);
+        hornFlashLive.put(firstFind, new BrandAdapter.Control(new BrandAdapter.Target(
+                BrandConfig.Brand.EXTERNAL, cardId, 3L, "item_widget3", "fp_bb", "鸣笛", "", null, null, 3L),
+                "", "", "鸣笛", null, true));
+        CarAction secondFind = GalaxyWidgets.resolveSlotAction(byd, CarAction.FIND, null, "闪灯", hornFlashLive);
+        assertEquals(CarAction.LI_LEFT, secondFind);
+        assertEquals(CarAction.FIND, byd.canonicalControlAction(secondFind));
+        var flashCtrl = new BrandAdapter.Control(new BrandAdapter.Target(
+                BrandConfig.Brand.EXTERNAL, cardId, 3L, "item_widget4", "fp_light", "闪灯", "", null, null, 3L),
+                "", "", "闪灯", null, true);
+        assertEquals(CarAction.FIND.id, ControlDispatches.function(secondFind, flashCtrl));
+        hornFlashLive.put(secondFind, flashCtrl);
+
+        var tai7Cockpit = PhoneCockpitCard.compileModel(
+                byd, GarageApp.DEFAULT_VEHICLE_NAME, "钛7",
+                new VehicleStatus(312, null, null, 100, 8, "", 1_735_000_000_000L, "更新于：12-23 13:20"),
+                WearDialConfig.Snapshot.DEFAULT, hornFlashLive, true, false, true);
+        assertEquals("钛7", tai7Cockpit.title());
+        assertEquals("更新于 12-23 13:20", tai7Cockpit.updatedText());
+        assertEquals(4, tai7Cockpit.tiles().size());
+        assertEquals("鸣笛", tai7Cockpit.tiles().get(2).label());
+        assertEquals("闪灯", tai7Cockpit.tiles().get(3).label());
+        assertEquals(CarAction.FIND, tai7Cockpit.tiles().get(3).iconAction());
     }
 
     private static String statusOf(MiHomeCommandList.Snapshot snapshot, String code) {

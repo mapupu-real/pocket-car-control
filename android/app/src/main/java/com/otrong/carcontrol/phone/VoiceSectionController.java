@@ -384,7 +384,9 @@ final class VoiceSectionController {
         String copyIntro = "米家语音仅支持当前官方小组件已配置的功能。"
                 + "请在" + brand.appName + " App 的小组件配置中添加功能，返回后点「刷新配置」。"
                 + (MiHomeVoice.usesStaticDirectionalButtons(brand)
-                        ? "\n提示：比亚迪小组件按钮为独立单向按钮（开启空调不会自动变为关闭空调），如需语音关空调或熄火，请将「关闭空调」或「一键熄火」放入小组件的 4 个槽位之一。"
+                        ? ("\n提示：" + brand.name + "小组件按钮为独立单向按钮（开启空调不会自动变为关闭空调），如需语音关空调或熄火，请将"
+                                + (BrandConfig.BYD_NAMESPACE.equals(brand.namespace) ? "「关闭空调」或「一键熄火」" : "对应关闭或熄火按钮")
+                                + "放入小组件槽位。")
                         : "");
         ui.add(header, ui.text(copyIntro, 15, PhoneUiKit.INK, false), 0);
         TextView summary = ui.text("", 14, PhoneUiKit.MUTED, false);
