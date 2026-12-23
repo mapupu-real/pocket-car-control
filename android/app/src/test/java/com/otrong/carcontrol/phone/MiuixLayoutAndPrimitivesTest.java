@@ -21,6 +21,13 @@ public final class MiuixLayoutAndPrimitivesTest {
         // Pill clamping when requested radius exceeds half of shortest side
         assertEquals(24f, MiuixUiPrimitives.clampedCornerRadius(200f, 48f, 30f), 0.001f);
         assertEquals(23f * 0.62f, MiuixUiPrimitives.controlArmOffset(23f), 0.001f);
+
+        assertEquals(0f, MiuixUiPrimitives.headerCollapseFraction(0, 112), 0.001f);
+        assertEquals(0.5f, MiuixUiPrimitives.headerCollapseFraction(56, 112), 0.001f);
+        assertEquals(1f, MiuixUiPrimitives.headerCollapseFraction(240, 112), 0.001f);
+        assertEquals(1.0f, MiuixUiPrimitives.headerTitleScale(0f), 0.001f);
+        assertEquals(0.95f, MiuixUiPrimitives.headerTitleScale(0.5f), 0.001f);
+        assertEquals(0.90f, MiuixUiPrimitives.headerTitleScale(1f), 0.001f);
     }
 
     @Test

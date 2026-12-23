@@ -734,15 +734,16 @@ final class GenericKeyBindDialog {
 
     private LinearLayout candidateRow(DiscoveredKeyCandidate item, Runnable onClick) {
         LinearLayout row = column();
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(dialogs.palette().control());
-        bg.setCornerRadius(dp(12));
-        bg.setStroke(dp(1), dialogs.palette().border());
+        int ripple = (dialogs.palette().accent() & 0x00ffffff) | 0x26000000;
         row.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(Color.argb(34, 255, 255, 255)), bg, null));
-        row.setPadding(dp(12), dp(9), dp(12), dp(9));
+                ColorStateList.valueOf(ripple),
+                new MiuixUiPrimitives.SquircleDrawable(
+                        dialogs.palette().control(), dialogs.palette().border(), dp(15), Math.max(1f, dp(1))),
+                new MiuixUiPrimitives.SquircleDrawable(Color.WHITE, 0, dp(15), 0f)));
+        row.setPadding(dp(13), dp(10), dp(13), dp(10));
         row.setClickable(true);
         row.setFocusable(true);
+        MiuixUiPrimitives.attachSpringPress(row);
         row.setOnClickListener(v -> onClick.run());
 
         TextView title = new TextView(dialogs.context());
@@ -797,12 +798,9 @@ final class GenericKeyBindDialog {
     private LinearLayout surface() {
         LinearLayout layout = new LinearLayout(dialogs.context());
         layout.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(dialogs.palette().control());
-        bg.setCornerRadius(dp(14));
-        bg.setStroke(dp(1), dialogs.palette().border());
-        layout.setBackground(bg);
-        int pad = dp(12);
+        layout.setBackground(new MiuixUiPrimitives.SquircleDrawable(
+                dialogs.palette().control(), dialogs.palette().border(), dp(16), Math.max(1f, dp(1))));
+        int pad = dp(13);
         layout.setPadding(pad, pad, pad, pad);
         return layout;
     }
@@ -847,14 +845,16 @@ final class GenericKeyBindDialog {
         btn.setText(text);
         btn.setAllCaps(false);
         btn.setTextSize(13);
+        btn.setStateListAnimator(null);
         btn.setTextColor(dialogs.palette().ink());
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(dialogs.palette().control());
-        bg.setCornerRadius(dp(10));
-        bg.setStroke(dp(1), dialogs.palette().border());
+        int ripple = (dialogs.palette().accent() & 0x00ffffff) | 0x26000000;
         btn.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(Color.argb(34, 255, 255, 255)), bg, null));
-        btn.setPadding(dp(12), dp(8), dp(12), dp(8));
+                ColorStateList.valueOf(ripple),
+                new MiuixUiPrimitives.SquircleDrawable(
+                        dialogs.palette().control(), dialogs.palette().border(), dp(14), Math.max(1f, dp(1))),
+                new MiuixUiPrimitives.SquircleDrawable(Color.WHITE, 0, dp(14), 0f)));
+        btn.setPadding(dp(13), dp(8), dp(13), dp(8));
+        MiuixUiPrimitives.attachSpringPress(btn);
         if (action != null) btn.setOnClickListener(v -> action.run());
         return btn;
     }

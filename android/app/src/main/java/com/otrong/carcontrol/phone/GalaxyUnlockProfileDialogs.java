@@ -424,10 +424,21 @@ final class GalaxyUnlockProfileDialogs {
     private Switch addProfileSwitch(LinearLayout row, String description, boolean checked) {
         Switch enabled = new Switch(dialogs.context());
         enabled.setContentDescription(description);
+        enabled.setShowText(false);
+        enabled.setSplitTrack(false);
         enabled.setMinimumHeight(dp(48));
+        float density = activity.getResources().getDisplayMetrics().density;
+        enabled.setSwitchMinWidth(dp(46));
+        enabled.setThumbTextPadding(0);
+        enabled.setThumbDrawable(MiuixUiPrimitives.createSuperSwitchThumb(density));
+        enabled.setThumbTintList(null);
+        int unchecked = dialogs.isDay()
+                ? MiuixUiPrimitives.LIGHT_SWITCH_OFF
+                : MiuixUiPrimitives.DARK_SWITCH_OFF;
+        enabled.setTrackDrawable(MiuixUiPrimitives.createSuperSwitchTrack(
+                dialogs.palette().accent(), unchecked, density));
+        enabled.setTrackTintList(null);
         enabled.setChecked(checked);
-        enabled.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}},
-                new int[]{dialogs.palette().accent(), dialogs.palette().muted()}));
         LinearLayout.LayoutParams bounds = new LinearLayout.LayoutParams(-2, -2);
         bounds.setMarginStart(dp(12));
         row.addView(enabled, bounds);
@@ -1125,15 +1136,18 @@ final class GalaxyUnlockProfileDialogs {
 
     private LinearLayout surface() {
         LinearLayout panel = group();
-        panel.setBackground(rounded(dialogs.palette().control(), 14));
+        panel.setBackground(new MiuixUiPrimitives.SquircleDrawable(
+                dialogs.palette().control(), dialogs.palette().border(), dp(16), Math.max(1f, dp(1))));
         panel.setPadding(dp(13), dp(11), dp(13), dp(11));
         return panel;
     }
 
     private void clickable(View view, Runnable action) {
-        int ripple = (dialogs.palette().accent() & 0x00ffffff) | 0x28000000;
-        view.setForeground(new RippleDrawable(ColorStateList.valueOf(ripple), null, rounded(Color.WHITE, 12)));
+        int ripple = (dialogs.palette().accent() & 0x00ffffff) | 0x26000000;
+        view.setForeground(new RippleDrawable(ColorStateList.valueOf(ripple), null,
+                new MiuixUiPrimitives.SquircleDrawable(Color.WHITE, 0, dp(15), 0f)));
         view.setFocusable(true);
+        MiuixUiPrimitives.attachSpringPress(view);
         view.setOnClickListener(ignored -> action.run());
     }
 
@@ -1186,10 +1200,7 @@ final class GalaxyUnlockProfileDialogs {
     }
 
     private AlertDialog.Builder planDialog(String title) {
-        TextView heading = label(title, 22, true, dialogs.palette().ink());
-        heading.setPaddingRelative(dp(24), dp(22), dp(24), dp(12));
-        heading.setAccessibilityHeading(true);
-        return dialogs.builder().setTitle(title).setCustomTitle(heading);
+        return dialogs.builder().setTitle(title);
     }
 
     private Button button(String title, Runnable click) {

@@ -166,6 +166,9 @@ public final class MainActivity extends Activity {
     private ImageView homeBackdrop;
     private View homeFade;
     private View navigationShade;
+    private LinearLayout vehicleHeaderBar;
+    private View vehicleHeaderDivider;
+    private boolean headerOverWallpaper;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -205,7 +208,8 @@ public final class MainActivity extends Activity {
         setContentView(content);
         themeClock = new ThemeClock(this, List.of(app::phoneTheme, app::wearableTheme),
                 now -> wearableSection.renderThemes(now, homeRoot, homeBackdrop, homeFade, navigationShade,
-                        settingsController.phoneThemeSettingView(), settingsOpen || ledger.pageOpen()));
+                        settingsController.phoneThemeSettingView(),
+                        settingsOpen || ledger.pageOpen() || (brandCenter != null && brandCenter.pageOpen())));
         if (state != null && state.getBoolean(SETTINGS_OPEN)) setSettingsOpen(true);
         if (ledger.restoreState(state)) setLedgerOpen(true);
         boolean restoredBrandCenter = brandCenter.restoreState(state);
@@ -613,9 +617,14 @@ public final class MainActivity extends Activity {
 
         int horizontal = dp(GalaxyWidgets.screenPaddingDp(this));
 
-        // Pinned MIUIX Header Bar across Classic & Scheme B 3-tab views
+        // Pinned MIUIX Header Bar with smooth scroll collapse & hairline divider
         LinearLayout vehicleHeader = row();
+        vehicleHeaderBar = vehicleHeader;
         vehicleHeader.setPadding(horizontal, dp(10), horizontal, dp(6));
+        themeStyles.bind(vehicleHeader, (view, palette) -> {
+            headerOverWallpaper = palette != null;
+            syncMiuixHeaderScroll();
+        });
         vehicleNameText = photoText(app.vehicleName(), 21, INK, true);
         vehicleNameText.setSingleLine(true);
         vehicleNameText.setEllipsize(TextUtils.TruncateAt.END);
@@ -650,6 +659,13 @@ public final class MainActivity extends Activity {
         addHeaderIcon(vehicleHeader, R.drawable.ic_settings, "设置", () -> setSettingsOpen(true), true);
         layout.addView(vehicleHeader, new LinearLayout.LayoutParams(-1, -2));
 
+        vehicleHeaderDivider = new View(this);
+        vehicleHeaderDivider.setAlpha(0f);
+        vehicleHeaderDivider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        themeStyles.bind(vehicleHeaderDivider, (target, palette) ->
+                target.setBackgroundColor(palette == null ? MiuixUiPrimitives.DARK_STROKE : 0x26FFFFFF));
+        layout.addView(vehicleHeaderDivider, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
+
         FrameLayout contentDeck = new FrameLayout(this);
         layout.addView(contentDeck, new LinearLayout.LayoutParams(-1, 0, 1));
 
@@ -657,12 +673,14 @@ public final class MainActivity extends Activity {
         homeScroll = scroll;
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOnScrollChangeListener((v, sx, sy, osx, osy) -> syncMiuixHeaderScroll());
         contentDeck.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
 
         featureTabScroll = new ScrollView(this);
         featureTabScroll.setFillViewport(true);
         featureTabScroll.setVerticalScrollBarEnabled(false);
         featureTabScroll.setVisibility(View.GONE);
+        featureTabScroll.setOnScrollChangeListener((v, sx, sy, osx, osy) -> syncMiuixHeaderScroll());
         featureTabScreen = column();
         featureTabScroll.addView(featureTabScreen, new ScrollView.LayoutParams(-1, -2));
         contentDeck.addView(featureTabScroll, new FrameLayout.LayoutParams(-1, -1));
@@ -943,6 +961,33 @@ public final class MainActivity extends Activity {
         }
         if (ledgerSpacing != null) {
             ledgerSpacing.run();
+        }
+        syncMiuixHeaderScroll();
+    }
+
+    private void syncMiuixHeaderScroll() {
+        boolean overlayActive = HomeLayoutMode.showsFeatureTabOverlay(homeLayoutMode, activeHomeTab)
+                && featureTabScroll != null
+                && featureTabScroll.getVisibility() == View.VISIBLE;
+        int activeScrollY = overlayActive
+                ? featureTabScroll.getScrollY()
+                : (homeScroll != null ? homeScroll.getScrollY() : 0);
+        float fraction = MiuixUiPrimitives.headerCollapseFraction(activeScrollY, Math.max(1, dp(56)));
+        if (vehicleHeaderDivider != null) {
+            vehicleHeaderDivider.setAlpha(fraction);
+        }
+        if (vehicleNameText != null) {
+            float scale = MiuixUiPrimitives.headerTitleScale(fraction);
+            vehicleNameText.setPivotX(vehicleNameText.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
+                    ? vehicleNameText.getWidth() : 0f);
+            vehicleNameText.setPivotY(vehicleNameText.getHeight() > 0 ? vehicleNameText.getHeight() / 2f : dp(22));
+            vehicleNameText.setScaleX(scale);
+            vehicleNameText.setScaleY(scale);
+        }
+        if (vehicleHeaderBar != null) {
+            int baseRgb = headerOverWallpaper ? 0x000D1524 : (MiuixUiPrimitives.DARK_BG & 0x00FFFFFF);
+            int alpha = Math.round(fraction * (headerOverWallpaper ? 148f : 224f));
+            vehicleHeaderBar.setBackgroundColor(baseRgb | (alpha << 24));
         }
     }
 

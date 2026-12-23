@@ -120,6 +120,23 @@ final class MiuixUiPrimitives {
     }
 
     /**
+     * Pure JVM-testable normalized top-bar scroll collapse progress in {@code [0f, 1f]}.
+     */
+    static float headerCollapseFraction(int scrollY, int collapseRangePx) {
+        if (scrollY <= 0 || collapseRangePx <= 0) return 0f;
+        if (scrollY >= collapseRangePx) return 1f;
+        return scrollY / (float) collapseRangePx;
+    }
+
+    /**
+     * Pure JVM-testable HyperOS pinned header title scale factor ({@code 1.0f -> 0.90f}).
+     */
+    static float headerTitleScale(float collapseFraction) {
+        float clamped = Math.max(0f, Math.min(1f, collapseFraction));
+        return 1.0f - 0.10f * clamped;
+    }
+
+    /**
      * Pure JVM-testable clamped corner radius for G2 squircle geometry.
      */
     static float clampedCornerRadius(float width, float height, float requestedRadiusPx) {
