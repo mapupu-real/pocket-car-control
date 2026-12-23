@@ -205,6 +205,8 @@ final class SettingsPageController {
                 host::checkForUpdates);
         ui.addSettingsRow(about, AppNotices.SUPPORT_ROW_TITLE, AppNotices.SUPPORT_ROW_SUBTITLE,
                 this::showSupportDialog);
+        ui.addSettingsRow(about, "意见反馈与日志上报", "提交问题、建议或一键上传脱敏诊断包",
+                this::showFeedbackDialog);
         return page;
     }
 
@@ -462,5 +464,10 @@ final class SettingsPageController {
         } catch (ActivityNotFoundException unavailable) {
             Toast.makeText(activity, AppNotices.SUPPORT_OPEN_FAILED_TOAST, Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void showFeedbackDialog() {
+        String snap = probeSandbox == null ? "" : probeSandbox.latestCapturedSnapshotJson();
+        FeedbackDialog.show(activity, app, dialogs, snap, FeedbackUploader.Category.CONTROL, "", false);
     }
 }
