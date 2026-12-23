@@ -24,6 +24,7 @@ import java.util.function.Consumer;
  */
 final class ForegroundLaunchPolicy {
     static final long WAKE_LOCK_TIMEOUT_MS = 2_500L;
+    static final long RELAY_TIMEOUT_MS = 12_000L;
     static final long POST_CLICK_LAUNCH_DELAY_MS = 180L;
     static final int LAUNCH_INTENT_FLAGS =
             Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED;
@@ -91,6 +92,20 @@ final class ForegroundLaunchPolicy {
                                                    boolean widgetClicked,
                                                    boolean delegatedToQuickTile) {
         return foregroundLaunchEnabled && widgetClicked && !delegatedToQuickTile;
+    }
+
+    static boolean shouldDeferClickUntilUnlocked(boolean foregroundLaunchEnabled,
+                                                 boolean delegatedToQuickTile,
+                                                 boolean keyguardLocked) {
+        return foregroundLaunchEnabled && !delegatedToQuickTile && keyguardLocked;
+    }
+
+    static boolean shouldSupplementLauncherIntent(boolean foregroundLaunchEnabled,
+                                                  boolean widgetClicked,
+                                                  boolean delegatedToQuickTile,
+                                                  boolean sawActivityIntentSender) {
+        return shouldActivelyLaunchOfficialApp(foregroundLaunchEnabled, widgetClicked, delegatedToQuickTile)
+                && !sawActivityIntentSender;
     }
 
     static boolean shouldCollapseAndLaunchFromQuickTile(boolean foregroundLaunchEnabled, String dispatchState) {

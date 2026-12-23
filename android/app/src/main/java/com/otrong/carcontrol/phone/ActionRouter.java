@@ -1778,6 +1778,16 @@ if (app.brand.externalControl())
                 target.slot(), target.key(), attempt, voice,
                 phoneLock, authorized.entry(), foregroundLaunch, foregroundWakeAttempt,
                 app.widgets.read().motion());
+        if (ForegroundLaunchPolicy.shouldDeferClickUntilUnlocked(
+                foregroundLaunch, authorized.entry() == LegacyEntry.QUICK_TILE, app.widgets.isKeyguardLocked())) {
+            Intent launchIntent = ForegroundLaunchPolicy.prepareOfficialLaunchIntent(
+                    app.getPackageManager().getLaunchIntentForPackage(app.brand.packageName));
+            enqueueLockedContinuation(app.brand.id, app.brand.packageName, externalCarApp(), action, launchIntent);
+            tryLaunchLockscreenRelay();
+            confirmations.clearWearable();
+            confirmations.clearMiHome();
+            return new DispatchResult("dispatched", LockedActionQueue.queuedDispatchNote(externalCarApp(), action));
+        }
         boolean perActionOfficialConfirm = requiresPerActionOfficialAppConfirmation(app.brand, action, target);
         boolean backgroundCpuHold = !foregroundWakeAttempt && !app.widgets.isScreenInteractive();
         PowerManager.WakeLock wakeLock = foregroundWakeAttempt
@@ -1818,8 +1828,9 @@ if (app.brand.externalControl())
             }
         }
         if (!app.brand.requiresSecondTap(action)) {
-            if (ForegroundLaunchPolicy.shouldActivelyLaunchOfficialApp(
-                    foregroundLaunch, clicked, authorized.entry() == LegacyEntry.QUICK_TILE)) {
+            boolean sawActivity = app.widgets != null && app.widgets.sawActivityIntentSender();
+            if (ForegroundLaunchPolicy.shouldSupplementLauncherIntent(
+                    foregroundLaunch, clicked, authorized.entry() == LegacyEntry.QUICK_TILE, sawActivity)) {
                 scheduleOfficialAppForegroundLaunch(app.brand.packageName, externalCarApp(), action);
             }
             observeControl(dispatch, function, exclusive, true);
@@ -1953,15 +1964,28 @@ if (app.brand.externalControl())
             return;
         }
         LockedActionQueue.QueuedContinuation slot = outcome.continuation();
-        // Re-tap the official widget control if still ready on unlock so transient OEM queue slots stay warm.
+        // Execute the official widget control exactly once on unlock (no prior lockscreen pre-tap).
+        boolean clicked = false;
+        boolean sawActivity = false;
         if (app.widgets != null) {
             BrandAdapter.Control current = control(slot.action());
             if (current != null && current.ready() && current.target() != null) {
                 try {
-                    app.widgets.clickAuthorizedControl(slot.action(), current.target(), false, true);
+                    clicked = app.widgets.clickAuthorizedControl(slot.action(), current.target(), false, true);
+                    sawActivity = clicked && app.widgets.sawActivityIntentSender();
                 } catch (RuntimeException ignored) {
                 }
             }
+        }
+        if (sawActivity) {
+            app.note("手机已解锁 · 已单次转交车控",
+                    "已通过官方小组件打开" + slot.appName() + "执行「" + slot.action().label + "」", false);
+            return;
+        }
+        if (!clicked) {
+            app.note("手机已解锁 · 待确认",
+                    "未找到可点击的官方按钮，请在" + slot.appName() + "中核对「" + slot.action().label + "」", true);
+            return;
         }
         main.postDelayed(() -> {
             Intent launchIntent = ForegroundLaunchPolicy.prepareOfficialLaunchIntent(
@@ -2055,14 +2079,35 @@ if (app.brand.externalControl())
                 .build());
     }
 
-    @SuppressWarnings("deprecation")
+    void onLockscreenRelayUnlocked() {
+        onUserUnlockedForQueuedAction();
+    }
+
+    void onLockscreenRelayCancelled(String reason) {
+        app.note("锁屏解锁已取消", reason == null ? "等待 60 秒内手动解锁续发" : reason, false);
+    }
+
+    void onLockscreenRelayTimeout() {
+        app.note("自动解锁中继超时", "12 秒内未完成解锁，60 秒内手动解锁仍可续发", false);
+    }
+
+    private void tryLaunchLockscreenRelay() {
+        try {
+            Intent relay = new Intent(app, LockscreenRelayActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            app.startActivity(relay, ForegroundLaunchPolicy.backgroundActivityLaunchOptions());
+        } catch (RuntimeException blocked) {
+            Log.w(TAG, "lockscreen relay launch blocked: " + blocked.getMessage());
+        }
+    }
+
     private PowerManager.WakeLock acquireForegroundWakeLock() {
         PowerManager power = app.getSystemService(PowerManager.class);
         if (power == null) return null;
         try {
             PowerManager.WakeLock lock = power.newWakeLock(
-                    PowerManager.SCREEN_DIM_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
-                    "PocketCar:ForegroundLaunchWake");
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "PocketCar:ForegroundLaunchCpu");
             lock.setReferenceCounted(false);
             lock.acquire(ForegroundLaunchPolicy.WAKE_LOCK_TIMEOUT_MS);
             return lock;

@@ -312,6 +312,11 @@ class GalaxyWidgets implements BrandAdapter {
     }
 
     private boolean allowForegroundLaunchClick;
+    private volatile boolean sawActivityIntentSender;
+
+    boolean sawActivityIntentSender() {
+        return sawActivityIntentSender;
+    }
 
     private final class WidgetClickContext extends ContextWrapper {
         WidgetClickContext(Context base) {
@@ -320,6 +325,7 @@ class GalaxyWidgets implements BrandAdapter {
 
         @Override public void startActivity(Intent intent) {
             if (allowForegroundLaunchClick) {
+                sawActivityIntentSender = true;
                 Bundle bal = ForegroundLaunchPolicy.backgroundActivityLaunchOptions();
                 if (bal != null) {
                     super.startActivity(intent, bal);
@@ -330,6 +336,7 @@ class GalaxyWidgets implements BrandAdapter {
         }
 
         @Override public void startActivity(Intent intent, Bundle options) {
+            if (allowForegroundLaunchClick) sawActivityIntentSender = true;
             super.startActivity(intent, allowForegroundLaunchClick
                     ? ForegroundLaunchPolicy.mergeBackgroundActivityLaunchOptions(options)
                     : options);
@@ -339,6 +346,7 @@ class GalaxyWidgets implements BrandAdapter {
                                                 int flagsMask, int flagsValues, int extraFlags)
                 throws IntentSender.SendIntentException {
             if (allowForegroundLaunchClick) {
+                sawActivityIntentSender = true;
                 Bundle bal = ForegroundLaunchPolicy.backgroundActivityLaunchOptions();
                 if (bal != null) {
                     super.startIntentSender(intent, fillInIntent, flagsMask, flagsValues, extraFlags, bal);
@@ -352,6 +360,7 @@ class GalaxyWidgets implements BrandAdapter {
                                                 int flagsMask, int flagsValues, int extraFlags,
                                                 Bundle options)
                 throws IntentSender.SendIntentException {
+            if (allowForegroundLaunchClick) sawActivityIntentSender = true;
             super.startIntentSender(intent, fillInIntent, flagsMask, flagsValues, extraFlags,
                     allowForegroundLaunchClick
                             ? ForegroundLaunchPolicy.mergeBackgroundActivityLaunchOptions(options)
@@ -2302,6 +2311,7 @@ class GalaxyWidgets implements BrandAdapter {
         if (targetView == null) return false;
         boolean previous = allowForegroundLaunchClick;
         allowForegroundLaunchClick = allowForegroundLaunch;
+        sawActivityIntentSender = false;
         try {
             return WidgetTree.performViewOrAdapterItemClick(targetView);
         } finally {
