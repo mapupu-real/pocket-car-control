@@ -77,6 +77,11 @@ jobs:
         with:
           ref: main
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Check optional signing hook secrets
         id: hooks
         shell: bash
@@ -134,155 +139,11 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           HAS_BRANDPACK_KEY: ${{ steps.hooks.outputs.has_brandpack_key }}
           HAS_VIVO_CREDS: ${{ steps.hooks.outputs.has_vivo_creds }}
+          MAIN_CI_OK: ${{ steps.ci.outputs.main_ci_ok }}
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import json, os, re, subprocess, sys
-          from pathlib import Path
-
-          version = os.environ["INPUT_VERSION"].strip()
-          if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-              sys.exit(f"无效版本号 '{version}'：必须为 SemVer 格式（如 0.7.3）。")
-
-          raw_channels = [c.strip().lower() for c in re.split(r"[,，\s]+", os.environ["INPUT_CHANNELS"]) if c.strip()]
-          allowed = {"phone", "wear", "vivo"}
-          if not raw_channels:
-              sys.exit("channels 不能为空；可选值：phone, wear, vivo。")
-          invalid = [c for c in raw_channels if c not in allowed]
-          if invalid:
-              sys.exit(f"检测到未知通道 {invalid}；仅支持：phone, wear, vivo。")
-          channels = [c for c in ("phone", "wear", "vivo") if c in set(raw_channels)]
-
-          dry_run = os.environ["DRY_RUN"].lower() == "true"
-
-          def read_gradle_version(path: str):
-              text = Path(path).read_text(encoding="utf-8")
-              m_code = re.search(r"(?m)^\s*versionCode\s+(\d+)\b", text)
-              m_name = re.search(r"(?m)^\s*versionName\s+'([^']+)'", text)
-              if not m_code or not m_name:
-                  sys.exit(f"无法从 {path} 解析 versionCode / versionName。")
-              return int(m_code.group(1)), m_name.group(1)
-
-          phone_cur_code, phone_cur_ver = read_gradle_version("android/app/build.gradle")
-          watch_cur_code, watch_cur_ver = read_gradle_version("android/watch/build.gradle")
-          band_manifest = json.loads(Path("band/src/manifest.json").read_text(encoding="utf-8"))
-          lite_ver = json.loads(Path("band/lite-version.json").read_text(encoding="utf-8"))
-          vivo_manifest = json.loads(Path("vivo/watch/src/manifest.json").read_text(encoding="utf-8"))
-
-          wear_cur_code = max(watch_cur_code, int(band_manifest["versionCode"]), int(lite_ver["versionCode"]))
-          wear_cur_ver = band_manifest["versionName"]
-          vivo_cur_code = int(vivo_manifest["versionCode"])
-          vivo_cur_ver = vivo_manifest["versionName"]
-
-          def resolve_code(raw: str, current: int, label: str) -> int:
-              raw = raw.strip()
-              if not raw:
-                  return current + 1
-              if not re.fullmatch(r"\d+", raw):
-                  sys.exit(f"{label}_version_code 必须为正整数，当前输入：{raw}")
-              val = int(raw)
-              if val <= current:
-                  sys.exit(f"{label}_version_code ({val}) 必须严格大于当前值 ({current})。")
-              return val
-
-          phone_next = resolve_code(os.environ["INPUT_PHONE_CODE"], phone_cur_code, "phone")
-          wear_next = resolve_code(os.environ["INPUT_WEAR_CODE"], wear_cur_code, "wear")
-          vivo_next = resolve_code(os.environ["INPUT_VIVO_CODE"], vivo_cur_code, "vivo")
-
-          raw_packs = " ".join(os.environ["INPUT_BRAND_PACKS"].split())
-          min_phone_raw = os.environ["INPUT_MIN_PHONE_CODE"].strip()
-          if min_phone_raw and not re.fullmatch(r"\d+", min_phone_raw):
-              sys.exit(f"min_phone_version_code 必须为正整数，当前输入：{min_phone_raw}")
-          run_sign_bp = False
-          if raw_packs:
-              for fname in raw_packs.split():
-                  if "/" in fname or ".." in fname or not fname.endswith(".json"):
-                      sys.exit(f"brand_packs 仅接受 brand-packs/ 下的 *.json 文件名，无效项：{fname}")
-                  if not (Path("brand-packs") / fname).is_file():
-                      sys.exit(f"brand-packs/{fname} 不存在，无法调用 sign-brand-pack.yml。")
-              if os.environ["HAS_BRANDPACK_KEY"] != "true":
-                  msg = "已指定 brand_packs，但未检测到 BRANDPACK_SIGN_KEY_PEM Secret。"
-                  if dry_run:
-                      print(f"::warning::{msg} (dry_run 模式仅提示)")
-                  else:
-                      sys.exit(msg)
-              else:
-                  run_sign_bp = True
-
-          repo = os.environ["GITHUB_REPOSITORY"]
-          tag_conflicts = []
-          for ch in channels:
-              tag = f"{ch}-v{version}"
-              rc = subprocess.run(
-                  ["gh", "release", "view", tag, "--repo", repo],
-                  stdout=subprocess.DEVNULL,
-                  stderr=subprocess.DEVNULL,
-              ).returncode
-              if rc == 0:
-                  tag_conflicts.append(tag)
-          if tag_conflicts:
-              msg = f"以下 GitHub Release 标签已存在：{', '.join(tag_conflicts)}"
-              if dry_run:
-                  print(f"::warning::{msg} (dry_run 模式仅提示)")
-              else:
-                  sys.exit(msg)
-
-          if "vivo" in channels and os.environ["HAS_VIVO_CREDS"] != "true":
-              msg = "已选择 vivo 通道，但未检测到完整的 VIVO_SIGN_CERT_PEM / VIVO_SIGN_PRIVATE_PEM Secrets。"
-              if dry_run:
-                  print(f"::warning::{msg} (dry_run 模式仅提示)")
-              else:
-                  sys.exit(msg)
-
-          out_path = os.environ["GITHUB_OUTPUT"]
-          with open(out_path, "a", encoding="utf-8") as fh:
-              fh.write(f"version={version}\n")
-              fh.write(f"channels_csv={','.join(channels)}\n")
-              fh.write(f"run_phone={'true' if 'phone' in channels else 'false'}\n")
-              fh.write(f"run_wear={'true' if 'wear' in channels else 'false'}\n")
-              fh.write(f"run_vivo={'true' if 'vivo' in channels else 'false'}\n")
-              fh.write(f"phone_code={phone_next}\n")
-              fh.write(f"wear_code={wear_next}\n")
-              fh.write(f"vivo_code={vivo_next}\n")
-              fh.write(f"run_sign_brand_packs={'true' if run_sign_bp else 'false'}\n")
-              fh.write(f"brand_packs={raw_packs}\n")
-
-          if run_sign_bp:
-              bp_note = f"将复用 `sign-brand-pack.yml`（`mode=artifact`, `BRANDPACK_SIGN_KEY_PEM`, kid `50d365f3cdc03364`）签发 `{raw_packs}`，并与升号改动**原子合入同一发版 PR `release/v{version}`**"
-              if min_phone_raw:
-                  bp_note += f"（`min_phone_version_code={min_phone_raw}`）"
-          elif os.environ["HAS_BRANDPACK_KEY"] == "true":
-              bp_note = "已检测到 `BRANDPACK_SIGN_KEY_PEM`（kid `50d365f3cdc03364`）；未传入 `brand_packs`，本次跳过调用 `sign-brand-pack.yml`。"
-          else:
-              bp_note = "未检测到 `BRANDPACK_SIGN_KEY_PEM`；已复用 `sign-brand-pack.yml` 接口，本次跳过。"
-
-          rows = []
-          if "phone" in channels:
-              rows.append(f"| phone | `{phone_cur_ver}` ({phone_cur_code}) | `{version}` ({phone_next}) | `phone-v{version}` | `publish-release.yml` (APK v3.1 双签) |")
-          if "wear" in channels:
-              rows.append(f"| wear | `{wear_cur_ver}` ({wear_cur_code}) | `{version}` ({wear_next}) | `wear-v{version}` | `publish-release.yml` |")
-          if "vivo" in channels:
-              rows.append(f"| vivo | `{vivo_cur_ver}` ({vivo_cur_code}) | `{version}` ({vivo_next}) | `vivo-v{version}` | `scripts/build-vivo-watch.sh` (`--prerelease` 隔离) |")
-
-          summary = [
-              "## Release Train 编排计划",
-              "",
-              f"- **模式**：`{'DRY RUN（仅演练预览，不修改仓库/不发版）' if dry_run else 'LIVE（真实发车）'}`",
-              f"- **目标版本**：`{version}`",
-              f"- **执行通道（严格顺序）**：`{', '.join(channels)}`",
-              f"- **分支保护兼容**：发版改动通过 `release/v{version}` PR 合入 `main`（等待 `build` 通过后合并）",
-              f"- **品牌包签名（复用 PR #215）**：{bp_note}",
-              f"- **标签冲突**：`{', '.join(tag_conflicts) if tag_conflicts else '无'}`",
-              "",
-              "| 通道 | 当前版本 | 目标版本 | Release Tag | 执行方式 |",
-              "| :--- | :--- | :--- | :--- | :--- |",
-              *rows,
-              "",
-              "- 后续步骤：选定通道全部完成后触发 `release-cf.yml` 双站同步，并核验 `latest.json`、`updates/latest.json`、`vivo/latest.json`、`api/releases`、`catalog.json`（确认零 `vivo`/`.brandpack` 泄漏进主 `latest.json`）。",
-          ]
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as sf:
-              sf.write("\n".join(summary) + "\n")
-          PY
+          EXISTING_TAGS="$(gh release list --repo "${GITHUB_REPOSITORY}" --limit 100 --json tagName --jq '.[].tagName' | tr '\n' ' ' || true)"
+          EXISTING_TAGS="${EXISTING_TAGS}" node scripts/lib/release-plan.mjs plan
 
   sign-brand-packs:
     name: Sign Brand Packs (Artifact Mode)
@@ -636,6 +497,16 @@ jobs:
           echo "Watching release-cf.yml run ${RUN_ID}..."
           gh run watch "${RUN_ID}" --repo "${GITHUB_REPOSITORY}" --exit-status
 
+      - name: Checkout main for verification module
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Verify live manifests and channel isolation
         shell: bash
         env:
@@ -643,72 +514,4 @@ jobs:
           RUN_VIVO: ${{ needs.preflight.outputs.run_vivo }}
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import json, os, sys, urllib.request
-
-          checks = [
-              ("main latest.json", "https://car.otrong.com/latest.json", True),
-              ("updates latest.json", "https://car.otrong.com/updates/latest.json", True),
-              ("vivo latest.json", "https://car.otrong.com/vivo/latest.json", False),
-              ("website api/releases", "https://otrong.com/api/releases", False),
-              ("brand catalog.json", "https://otrong.com/brands/catalog.json", False),
-          ]
-          ua = "pocket-car-control-release-train/1.0"
-          errors = []
-          summary_lines = ["## 线上同步与隔离核验结果", "", "| 端点 | HTTP | JSON 校验 | 隔离/版本备注 |", "| :--- | :--- | :--- | :--- |"]
-          target_ver = os.environ["TARGET_VERSION"]
-          run_vivo = os.environ["RUN_VIVO"] == "true"
-
-          for name, url, forbid_leak in checks:
-              req = urllib.request.Request(url, headers={"User-Agent": ua})
-              try:
-                  with urllib.request.urlopen(req, timeout=20) as resp:
-                      status = resp.status
-                      raw = resp.read().decode("utf-8")
-              except Exception as exc:
-                  errors.append(f"{name} ({url}) 请求失败：{exc}")
-                  summary_lines.append(f"| {name} | FAIL | - | {exc} |")
-                  continue
-              try:
-                  parsed = json.loads(raw)
-              except Exception as exc:
-                  errors.append(f"{name} JSON 解析失败：{exc}")
-                  summary_lines.append(f"| {name} | {status} | FAIL | 无效 JSON |")
-                  continue
-              note = "OK"
-              if forbid_leak:
-                  lower = raw.lower()
-                  leaks = []
-                  if "vivo" in lower:
-                      leaks.append("vivo")
-                  if ".brandpack" in lower:
-                      leaks.append(".brandpack")
-                  if leaks:
-                      errors.append(f"{name} 检测到隔离泄漏：{leaks}")
-                      note = f"泄漏警告: {', '.join(leaks)}"
-                  else:
-                      note = "零 vivo / .brandpack 泄漏"
-              elif name == "vivo latest.json" and run_vivo:
-                  got_ver = str(parsed.get("version") or parsed.get("versionName") or "")
-                  if target_ver and got_ver and got_ver != target_ver:
-                      note = f"线上版本 `{got_ver}`（目标 `{target_ver}`，可能存在 CDN 缓存）"
-                  else:
-                      note = f"version={got_ver or 'n/a'}"
-              # Freshness: root/updates latest must carry the target version.
-              if name in ("main latest.json", "updates latest.json") and target_ver:
-                  if target_ver not in raw:
-                      errors.append(f"{name} 版本不新鲜：未包含目标版本 {target_ver}")
-                      note = f"版本不新鲜（目标 {target_ver}）"
-                  else:
-                      note += f"；含目标版本 {target_ver}"
-              summary_lines.append(f"| {name} | {status} | OK | {note} |")
-
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as sf:
-              sf.write("\n".join(summary_lines) + "\n")
-
-          if errors:
-              for e in errors:
-                  print(f"::error::{e}")
-              sys.exit(1)
-          print("All live verification checks passed.")
-          PY
+          node scripts/lib/release-plan.mjs verify-manifests

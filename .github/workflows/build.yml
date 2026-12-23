@@ -123,6 +123,9 @@ jobs:
               Write-Warning "Installer APK fingerprint check did not match 2C:0B:5F:63 prefix."
             }
           }
+      - name: Run release plan & validation unit tests
+        shell: bash
+        run: node --test scripts/test-release-plan.mjs
       - name: Check brand pack downloads locally
         shell: pwsh
         run: ./scripts/test-brand-pack-downloads.ps1
