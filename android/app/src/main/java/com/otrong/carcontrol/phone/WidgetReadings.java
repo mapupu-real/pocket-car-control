@@ -56,7 +56,7 @@ final class WidgetReadings {
         String text = raw.replace('\u00a0', ' ').trim();
         if (text.isEmpty() || PLACEHOLDER_RANGE.matcher(text).find()) return new Distance("", "");
         Matcher matcher = RANGE.matcher(text);
-        if (!matcher.find()) return new Distance("", "");
+        if (!matcher.find() || isPrecededByMinusSign(text, matcher.start())) return new Distance("", "");
         String digits = matcher.group(1).replace(",", "");
         if (matcher.find()) return new Distance("", "");
         return new Distance(digits, "km");
@@ -71,10 +71,20 @@ final class WidgetReadings {
         String text = raw.replace('\u00a0', ' ').trim();
         if (text.isEmpty() || PLACEHOLDER_PERCENT.matcher(text).find()) return null;
         Matcher matcher = PERCENT.matcher(text);
-        if (!matcher.find()) return null;
+        if (!matcher.find() || isPrecededByMinusSign(text, matcher.start())) return null;
         int pct = Integer.parseInt(matcher.group(1));
         if (matcher.find()) return null;
         return pct >= 0 && pct <= 100 ? pct : null;
+    }
+
+    private static boolean isPrecededByMinusSign(String text, int matchStart) {
+        int idx = matchStart - 1;
+        while (idx >= 0 && Character.isWhitespace(text.charAt(idx))) {
+            idx--;
+        }
+        if (idx < 0) return false;
+        char ch = text.charAt(idx);
+        return ch == '-' || ch == '−';
     }
 
     static long parseTimestamp(String updateLabel, long receivedAt, ZoneId zone) {

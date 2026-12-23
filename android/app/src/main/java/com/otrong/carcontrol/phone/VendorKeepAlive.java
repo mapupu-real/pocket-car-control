@@ -10,6 +10,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
@@ -193,6 +194,52 @@ final class VendorKeepAlive {
         return power != null && power.isIgnoringBatteryOptimizations(context.getPackageName());
     }
 
+    static boolean isInstalledPackageBatteryRestricted(Context context, String packageName) {
+        if (context == null || packageName == null) return false;
+        String pkg = packageName.trim();
+        if (pkg.isEmpty()) return false;
+        try {
+            PackageManager pm = context.getPackageManager();
+            if (pm == null) return false;
+            pm.getPackageInfo(pkg, 0);
+            PowerManager power = context.getSystemService(PowerManager.class);
+            return power != null && !power.isIgnoringBatteryOptimizations(pkg);
+        } catch (PackageManager.NameNotFoundException | RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    static boolean shouldShowOfficialAppBatteryHint(boolean featureActive,
+                                                    boolean armed,
+                                                    boolean readOnly,
+                                                    boolean officialBatteryRestricted) {
+        return featureActive && armed && !readOnly && officialBatteryRestricted;
+    }
+
+    static String officialAppBatteryRestrictedHintLabel(String appName) {
+        String safeName = (appName == null || appName.trim().isEmpty()) ? "官方车控 App" : appName.trim();
+        return "「" + safeName + "」省电受限（锁屏控车易失败）· 点击设置";
+    }
+
+    static String officialAppKeepAliveGuideMessage(String appName, RomFamily rom) {
+        String safeName = (appName == null || appName.trim().isEmpty()) ? "官方车控 App" : appName.trim();
+        RomFamily family = rom == null ? RomFamily.GENERIC : rom;
+        String romStep = switch (family) {
+            case XIAOMI_HYPEROS -> "开启「自启动」与权限管理中的「后台自启动」，并保持锁屏联网；";
+            case COLOROS -> "开启「自启动」并在耗电管理中开启「完全允许后台行为」；";
+            case VIVO_ORIGINOS -> "开启「自启动」与「允许后台高耗电」；";
+            case HONOR_MAGICOS, HUAWEI_EMUI -> "在「应用启动管理」关闭自动管理，手动开启允许自启动、关联启动与后台活动；";
+            case GENERIC -> "开启「自启动 / 允许后台运行」及锁屏联网权限；";
+        };
+        return "手机锁屏时，Android 系统不会将前台窗口豁免传递给「" + safeName + "」小组件；"
+                + "若「" + safeName + "」后台受限，锁屏状态下通过手环/手表、语音或蓝牙钥匙控车"
+                + "会被拦截后台服务并提示「指令执行失败」（长安启源等小组件连续失败 5 次后还会降级为需亮屏打开官方 App）。"
+                + "\n\n请在「" + safeName + "」应用信息中完成："
+                + "\n1. 省电策略 / 电池用量：设为「无限制」（Android 电池优化设为不优化）；"
+                + "\n2. 厂商后台权限：" + romStep
+                + "\n3. 若已多次锁屏控车失败，请亮屏打开一次「" + safeName + "」或在未锁屏下执行一次控车以恢复后台通道。";
+    }
+
     static String batterySettingsSubtitle(boolean batteryOptimizationExempt, boolean colorOsFamily) {
         return batterySettingsSubtitle(
                 batteryOptimizationExempt,
@@ -362,7 +409,13 @@ final class VendorKeepAlive {
     }
 
     static void openXiaomiPermissionsEditor(Activity activity, Consumer<String> toast) {
-        String pkg = activity.getPackageName();
+        openXiaomiPermissionsEditorForPackage(activity, activity.getPackageName(), "口袋车控", toast);
+    }
+
+    static void openXiaomiPermissionsEditorForPackage(Activity activity, String packageName,
+                                                      String appName, Consumer<String> toast) {
+        String pkg = (packageName == null || packageName.trim().isEmpty())
+                ? activity.getPackageName() : packageName.trim();
         boolean opened = tryLaunchTargets(XIAOMI_PERMISSIONS_TARGETS, target -> {
             try {
                 Intent intent = new Intent("miui.intent.action.APP_PERM_EDITOR")
@@ -375,7 +428,7 @@ final class VendorKeepAlive {
             }
         });
         if (!opened) {
-            openApplicationDetails(activity, toast);
+            openPackageApplicationDetails(activity, pkg, appName, toast);
             toast.accept(XIAOMI_PERMISSIONS_FALLBACK_TOAST);
         }
     }
@@ -391,11 +444,22 @@ final class VendorKeepAlive {
     }
 
     static void openApplicationDetails(Activity activity, Consumer<String> toast) {
-        try {
-            activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", activity.getPackageName(), null)));
-        } catch (ActivityNotFoundException | SecurityException unavailable) {
-            toast.accept("请在系统设置中搜索口袋车控");
+        openPackageApplicationDetails(activity, activity.getPackageName(), "口袋车控", toast);
+    }
+
+    static void openPackageApplicationDetails(Activity activity, String packageName, String appName,
+                                              Consumer<String> toast) {
+        String safeName = (appName == null || appName.trim().isEmpty()) ? "对应应用" : appName.trim();
+        String pkg = packageName == null ? "" : packageName.trim();
+        if (!pkg.isEmpty()) {
+            try {
+                activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", pkg, null)));
+                return;
+            } catch (ActivityNotFoundException | SecurityException unavailable) {
+                // Fall back to system settings prompt.
+            }
         }
+        toast.accept("请在系统设置中搜索" + safeName);
     }
 }

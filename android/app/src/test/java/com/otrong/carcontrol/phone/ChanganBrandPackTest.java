@@ -245,4 +245,31 @@ public final class ChanganBrandPackTest {
                 bars -> 65,
                 now, shanghai, true));
     }
+
+    @Test public void qiyuanRepairsNegativeFuelSentinelTotalAndSurfacesControlFailureBanner() throws Exception {
+        Path qiyuanJson = List.of("../../brand-packs/qiyuan.json", "../brand-packs/qiyuan.json", "brand-packs/qiyuan.json")
+                .stream().map(Path::of).filter(Files::exists).findFirst().orElseThrow();
+        BrandPack qiyuan = BrandPack.parse(new JSONObject(new String(Files.readAllBytes(qiyuanJson), StandardCharsets.UTF_8)));
+        java.time.ZoneId shanghai = java.time.ZoneId.of("Asia/Shanghai");
+        long now = java.time.Instant.parse("2026-12-23T04:42:00Z").toEpochMilli(); // 12:42 +08:00
+
+        // Matches real owner screenshot: total=142 (143 + -1), electric=143 km, fuel=-1 km, control_state=指令执行失败
+        var texts = new java.util.HashMap<String, String>();
+        texts.put("tv_car_name", "我的爱车");
+        texts.put("tv_remaining_distance", "142");
+        texts.put("tv_remaining_power", "143 km");
+        texts.put("tv_remaining_fuel", "-1 km");
+        texts.put("widget_tv_control_state", "指令执行失败");
+        texts.put("tv_update", "更新于 12.23 12:41");
+        var visible = java.util.Set.of("layout_content", "layout_distance2", "widget_tv_control_state");
+        VehicleStatus status = qiyuan.read(
+                k -> texts.getOrDefault(k, ""),
+                visible::contains,
+                bars -> null,
+                now, shanghai, true);
+        assertEquals(Integer.valueOf(143), status.totalKm());
+        assertEquals(Integer.valueOf(143), status.electricKm());
+        assertNull(status.fuelKm());
+        assertEquals("指令执行失败", status.motion());
+    }
 }

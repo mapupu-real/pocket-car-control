@@ -160,6 +160,17 @@ public final class WidgetReadingsTest {
         assertEquals(VehicleStatus.EMPTY, tenMinAhead);
     }
 
+    @Test public void embeddedExtractorsRejectNegativeNumericSentinels() {
+        assertNull(WidgetReadings.extractEmbeddedKilometers("-1 km").kilometers());
+        assertNull(WidgetReadings.extractEmbeddedKilometers("续航 - 1 km").kilometers());
+        assertNull(WidgetReadings.extractEmbeddedKilometers("−12km").kilometers());
+        assertEquals(Integer.valueOf(143), WidgetReadings.extractEmbeddedKilometers("电量 80% 143 km").kilometers());
+
+        assertNull(WidgetReadings.extractEmbeddedPercent("-1%"));
+        assertNull(WidgetReadings.extractEmbeddedPercent("电量 - 5 %"));
+        assertEquals(Integer.valueOf(85), WidgetReadings.extractEmbeddedPercent("电量 85% 452km"));
+    }
+
     private static WidgetReadings.Distance distance(String value, String unit) {
         return new WidgetReadings.Distance(value, unit);
     }

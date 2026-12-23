@@ -370,6 +370,9 @@ final class BluetoothKeyPanelController {
         ui.add(informationContent, status, 6);
         information.addView(informationContent, new ScrollView.LayoutParams(-1, -2));
         ui.add(card, information, 4);
+        Button officialAppKeepAliveHint = ui.button("", this::showOfficialAppKeepAliveGuide);
+        officialAppKeepAliveHint.setVisibility(View.GONE);
+        ui.add(card, officialAppKeepAliveHint, 8);
         LinearLayout switches = ui.column();
         switches.setPadding(ui.dp(12), ui.dp(2), ui.dp(12), ui.dp(2));
         ui.bindSurface(switches, PhoneUiKit.CONTROL, 14);
@@ -457,6 +460,18 @@ final class BluetoothKeyPanelController {
                 disclosure.setTooltipText(disclosureLabel);
             }
             information.setVisibility(!collapsed && (bound || !detail.isEmpty()) ? View.VISIBLE : View.GONE);
+            String officialAppName = app.brand.appName.isEmpty() ? app.brand.name : app.brand.appName;
+            boolean showOfficialHint = VendorKeepAlive.shouldShowOfficialAppBatteryHint(
+                    bound && (monitoring || unlockOn || lockOn),
+                    app.isArmed(),
+                    app.brand.readOnly(),
+                    VendorKeepAlive.isInstalledPackageBatteryRestricted(activity, app.brand.packageName));
+            if (showOfficialHint) {
+                officialAppKeepAliveHint.setText(VendorKeepAlive.officialAppBatteryRestrictedHintLabel(officialAppName));
+                officialAppKeepAliveHint.setVisibility(View.VISIBLE);
+            } else {
+                officialAppKeepAliveHint.setVisibility(View.GONE);
+            }
             keyIdentity.setVisibility(bound ? View.VISIBLE : View.GONE);
             if (bound) updateKeyText(keyIdentity, content.identity());
             updateKeyText(status, detail);
@@ -527,6 +542,28 @@ final class BluetoothKeyPanelController {
             if (!reason.isEmpty()) return "已暂停 · " + reason;
         }
         return "监测中 · " + scan.label;
+    }
+
+    private void showOfficialAppKeepAliveGuide() {
+        String officialAppName = app.brand.appName.isEmpty() ? app.brand.name : app.brand.appName;
+        String pkg = app.brand.packageName;
+        VendorKeepAlive.RomFamily rom = VendorKeepAlive.currentRomFamily();
+        AlertDialog.Builder builder = dialogs.builder()
+                .setTitle("「" + officialAppName + "」锁屏后台权限")
+                .setMessage(VendorKeepAlive.officialAppKeepAliveGuideMessage(officialAppName, rom))
+                .setNegativeButton("返回", null)
+                .setPositiveButton("打开「" + officialAppName + "」应用信息",
+                        (dialog, which) -> VendorKeepAlive.openPackageApplicationDetails(
+                                activity, pkg, officialAppName, host::toast));
+        if (rom == VendorKeepAlive.RomFamily.XIAOMI_HYPEROS && pkg != null && !pkg.trim().isEmpty()) {
+            builder.setNeutralButton("澎湃权限设置",
+                    (dialog, which) -> VendorKeepAlive.openXiaomiPermissionsEditorForPackage(
+                            activity, pkg, officialAppName, host::toast));
+        } else {
+            builder.setNeutralButton("电池优化列表",
+                    (dialog, which) -> VendorKeepAlive.openBatteryOptimizationSettings(activity, host::toast));
+        }
+        builder.show();
     }
 
     private static void updateKeyText(TextView view, String next) {

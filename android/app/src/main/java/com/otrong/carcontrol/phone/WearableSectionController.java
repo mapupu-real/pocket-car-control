@@ -79,6 +79,7 @@ final class WearableSectionController {
     private Button connection;
     private Button notificationKeepAliveHint;
     private Button batteryKeepAliveHint;
+    private Button officialAppKeepAliveHint;
     private Button authorize;
     private Button blueOsWatchButton;
     private TextView blueOsWatchStatus;
@@ -216,6 +217,10 @@ final class WearableSectionController {
         batteryKeepAliveHint = ui.button(BATTERY_RESTRICTION_HINT_LABEL, showBatteryGuide);
         batteryKeepAliveHint.setVisibility(View.GONE);
         ui.add(bandPanel, batteryKeepAliveHint, 8);
+
+        officialAppKeepAliveHint = ui.button("", this::showOfficialAppKeepAliveGuide);
+        officialAppKeepAliveHint.setVisibility(View.GONE);
+        ui.add(bandPanel, officialAppKeepAliveHint, 8);
 
         // 3. Streamlined 2x2 Bento Grid (Theme + Dial Studio / Interaction + Device Management)
         bentoRow1 = ui.row();
@@ -498,6 +503,18 @@ final class WearableSectionController {
             batteryKeepAliveHint.setVisibility(View.VISIBLE);
         } else {
             batteryKeepAliveHint.setVisibility(View.GONE);
+        }
+        String officialAppName = app.brand.appName.isEmpty() ? app.brand.name : app.brand.appName;
+        boolean showOfficialHint = VendorKeepAlive.shouldShowOfficialAppBatteryHint(
+                wearActive,
+                app.isArmed(),
+                app.brand.readOnly(),
+                VendorKeepAlive.isInstalledPackageBatteryRestricted(activity, app.brand.packageName));
+        if (showOfficialHint) {
+            officialAppKeepAliveHint.setText(VendorKeepAlive.officialAppBatteryRestrictedHintLabel(officialAppName));
+            officialAppKeepAliveHint.setVisibility(View.VISIBLE);
+        } else {
+            officialAppKeepAliveHint.setVisibility(View.GONE);
         }
 
         // Bento Row 1: Theme + Dial Studio
@@ -914,6 +931,12 @@ final class WearableSectionController {
         Button notifBtn = ui.button(VendorKeepAlive.FOREGROUND_NOTIFICATION_HINT_LABEL,
                 () -> VendorKeepAlive.openAppNotificationSettings(activity, toast));
         ui.add(keepAliveCard, notifBtn, 8);
+        Button officialAppBtn = ui.button("", () -> {
+            if (holder[0] != null) holder[0].dismiss();
+            showOfficialAppKeepAliveGuide();
+        });
+        officialAppBtn.setVisibility(View.GONE);
+        ui.add(keepAliveCard, officialAppBtn, 8);
         ui.add(root, keepAliveCard, 8);
 
         Runnable syncModal = () -> {
@@ -992,6 +1015,19 @@ final class WearableSectionController {
                     : "当前省电策略可能限制锁屏后台蓝牙，建议将电池策略设为「无限制」。");
             batteryGuideBtn.setActivated(!batteryExempt);
             notifBtn.setVisibility(notifBlocked ? View.VISIBLE : View.GONE);
+            String modalOfficialName = app.brand.appName.isEmpty() ? app.brand.name : app.brand.appName;
+            boolean modalOfficialRestricted = VendorKeepAlive.shouldShowOfficialAppBatteryHint(
+                    running || app.wearServiceEnabled(),
+                    app.isArmed(),
+                    app.brand.readOnly(),
+                    VendorKeepAlive.isInstalledPackageBatteryRestricted(activity, app.brand.packageName));
+            if (modalOfficialRestricted) {
+                officialAppBtn.setText(VendorKeepAlive.officialAppBatteryRestrictedHintLabel(modalOfficialName));
+                officialAppBtn.setActivated(true);
+                officialAppBtn.setVisibility(View.VISIBLE);
+            } else {
+                officialAppBtn.setVisibility(View.GONE);
+            }
         };
         syncModal.run();
         activeDialogRefresh = syncModal;
@@ -1005,6 +1041,28 @@ final class WearableSectionController {
         dialog.setOnDismissListener(d -> {
             if (activeDialogRefresh == syncModal) activeDialogRefresh = null;
         });
+    }
+
+    private void showOfficialAppKeepAliveGuide() {
+        String officialAppName = app.brand.appName.isEmpty() ? app.brand.name : app.brand.appName;
+        String pkg = app.brand.packageName;
+        VendorKeepAlive.RomFamily rom = VendorKeepAlive.currentRomFamily();
+        AlertDialog.Builder builder = dialogs.builder()
+                .setTitle("「" + officialAppName + "」锁屏后台权限")
+                .setMessage(VendorKeepAlive.officialAppKeepAliveGuideMessage(officialAppName, rom))
+                .setNegativeButton("返回", null)
+                .setPositiveButton("打开「" + officialAppName + "」应用信息",
+                        (dialog, which) -> VendorKeepAlive.openPackageApplicationDetails(
+                                activity, pkg, officialAppName, toast));
+        if (rom == VendorKeepAlive.RomFamily.XIAOMI_HYPEROS && pkg != null && !pkg.trim().isEmpty()) {
+            builder.setNeutralButton("澎湃权限设置",
+                    (dialog, which) -> VendorKeepAlive.openXiaomiPermissionsEditorForPackage(
+                            activity, pkg, officialAppName, toast));
+        } else {
+            builder.setNeutralButton("电池优化列表",
+                    (dialog, which) -> VendorKeepAlive.openBatteryOptimizationSettings(activity, toast));
+        }
+        builder.show();
     }
 
     private LinearLayout buildDialogSectionCard() {

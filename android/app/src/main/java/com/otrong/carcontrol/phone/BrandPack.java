@@ -545,6 +545,14 @@ record BrandPack(String id, String name, int version, String packageName, String
                 electricDistance = units("", "");
             }
         }
+        Integer parsedTotalKm = totalDistance.kilometers();
+        Integer parsedElectricKm = electricDistance.kilometers();
+        if (parsedTotalKm != null && parsedElectricKm != null
+                && parsedTotalKm < parsedElectricKm
+                && fuelDistance.kilometers() == null
+                && hasNegativeNumberToken(rawFuel)) {
+            totalDistance = electricDistance;
+        }
         var reading = WidgetReadings.parse(totalDistance,
                 new WidgetReadings.Energy(electricDistance, electricPercent),
                 new WidgetReadings.Energy(fuelDistance, fuelPercent), detail, stamp, now, zone);
@@ -672,6 +680,10 @@ record BrandPack(String id, String name, int version, String packageName, String
             if (paired != null && !paired.trim().isEmpty()) return paired;
         }
         return firstText(text, unitKeys);
+    }
+
+    private static boolean hasNegativeNumberToken(String raw) {
+        return raw != null && raw.trim().matches("[-−]\\s*\\d+.*");
     }
 
     private static WidgetReadings.Distance units(String text, String unit) {
