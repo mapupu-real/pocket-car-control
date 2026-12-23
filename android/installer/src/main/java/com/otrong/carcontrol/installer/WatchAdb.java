@@ -11,16 +11,27 @@ import java.nio.charset.StandardCharsets;
 import java.security.PrivateKey;
 import java.security.cert.Certificate;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import io.github.muntashirakon.adb.AbsAdbConnectionManager;
+import io.github.muntashirakon.adb.AdbAuthenticationFailedException;
 import io.github.muntashirakon.adb.AdbPairingRequiredException;
 import io.github.muntashirakon.adb.AdbStream;
 
 final class WatchAdb extends AbsAdbConnectionManager {
+    static final int LEGACY_ADB_PORT = 5555;
     private static final String WATCH_FEATURE = "feature:android.hardware.type.watch";
+    private static final Pattern KNOWN_WATCH_MODEL = Pattern.compile(
+            "^(?:m2501w1"
+                    + "|xiaomi\\s*watch\\s*[256](?:\\s*(?:pro|esim))?"
+                    + "|huawei\\s*watch\\s*[34](?:\\s*pro(?:\\s*new|\\s*space\\s*edition)?)?(?:[-_\\s][0-9a-z]+)?"
+                    + "|(?:gll|arc|lna)-(?:al|lx)[0-9a-z]+"
+                    + "|mds-al(?:00|10)"
+                    + "|wds-al00)$",
+            Pattern.CASE_INSENSITIVE);
     private static final int CHUNK_SIZE = 32 * 1024;
     private static final int MAX_REPLY_SIZE = 64 * 1024;
     private static final String WATCH_PACKAGE = InstallTarget.WATCH.packageName;
@@ -40,12 +51,26 @@ final class WatchAdb extends AbsAdbConnectionManager {
 
     @Override protected PrivateKey getPrivateKey() { return identity.key(); }
     @Override protected Certificate getCertificate() { return identity.certificate(); }
-    @Override protected String getDeviceName() { return "Galaxy Wear Installer"; }
+    @Override protected String getDeviceName() { return "Pocket Car Control Installer"; }
 
     Result install(String ip, int port, byte[] apk, int versionCode, BandProtocol.Progress progress)
             throws Exception {
-        progress.report("正在连接手表的无线调试端口", -1);
-        String model = connectWatch(ip, port);
+        return install(ip, port, port == LEGACY_ADB_PORT, apk, versionCode, progress);
+    }
+
+    Result install(String ip, int port, boolean allowScreenAuthorization, byte[] apk, int versionCode,
+                   BandProtocol.Progress progress) throws Exception {
+        boolean legacyPrompt = allowScreenAuthorization || port == LEGACY_ADB_PORT;
+        if (legacyPrompt) {
+            setThrowOnUnauthorised(false);
+            setTimeout(35, TimeUnit.SECONDS);
+            progress.report("正在连接手表无线调试（首次连接请在手表屏幕点击允许调试）", -1);
+        } else {
+            setThrowOnUnauthorised(true);
+            setTimeout(20, TimeUnit.SECONDS);
+            progress.report("正在连接手表的无线调试端口", -1);
+        }
+        String model = connectWatch(ip, port, legacyPrompt);
 
         progress.report("正在发送手表 APK", 0);
         String response;
@@ -73,8 +98,9 @@ final class WatchAdb extends AbsAdbConnectionManager {
     }
 
     AppUpdate.Installed readInstalled(String ip, int port) throws Exception {
+        setThrowOnUnauthorised(true);
         setTimeout(5, TimeUnit.SECONDS);
-        connectWatch(ip, port);
+        connectWatch(ip, port, false);
         long code = installedCode(command(LIST_APP));
         if (code == 0) return null;
         String name = command("dumpsys package " + WATCH_PACKAGE
@@ -84,15 +110,26 @@ final class WatchAdb extends AbsAdbConnectionManager {
         return new AppUpdate.Installed(version, code);
     }
 
-    private String connectWatch(String ip, int port) throws Exception {
+    private String connectWatch(String ip, int port, boolean legacyPrompt) throws Exception {
         try {
-            if (!connect(ip, port)) throw new InstallFailure("连接手表超时，请核对无线调试连接端口");
+            if (!connect(ip, port)) {
+                throw new InstallFailure(legacyPrompt
+                        ? "等待手表授权超时，请在手表屏幕勾选「始终允许」并点确定后重试"
+                        : "连接手表超时，请核对无线调试连接端口");
+            }
         } catch (AdbPairingRequiredException pairing) {
             throw new InstallFailure("请先在手表上完成无线调试配对", pairing);
+        } catch (AdbAuthenticationFailedException unauthorised) {
+            throw new InstallFailure(legacyPrompt
+                    ? "手表未通过调试授权，请在手表屏幕点击允许调试后重试"
+                    : "手表尚未授权本手机，请先在「1. 首次配对」完成 6 位码配对", unauthorised);
         }
         String model = command("getprop ro.product.model").trim();
+        String characteristics = command("getprop ro.build.characteristics").trim();
         String features = command("pm list features");
-        if (!isWatch(model, features)) throw new InstallFailure("连接的设备未被识别为 Android 手表");
+        if (!isWatch(model, characteristics, features)) {
+            throw new InstallFailure("连接的设备未被识别为支持安装 APK 的智能手表");
+        }
         return model;
     }
 
@@ -119,9 +156,23 @@ final class WatchAdb extends AbsAdbConnectionManager {
     }
 
     static boolean isWatch(String model, String featureList) {
-        return model.equalsIgnoreCase("M2501W1") || model.equalsIgnoreCase("Xiaomi Watch 5")
-                || model.equalsIgnoreCase("Xiaomi Watch 6")
-                || Arrays.asList(featureList.replace("\r", "").split("\n")).contains(WATCH_FEATURE);
+        return isWatch(model, "", featureList);
+    }
+
+    static boolean isWatch(String model, String characteristics, String featureList) {
+        String cleanModel = model == null ? "" : model.trim();
+        if (!cleanModel.isEmpty() && KNOWN_WATCH_MODEL.matcher(cleanModel).matches()) {
+            return true;
+        }
+        if (characteristics != null && !characteristics.isEmpty()) {
+            for (String token : characteristics.split("[,\\s]+")) {
+                if ("watch".equalsIgnoreCase(token.trim())) {
+                    return true;
+                }
+            }
+        }
+        if (featureList == null || featureList.isEmpty()) return false;
+        return Arrays.asList(featureList.replace("\r", "").split("\n")).contains(WATCH_FEATURE);
     }
 
     private static String readReply(AdbStream stream) throws IOException {
@@ -136,10 +187,11 @@ final class WatchAdb extends AbsAdbConnectionManager {
     }
 
     static String describeInstallFailure(String response) {
-        if (response.contains("UPDATE_INCOMPATIBLE")) return "安装失败，手表上已有不同签名的同名应用";
-        if (response.contains("VERSION_DOWNGRADE")) return "安装失败，手表上已装应用的版本更高";
-        if (response.contains("INSUFFICIENT_STORAGE")) return "安装失败，手表存储空间不足";
-        if (response.contains("USER_RESTRICTED")) return "安装失败，请查看手表上的系统安装限制";
+        String lower = response == null ? "" : response.toUpperCase(Locale.ROOT);
+        if (lower.contains("UPDATE_INCOMPATIBLE")) return "安装失败，手表上已有不同签名的同名应用";
+        if (lower.contains("VERSION_DOWNGRADE")) return "安装失败，手表上已装应用的版本更高";
+        if (lower.contains("INSUFFICIENT_STORAGE")) return "安装失败，手表存储空间不足";
+        if (lower.contains("USER_RESTRICTED")) return "安装失败，请查看手表上的系统安装限制";
         return "手表未确认安装成功，请在手表上检查应用的安装状态";
     }
 
