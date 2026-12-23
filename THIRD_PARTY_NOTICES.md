@@ -1,6 +1,6 @@
 # 第三方依赖与素材
 
-项目原创源码及 `scripts/generate-assets.ps1` 生成的展示素材采用 Apache-2.0。吉利银河、小米、米家及相关产品名称属于各自权利人的标识，用于描述兼容关系。腕上车控由独立开发者维护。
+项目原创源码及 `scripts/generate-assets.ps1` 生成的展示素材采用 Apache-2.0。吉利银河、小米、米家及相关产品名称属于各自权利人的标识，用于描述兼容关系。口袋车控（穿戴端兼容显示名「腕上车控」）由个人开发者「其乐无穷啊」独立维护，联系邮箱 `zjs215@qq.com`。
 
 | 内容 | 来源与处理 |
 | --- | --- |
@@ -10,7 +10,10 @@
 | JSON-java | 测试依赖，版本 20240303，使用该版本上游许可证 |
 | minstall | 安装助手的手环协议实现参考 0.2.0 版，保留 MIT 许可与版权声明 |
 | libadb-android-bc、Bouncy Castle | 安装助手的无线 ADB 和加密依赖，分别固定 3.5.1 和 1.84。libadb-android-bc 采用上游提供的 Apache-2.0 授权选项，保留组件各自的许可证 |
-| AIoT Toolkit | npm 的 `aiot-toolkit` 2.0.5 及传递依赖，锁文件保留版本、完整性和许可证信息。使用时遵循各包许可证 |
+| AIoT Toolkit | npm 的 `aiot-toolkit` 2.0.5 及传递依赖（小米 Vela 构建期工具，不进入运行时） |
+| Zepp OS Zeus CLI | npm 的 `@zeppos/zeus-cli`（华米 Zepp 构建期工具，不进入运行时） |
+| Cloudflare Workers / D1 | 反馈网关 `feedback.otrong.com` 与官网 API 托管、限流与存储（诊断/快照 Gzip 原文 90 天清理） |
+| 飞书开放平台（bitable/v1） | 反馈网关服务端同步脱敏问题摘要至开发者看板 |
 | 小米 Wearable SDK | 官方通信样例内 `xms-wearable-lib_1.4_release.aar`。源码仓库通过构建脚本从官方源取得并校验，不附带该二进制。当前尚未确认独立再分发授权，公开包含该 SDK 的 APK 前需核对小米许可 |
 | 银河官方卡片 | 通过 Android AppWidgetHost 托管用户已安装 App 提供的 RemoteViews。官方 App、图标、车图和反编译实现由各自权利人持有 |
 | 车企 App 图标 | 来自小米应用商店的[吉利银河](https://app.mi.com/details?id=com.geelygalaxy.customer)、[吉利汽车](https://r.app.xiaomi.com/details?id=com.geely.consumer)、[领克](https://app.mi.com/details?id=com.lynkco.customer)和[极氪](https://r.app.xiaomi.com/details?id=com.zeekrlife.mobile)条目，仅用于标识可连接的官方 App，图标权利归原权利人 |
@@ -29,3 +32,9 @@
 - https://github.com/gradle/gradle
 - https://github.com/junit-team/junit4
 - https://github.com/stleary/JSON-java
+
+## 协议与合规声明
+
+- 用户协议：`android/shared/src/main/assets/legal/terms.md` · https://otrong.com/terms
+- 隐私协议：`android/shared/src/main/assets/legal/privacy.md` · https://otrong.com/privacy
+- 第三方 SDK 清单：`android/shared/src/main/assets/legal/sdk.md` · https://otrong.com/sdk
