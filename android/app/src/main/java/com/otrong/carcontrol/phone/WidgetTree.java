@@ -289,6 +289,9 @@ final class WidgetTree {
         if (root == null || model == null) return null;
         if (!model.isCollectionItem()) {
             View slot = named(root, model.container());
+            if (slot == null && "CHANGAN".equals(config.id) && !model.icon().isEmpty()) {
+                slot = named(root, model.icon());
+            }
             return slot == null ? null : new ResolvedSlot(model, slot, slot, null);
         }
         View col = named(root, model.collection());
