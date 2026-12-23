@@ -31,6 +31,7 @@
 - [上汽大众 v1](svw-v1.brandpack)
 - [五菱汽车 v1](wuling-v1.brandpack)（需跳官方App · 手机解锁态配合语音/快捷磁贴可用）
 - [捷途汽车 v1](jetour-v1.brandpack)
+- [奇瑞QQ v1](cheryqq-v1.brandpack)（需跳官方App · 手机解锁态配合语音/快捷磁贴可用）
 
 旧的 `lixiang.brandpack`、`deepal-v2.brandpack`、`deepal-v3.brandpack`、`changan.brandpack` 仅用于旧版兼容和升级测试，不再进入官网推荐目录。页面和手机品牌资源中心均将上述外置适配包标注为「试用」：模拟卡片验证不能替代登录后的官方回读、实体穿戴通信和车主在安全环境下的实车确认。
 
@@ -267,3 +268,7 @@
 ## 哪吒汽车 v1
 
 官方 App 6.4.3（163，`com.hezhong.nezha`），支持官方 4×2 桌面「无忧车控组件」`com.hezhong.vehicle.appwidget.CarConditionAppWidgetProvider`（布局 `ve_appwidget_layout_car_condition`）；不要绑定无车控按钮的 2×2「能源管家组件」`EnergyHousekeeperAppWidgetProvider` 或「智能寻车组件」`Car360FindAppWidgetProvider`。支持总续航里程（`car_endurance` + `car_endurance_unit`）、纯电/增程电量与油量进度条（`progress_high` / `progress_low`、`oilmass_progress_high` / `oilmass_progress_low`）、实车图片（`iv_vehicle_logo`）及分钟精度更新时间（`tv_update_time`，`M月d日 HH:mm`）回读，并在未绑车覆盖层（`new_car`）可见或 `- -` 占位时自动拦截。底部四固定槽位 `icon_buttons`（`ll_full_lock` / `ll_ac` / `ll_trunk` / `ll_find_car` 对应 `iv_full_lock` / `iv_ac` / `iv_trunk` / `iv_find_car`，前缀 `ve_ic_appwidget_`）精确识别车门（`full_lock_closed` 闭锁 / `full_lock_opened` 开锁）、空调（`ac_closed` / `ac_opened`）、尾门（`trunk_closed` / `trunk_opened`）与寻车（`find_car_closed` / `find_car_opened`）四项车控，接入米家语音（`NETA_EXTERNAL` 共 11 条指令）、OPPO 小布确认页与系统快捷磁贴。官方 App 签名证书 SHA-256 为 `543470b49c4a5c1764ddb1b7082c0a9442718fea3439ad145239c849de060d1b`。（注：官方 6.4.3 使用 360 加固壳，未在静态字节码层验证点击是否前台跳转；如实车点击拉起 App，后续可在 v2 补标 `foregroundLaunch: true`。）
+
+## 奇瑞QQ v1
+
+官方 App 1.0.13（1111261113，`com.chery.app.qq`，签名证书 SHA-256 `22e5ab74e3da9a92688585140936bae3509f820e4eb5c44259f3d2fef901a664`），采用奇瑞 LDK 桌面小组件方案（4×2 `WidgetProviderM` / 布局 `widget_layout_m`，兼容 4×4 `widget_layout_l`；2×2 `widget_layout_s` 无控车按钮请勿绑定）。v1 标记 `foregroundLaunch: true`（需跳官方 App · 手机解锁态配合语音/快捷磁贴可用），支持总续航、油电百分比与进度条、充电状态、告警、车型图及更新时间同步，以及车锁、空调、后备箱/尾门、前备箱、车窗与寻车六项车控；`ctl_lock_off` 为闭锁图标（点击解锁）、`ctl_lock_on` 为开锁图标（点击上锁）。APK 经梆梆加固（`libDexHelper.so`），真车控车点击是否直接触发前台跳转及图标实测哈希待车主在安全条件下验证。

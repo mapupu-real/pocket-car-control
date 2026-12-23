@@ -1,0 +1,140 @@
+{
+  "schema": 2,
+  "id": "CHERYQQ",
+  "name": "奇瑞QQ",
+  "version": 1,
+  "minPhoneVersionCode": 203,
+  "officialVersionName": "1.0.13",
+  "packageName": "com.chery.app.qq",
+  "provider": "com.chery.ldk.plugin.widget.view.WidgetProviderM",
+  "officialVersion": 1111261113,
+  "certificate": "22e5ab74e3da9a92688585140936bae3509f820e4eb5c44259f3d2fef901a664",
+  "layout": "widget_layout_m",
+  "icon": {
+    "path": "cheryqq/v1/icon.webp",
+    "sha256": "93718396ac69f5293201c1dc4cd4d87ab2838859c78fa3e7e472a1d95305bc47"
+  },
+  "changeNotes": "新增奇瑞QQ 1.0.13 4x2/4x4 快捷车控小组件（WidgetProviderM）试装适配（需跳转官方 App 执行）：支持总续航、油电百分比与进度条、充电状态、告警、车型图与更新时间同步，支持车锁、空调、后备箱、尾门、前备箱、车窗与寻车六项车控、语音与快捷磁贴。",
+  "fields": {
+    "vehicleName": "car_name",
+    "vehicleImage": "iv_car",
+    "login": "ll_nocar",
+    "total": "car_number",
+    "totalUnit": "car_unit",
+    "electric": "car_electric",
+    "battery": "car_electric",
+    "electricBars": [
+      "progress_electric"
+    ],
+    "fuel": "car_oil",
+    "fuelPercent": "car_oil",
+    "fuelBars": [
+      "progress_oil"
+    ],
+    "charge": "charging",
+    "motion": "car_warning",
+    "time": "car_time"
+  },
+  "controls": {
+    "profile": "icon_buttons",
+    "vehicleContainer": "ll_hascar",
+    "alternateLayout": [
+      "widget_layout_l"
+    ],
+    "settings": "car_setting",
+    "refresh": [
+      "ll_update",
+      "car_time"
+    ],
+    "iconPrefix": "ctl_",
+    "timePrecision": "minute",
+    "loading": [
+      "car_time"
+    ],
+    "slots": [
+      {
+        "container": "car_action1",
+        "icon": "car_action1",
+        "progress": "car_pb1"
+      },
+      {
+        "container": "car_action2",
+        "icon": "car_action2",
+        "progress": "car_pb2"
+      },
+      {
+        "container": "car_action3",
+        "icon": "car_action3",
+        "progress": "car_pb3"
+      },
+      {
+        "container": "car_action4",
+        "icon": "car_action4",
+        "progress": "car_pb4"
+      }
+    ],
+    "actions": [
+      {
+        "id": "lock",
+        "label": "车锁",
+        "unlock": [
+          "lock_off"
+        ],
+        "lock": [
+          "lock_on"
+        ]
+      },
+      {
+        "id": "climate",
+        "label": "空调",
+        "open": [
+          "air_off"
+        ],
+        "close": [
+          "air_on"
+        ]
+      },
+      {
+        "id": "trunk",
+        "label": "后备箱",
+        "open": [
+          "trunk_off",
+          "tail_gate_off"
+        ],
+        "close": [
+          "trunk_on",
+          "tail_gate_on"
+        ]
+      },
+      {
+        "id": "li_frunk",
+        "label": "前备箱",
+        "open": [
+          "front_power_trunk_off"
+        ],
+        "close": [
+          "front_power_trunk_on"
+        ]
+      },
+      {
+        "id": "window_open",
+        "label": "车窗",
+        "open": [
+          "window_off"
+        ],
+        "close": [
+          "window_on"
+        ]
+      },
+      {
+        "id": "find",
+        "label": "寻车",
+        "tap": [
+          "find_car_off",
+          "find_car_on"
+        ]
+      }
+    ],
+    "foregroundLaunch": true
+  }
+}
