@@ -124,6 +124,7 @@ public final class MainActivity extends Activity {
     private View settingsPage;
     private boolean settingsOpen;
     private LedgerScreen ledger;
+    private ConfigBackupController configBackup;
     private Runnable ledgerSpacing;
     private Object pageBackCallback;
     private TextView setupStatus;
@@ -172,6 +173,10 @@ public final class MainActivity extends Activity {
         }
         ui = new PhoneUiKit(this, themeStyles);
         ledger = new LedgerScreen(this, themeStyles, dialogs, () -> setLedgerOpen(true), () -> setLedgerOpen(false));
+        configBackup = new ConfigBackupController(this, app, homeDisplay, dialogs, ui, this::toast, () -> {
+            settingsOpen = false;
+            recreate();
+        });
         brandCenter = new BrandCenterUi(this, app, themeStyles, dialogs,
                 this::onBrandCenterOpened, this::onBrandCenterClosed);
         probeSandbox = new WidgetProbeSandbox(this, app, dialogs);
@@ -237,6 +242,9 @@ public final class MainActivity extends Activity {
             @Override public void openPhoneTheme() { wearableSection.openPhoneTheme(); }
             @Override public void openLauncherIcons(Runnable onChanged) { wearableSection.openLauncherIcons(onChanged); }
             @Override public void openLedger() { setLedgerOpen(true); }
+            @Override public void openConfigBackup() {
+                if (configBackup != null) configBackup.showBackupDialog();
+            }
             @Override public void setLedgerEnabled(boolean enabled) { ledger.setEnabled(enabled); }
             @Override public void updateLedgerSpacing() {
                 if (ledgerSpacing != null) ledgerSpacing.run();
@@ -1408,6 +1416,7 @@ public final class MainActivity extends Activity {
         super.onActivityResult(request, resultCode, data);
         if (probeSandbox != null && probeSandbox.onActivityResult(request, resultCode, data)) return;
         if (wearableSection != null && wearableSection.onActivityResult(request, resultCode, data)) return;
+        if (configBackup != null && configBackup.onActivityResult(request, resultCode, data)) return;
         if (ledger.onActivityResult(request, resultCode, data)) return;
         if (request == IMPORT_BRAND_PACK_REQUEST) {
             if (brandCenter != null) brandCenter.handleLocalImportResult(resultCode, data);

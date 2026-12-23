@@ -44,6 +44,7 @@ final class SettingsPageController {
         void openPhoneTheme();
         void openLauncherIcons(Runnable onChanged);
         void openLedger();
+        void openConfigBackup();
         void setLedgerEnabled(boolean enabled);
         void updateLedgerSpacing();
         void onHomeFeatureToggled(HomeFeature feature, boolean checked);
@@ -192,6 +193,8 @@ final class SettingsPageController {
         }
 
         LinearLayout data = ui.addSettingsGroup(fields, "数据管理", 12);
+        ui.addSettingsRow(data, "配置备份与迁移", "导出或恢复品牌配置、表盘外观、钥匙方案与车图",
+                host::openConfigBackup);
         ui.addSettingsRow(data, "账本管理", "查看记录、导入或导出", host::openLedger);
 
         LinearLayout background = ui.addSettingsGroup(fields, "后台运行", 12);

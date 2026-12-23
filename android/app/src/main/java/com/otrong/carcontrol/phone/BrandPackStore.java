@@ -217,6 +217,15 @@ final class BrandPackStore {
         return commit(prepare(input));
     }
 
+    synchronized byte[] readInstalledEnvelope(String id) {
+        if (installed(id) == null) return null;
+        try {
+            return io.read(new File(directory, id + ".json"));
+        } catch (IOException ignored) {
+            return null;
+        }
+    }
+
     static VerifiedPayload verifyEnvelope(byte[] bytes) throws IOException {
         if (bytes == null || bytes.length == 0) throw new IOException("适配包文件为空");
         if (bytes.length > MAX_BYTES) throw new IOException("适配包超过大小限制");
