@@ -176,6 +176,10 @@ final class CarProximityEngine {
         unlockPolicy.cancelReconnectedReturn();
     }
 
+    void migrateReconnectAddress(String newAddress) {
+        reconnectVisit.migrateAddress(newAddress);
+    }
+
     private void clearConnectionApproaches() {
         lateConnection.clear();
         reconnectVisit.clear();
@@ -187,10 +191,12 @@ final class CarProximityEngine {
 
     void resetRangingForAddressChange(long nextRevision, long now, String newAddress) {
         FarEvidence confirmedFar = recentFarForAddressChange(now);
+        ReconnectVisit.AddressChange migratedVisit = (newAddress != null && !newAddress.isEmpty())
+                ? reconnectVisit.snapshotForMigration(newAddress) : null;
         syncSettings(nextRevision, now);
         resetRanging(now);
-        if (newAddress != null && !newAddress.isEmpty()) {
-            reconnectVisit.migrateAddress(newAddress);
+        if (migratedVisit != null) {
+            reconnectVisit.restore(migratedVisit, unlockSelectionRevision);
         }
         if (confirmedFar != null) {
             addressChangeFar = new FarEvidence(confirmedFar.atMs(), confirmedFar.profile(), true);

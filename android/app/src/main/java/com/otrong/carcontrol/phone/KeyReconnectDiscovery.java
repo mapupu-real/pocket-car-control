@@ -8,7 +8,13 @@ final class KeyReconnectDiscovery {
     private long lastSeenAt = -1;
 
     static boolean matchesName(String saved, String advertised) {
-        return !saved.isEmpty() && saved.equalsIgnoreCase(advertised);
+        if (saved == null || advertised == null) return false;
+        String cleanSaved = saved.trim();
+        String cleanAdvertised = advertised.trim();
+        if (cleanSaved.isEmpty() || cleanAdvertised.isEmpty()) return false;
+        if (cleanSaved.equalsIgnoreCase(cleanAdvertised)) return true;
+        return GalaxyKeyPeer.isGenericGeelyAutoName(cleanSaved)
+                && GalaxyKeyPeer.isGenericGeelyAutoName(cleanAdvertised);
     }
 
     boolean observe(String seenAddress, int rssi, long sampleAt, long now) {
@@ -22,6 +28,18 @@ final class KeyReconnectDiscovery {
         }
         lastSeenAt = sampleAt;
         return !candidate(now).isEmpty();
+    }
+
+    boolean observeGenericAuto(String seenAddress, int rssi, long sampleAt, long now) {
+        if (rssi < GalaxyKeyWakePolicy.GENERIC_AUTO_WAKE_DBM || rssi >= 0) return false;
+        return observe(seenAddress, rssi, sampleAt, now);
+    }
+
+    boolean tracksAddress(String seenAddress, long now) {
+        return seenAddress != null && !seenAddress.isEmpty()
+                && address.equalsIgnoreCase(seenAddress)
+                && lastSeenAt >= 0 && lastSeenAt <= now
+                && now - lastSeenAt <= GalaxyProximityPolicy.SAMPLE_AGE_MS;
     }
 
     String candidate(long now) {

@@ -252,7 +252,14 @@ final class GenericKeyBroadcastParser {
             }
         }
         if (profile.matchMode() == GenericKeyProfile.MatchMode.EXACT_NAME && !profile.keyName().isEmpty()) {
-            if (seenKeys.add("name:" + profile.keyName())) {
+            if (GalaxyKeyPeer.isGenericGeelyAutoName(profile.keyName())) {
+                if (seenKeys.add("name:GeelyAuto")) {
+                    specs.add(new FilterSpec(FilterKind.DEVICE_NAME, "GeelyAuto", GenericKeyProfile.NO_MANUFACTURER_ID));
+                }
+                if (seenKeys.add("name:Geely_Auto")) {
+                    specs.add(new FilterSpec(FilterKind.DEVICE_NAME, "Geely_Auto", GenericKeyProfile.NO_MANUFACTURER_ID));
+                }
+            } else if (seenKeys.add("name:" + profile.keyName())) {
                 specs.add(new FilterSpec(FilterKind.DEVICE_NAME, profile.keyName(), GenericKeyProfile.NO_MANUFACTURER_ID));
             }
         }

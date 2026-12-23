@@ -64,6 +64,20 @@ record GalaxyKeyPeer(String address, String name, boolean lowEnergy) {
         return name != null && Names.GALAXY.vehicle.matcher(name.trim()).matches();
     }
 
+    /**
+     * Starwish (吉利星愿) and Panda models broadcast {@code Geely_Auto} while exposing
+     * {@code GeelyAuto} over GATT without a per-vehicle VIN suffix.
+     */
+    static boolean isGenericGeelyAutoName(String name) {
+        if (name == null) return false;
+        String trimmed = name.trim();
+        return "Geely_Auto".equalsIgnoreCase(trimmed) || "GeelyAuto".equalsIgnoreCase(trimmed);
+    }
+
+    static boolean hasRotatableGalaxyName(String name) {
+        return Names.GALAXY.isFullName(name) || isGenericGeelyAutoName(name);
+    }
+
     boolean hasVehicleSuffix() { return Names.GALAXY.specific.matcher(name).matches(); }
 
     boolean matchesFullVehicleName(String savedName) { return Names.GALAXY.fullMatch(savedName, this); }

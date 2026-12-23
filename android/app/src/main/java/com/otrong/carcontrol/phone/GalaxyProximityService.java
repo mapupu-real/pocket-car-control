@@ -415,7 +415,7 @@ public final class GalaxyProximityService extends Service {
             noteWakeFailure(now, "官方 App 未安装、未启用或被系统暂停");
             return;
         }
-        var attempt = GalaxyKeyBridge.wakeOfficialService(this, result);
+        var attempt = GalaxyKeyBridge.wakeOfficialService(this, BrandConfig.GALAXY.packageName, proximity.savedDeviceName(), result);
         wakeBackoff.record(now, attempt.result());
         if (attempt.started()) {
             app.note("已唤醒吉利银河钥匙", "继续保持本车测距，等待靠近解锁或官方自动解锁", false);
@@ -504,9 +504,15 @@ public final class GalaxyProximityService extends Service {
         try {
             long now = SystemClock.elapsedRealtime();
             if (!keyAcl.observe(device.getAddress(), connected, now)) {
+                String peerName = device.getName();
+                boolean unnamedAutoCandidate = (peerName == null || peerName.isBlank())
+                        && (proximity.savedDeviceName().isBlank()
+                                || GalaxyKeyPeer.isGenericGeelyAutoName(proximity.savedDeviceName()));
                 if (connected && !sampleFresh(now)
                         && CarKeyConnections.isGattCompatibleType(device.getType())
-                        && GalaxyKeyPeer.isRecognizedGalaxyVehicleName(device.getName())) {
+                        && (GalaxyKeyPeer.isRecognizedGalaxyVehicleName(peerName)
+                                || reconnectDiscovery.tracksAddress(device.getAddress(), now)
+                                || unnamedAutoCandidate)) {
                     nextWaitingLinkCheckAt = 0;
                     if (callback != null) requestEvaluation();
                 }
@@ -792,7 +798,7 @@ public final class GalaxyProximityService extends Service {
             }
             if (app.washMode.active() && !bound) return;
             if (evaluation.verdict() == VehicleBeaconVerifier.Verdict.DISCOVERY_HINT) {
-                onDiscoveryHint(now);
+                onDiscoveryHint(result, address, sampledAtMs, now);
                 return;
             }
             if (evaluation.verdict() != VehicleBeaconVerifier.Verdict.MATCHED) return;
@@ -837,10 +843,35 @@ public final class GalaxyProximityService extends Service {
         }
     }
 
-    private void onDiscoveryHint(long now) {
+    private void onDiscoveryHint(ScanResult result, String address, long at, long now) {
         boolean waitingForOwnSignal = !sampleFresh(now) && !hasLiveKeyLink()
                 && (connectedRssi == null || !connectedRssi.connected());
         if (discoveryBoost.onDiscoveryHint(now, waitingForOwnSignal, fastScan || scanModePinned)) {
+            requestEvaluation();
+        }
+        if (selected != null && !selected.address().equalsIgnoreCase(address)) {
+            recordGenericAutoReconnectAdvertisement(result, address, at, now);
+        }
+    }
+
+    private void recordGenericAutoReconnectAdvertisement(ScanResult result, String address, long at, long now) {
+        String savedName = proximity.savedDeviceName();
+        if (!savedName.isBlank() && !GalaxyKeyPeer.isGenericGeelyAutoName(savedName)) return;
+        if (keyAcl.recentlyConnected(now) || signatureState() != GalaxyProximity.SignatureState.MATCHED) return;
+        int rssi = result.getRssi();
+        if (rssi < GalaxyKeyWakePolicy.GENERIC_AUTO_WAKE_DBM || rssi >= 0) return;
+        if (!hasLiveKeyLink()) {
+            lastVehicleActivityAtMs = now;
+            lastVehicleScanResult = result;
+            if (canWakeOfficialKey(LocalDateTime.now())
+                    && GalaxyKeyWakePolicy.shouldWakeOnGenericAutoBeacon(
+                            false, false, rssi, lastWakeAttemptAtMs, now)) {
+                wakeOfficialKey(result, now);
+            }
+        }
+        String previousCandidate = reconnectDiscovery.candidate(now);
+        if (reconnectDiscovery.observeGenericAuto(address, rssi, at, now) && !address.equals(previousCandidate)) {
+            nextWaitingLinkCheckAt = 0;
             requestEvaluation();
         }
     }
@@ -848,7 +879,7 @@ public final class GalaxyProximityService extends Service {
     private void recordReconnectAdvertisement(ScanResult result, String address, long at, long now) {
         if (keyAcl.recentlyConnected(now) || signatureState() != GalaxyProximity.SignatureState.MATCHED
                 || (!canWakeOfficialKey(LocalDateTime.now())
-                        && !GalaxyKeyPeer.Names.GALAXY.isFullName(proximity.savedDeviceName()))) {
+                        && !GalaxyKeyPeer.hasRotatableGalaxyName(proximity.savedDeviceName()))) {
             return;
         }
         if (!hasLiveKeyLink()) {
@@ -1346,15 +1377,15 @@ public final class GalaxyProximityService extends Service {
         }
         boolean nameRecoveryAllowed = cardState == GalaxyProximity.SignatureState.MATCHED
                 && hasWakeAuthorization(now.toLocalDateTime());
-        boolean fullNameDiscovery = cardState == GalaxyProximity.SignatureState.MATCHED
-                && GalaxyKeyPeer.Names.GALAXY.isFullName(proximity.savedDeviceName());
+        boolean rotatableNameDiscovery = cardState == GalaxyProximity.SignatureState.MATCHED
+                && GalaxyKeyPeer.hasRotatableGalaxyName(proximity.savedDeviceName());
         if (!nameRecoveryAllowed) {
-            if (!fullNameDiscovery) reconnectDiscovery.clear();
+            if (!rotatableNameDiscovery) reconnectDiscovery.clear();
             GalaxyKeyBridge.unbindKeepAlive(this);
             lastVehicleScanResult = null;
         }
         if ((!sampleFresh(lastEvaluatedAt) || keyAcl.disconnected()) && lastEvaluatedAt >= nextWaitingLinkCheckAt) {
-            checkConnectedKey(unlock, nameRecoveryAllowed, nameRecoveryAllowed || fullNameDiscovery);
+            checkConnectedKey(unlock, nameRecoveryAllowed, nameRecoveryAllowed || rotatableNameDiscovery);
         }
         long evalWall = System.currentTimeMillis();
         boolean inVehiclePresence = hasLiveKeyLink() || keyAcl.recentlyConnected(lastEvaluatedAt)
@@ -1396,7 +1427,7 @@ public final class GalaxyProximityService extends Service {
         boolean homeSuppressed = runtime.arbiter.home();
         boolean desiredFast = !homeSuppressed && (scanModePinned ? fastScan
                 : discoveryBoostActive || !awayIdle && lastEvaluatedAt < fastScanUntil);
-        String reconnectName = (nameRecoveryAllowed || fullNameDiscovery) && !keyAcl.recentlyConnected(lastEvaluatedAt)
+        String reconnectName = (nameRecoveryAllowed || rotatableNameDiscovery) && !keyAcl.recentlyConnected(lastEvaluatedAt)
                 && !connectedRssi.connected() ? proximity.savedDeviceName() : "";
         long scanNow = SystemClock.elapsedRealtime();
         if (scanNeedsStart(desiredFast, homeSuppressed, reconnectName) && nextScanStartAt(scanNow) <= scanNow) {

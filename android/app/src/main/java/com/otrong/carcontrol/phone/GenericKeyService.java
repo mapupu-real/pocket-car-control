@@ -257,6 +257,9 @@ public final class GenericKeyService extends Service {
         runtime.syncCarAudio(this, main, profile.carAudioAddress(), this::scheduleNow, nowElapsedMs);
         String keyAddr = profile.activeScanAddress();
         if (!Objects.equals(observedAclAddress, keyAddr)) {
+            if (!observedAclAddress.isEmpty() && !keyAddr.isEmpty() && engine != null) {
+                engine.migrateReconnectAddress(keyAddr);
+            }
             transport.stop(this);
             observedAclAddress = keyAddr;
             if (!keyAddr.isEmpty()) {
@@ -607,6 +610,11 @@ public final class GenericKeyService extends Service {
                 app.washMode.departed();
                 washPhase = 0L;
                 scheduleNow();
+            }
+            if ("BEACON".equals(arbiterSource)) {
+                engine.recordLateConnectionBroadcast(engine, sample, choice);
+            } else if (SOURCE_CONNECTION.equals(arbiterSource) && gattConnected) {
+                engine.offerLateConnectionUnlock(sample, choice, () -> gattConnected);
             }
             boolean watch = shouldWatchPocket(choice, now);
             pocket.observe(watch, sample.atElapsedMs(), now, sample.rssi() > engine.farDbm());
