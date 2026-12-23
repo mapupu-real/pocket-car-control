@@ -164,4 +164,57 @@ public class WearableProfileTest {
         assertTrue(active != null);
         assertTrue(active.message().contains("D 类"));
     }
+
+    @Test
+    public void recognizesOlderUnsupportedBroadcastNamesWithTrailingBluetoothHexSuffixes() {
+        for (String realBroadcastName : new String[]{
+                "Xiaomi Smart Band 8 4F2A",
+                "小米手环 8 NFC 9A0B",
+                "Mi Smart Band 7 Pro A1B2",
+                "Mi Band 6 00FF",
+                "Redmi Watch 3 9C01",
+                "Redmi Watch 2 7788",
+                "Xiaomi Watch S1 8DCA",
+                "Xiaomi Watch S1 Pro A1B2",
+                "小米手表 S2_3F4E",
+                "Xiaomi Watch Color 2 E5F6",
+                "小米手表 Color 运动版 1A2B",
+                "小米手环 9 活力版 1234",
+                "REDMI Watch 6 活力版 A0B1",
+                "红米手表 3 青春版 5566"
+        }) {
+            assertNull("Should not match supported profile: " + realBroadcastName,
+                    WearableProfile.fromLogMetadata(realBroadcastName, ""));
+            assertTrue("Should classify as unsupported: " + realBroadcastName,
+                    WearableProfile.isUnsupportedXiaomiRtos(realBroadcastName, ""));
+        }
+        assertTrue(WearableProfile.isUnsupportedXiaomiRtos("我的日常手表", "mijia.watch.l61"));
+        assertTrue(WearableProfile.isUnsupportedXiaomiRtos("运动手环", "hmpace.watch.l66"));
+        assertTrue(WearableProfile.isUnsupportedXiaomiRtos("手表", "miwear.watch.q65acn"));
+    }
+
+    @Test
+    public void mapsExtendedInternalCodesAndWatchH1SppV1Cleanly() {
+        assertEquals(WearableProfile.BAND_8_PRO,
+                WearableProfile.fromLogMetadata("手环", "lchz.watch.m67ys"));
+        assertEquals(WearableProfile.WATCH_H1,
+                WearableProfile.fromLogMetadata("血压表", "mijia.watch.n60"));
+        assertEquals(WearableProfile.WATCH_H1,
+                WearableProfile.fromLogMetadata("血压表", "mijia.watch.n60e"));
+        assertEquals(WearableProfile.WATCH_H1,
+                WearableProfile.fromBluetoothName("小米腕部心电血压记录仪 12AB"));
+        assertTrue(WearableProfile.WATCH_H1.prefersV1Spp());
+        assertEquals(WearableProfile.VELA_WATCH,
+                WearableProfile.fromLogMetadata("手表", "mijia.watch.n62lte"));
+        assertEquals(WearableProfile.VELA_WATCH,
+                WearableProfile.fromLogMetadata("手表", "mijia.watch.n62car"));
+        assertEquals(WearableProfile.WATCH_S4,
+                WearableProfile.fromLogMetadata("手表", "miwear.watch.o63"));
+        assertEquals(WearableProfile.WATCH_S5,
+                WearableProfile.fromLogMetadata("手表", "miwear.watch.p62lte"));
+        assertEquals(WearableProfile.WATCH_S5,
+                WearableProfile.fromLogMetadata("手表", "miwear.watch.q63"));
+        assertEquals(WearableProfile.REDMI_WATCH_4,
+                WearableProfile.fromLogMetadata("阿强的 Redmi Watch 4 8DCA", ""));
+    }
 }

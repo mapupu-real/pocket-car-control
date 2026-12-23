@@ -159,6 +159,8 @@ public final class InstallerControllersTest {
                 BandInstallController.onboardingTextRes(WearableProfile.BAND_8_PRO));
         assertEquals(R.string.band_pair_onboarding_v1_spp,
                 BandInstallController.onboardingTextRes(WearableProfile.REDMI_WATCH_4));
+        assertEquals(R.string.band_pair_onboarding_v1_spp,
+                BandInstallController.onboardingTextRes(WearableProfile.WATCH_H1));
         assertEquals(R.string.band_pair_onboarding_10_pro,
                 BandInstallController.onboardingTextRes(WearableProfile.BAND_10_PRO));
         assertEquals(R.string.band_pair_onboarding_pro_band,
@@ -188,7 +190,7 @@ public final class InstallerControllersTest {
         assertTrue(watchProfiles.contains(WearableProfile.WATCH_S4));
         assertTrue(watchProfiles.contains(WearableProfile.VELA_WATCH));
         assertTrue(watchProfiles.contains(WearableProfile.WATCH_5));
-        assertEquals(10, WearableCatalog.unrecognizedDeviceModelChoices().size());
+        assertEquals(11, WearableCatalog.unrecognizedDeviceModelChoices().size());
         assertTrue(WearableCatalog.categoryAModels().stream()
                 .map(WearableCatalog.ModelChoice::profile).collect(Collectors.toSet())
                 .containsAll(Set.of(WearableProfile.WATCH_5, WearableProfile.WATCH_2)));
@@ -312,6 +314,48 @@ public final class InstallerControllersTest {
                 InstallerOperationRunner.failureMessage(new InstallFailure("自定义安装失败原因"), "默认错误"));
         assertEquals("默认错误",
                 InstallerOperationRunner.failureMessage(new IllegalStateException("内部栈细节"), "默认错误"));
+    }
+
+    @Test
+    public void rejectionRecoveryPlanOffersOneTapLiteSwitchOnLowStorageAndAvoidsMisleadingRePair() {
+        BandProtocol.InstallRejected lowStorage = new BandProtocol.InstallRejected(
+                BandProtocol.RejectStage.MASS_PREPARE, BandMessages.PREPARE_LOW_STORAGE, -1, "空间不足");
+        BandInstallController.RejectionRecoveryPlan fullLowStorage =
+                BandInstallController.planRejectionRecovery(lowStorage, InstallTarget.BAND, false);
+        assertEquals(BandInstallController.RejectAction.SWITCH_LITE_AND_RETRY, fullLowStorage.primaryAction());
+        assertEquals(R.string.reject_switch_lite_retry, fullLowStorage.primaryLabelRes());
+        assertEquals(BandInstallController.RejectAction.RETRY_INSTALL, fullLowStorage.secondaryAction());
+        assertFalse(fullLowStorage.showAstroBoxGuide());
+
+        BandInstallController.RejectionRecoveryPlan liteLowStorage =
+                BandInstallController.planRejectionRecovery(lowStorage, InstallTarget.BAND_LITE, false);
+        assertEquals(BandInstallController.RejectAction.RETRY_INSTALL, liteLowStorage.primaryAction());
+        assertEquals(BandInstallController.RejectAction.NONE, liteLowStorage.secondaryAction());
+        assertFalse(liteLowStorage.showAstroBoxGuide());
+
+        BandProtocol.InstallRejected notSupported = new BandProtocol.InstallRejected(
+                BandProtocol.RejectStage.APP_PREPARE, BandMessages.PREPARE_OP_NOT_SUPPORT, -1, "不支持");
+        BandInstallController.RejectionRecoveryPlan reselect =
+                BandInstallController.planRejectionRecovery(notSupported, InstallTarget.BAND_LITE, false);
+        assertEquals(BandInstallController.RejectAction.RESELECT_MODEL, reselect.primaryAction());
+        assertFalse(reselect.showAstroBoxGuide());
+
+        BandProtocol.InstallRejected downgrade = new BandProtocol.InstallRejected(
+                BandProtocol.RejectStage.APP_PREPARE, BandMessages.PREPARE_DOWNGRADE, 999999, "降级");
+        BandInstallController.RejectionRecoveryPlan downgradePlan =
+                BandInstallController.planRejectionRecovery(downgrade, InstallTarget.BAND, false);
+        assertEquals(BandInstallController.RejectAction.RETRY_INSTALL, downgradePlan.primaryAction());
+        assertEquals(R.string.reject_retry_after_uninstall, downgradePlan.primaryLabelRes());
+        assertEquals(BandInstallController.RejectAction.EXPORT_RPK, downgradePlan.secondaryAction());
+        assertTrue(downgradePlan.showAstroBoxGuide());
+
+        BandProtocol.InstallRejected postTransferFail = new BandProtocol.InstallRejected(
+                BandProtocol.RejectStage.INSTALL_RESULT, 1, 147, "安装失败");
+        BandInstallController.RejectionRecoveryPlan postPlan =
+                BandInstallController.planRejectionRecovery(postTransferFail, InstallTarget.BAND, false);
+        assertEquals(BandInstallController.RejectAction.EXPORT_RPK, postPlan.primaryAction());
+        assertEquals(BandInstallController.RejectAction.RETRY_INSTALL, postPlan.secondaryAction());
+        assertTrue(postPlan.showAstroBoxGuide());
     }
 
     private static ByteArrayInputStream zip(String name, String content) throws IOException {

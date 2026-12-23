@@ -24,10 +24,10 @@
 | **B. Vela 普通（完整版）默认** | 小米手环 10 Pro（快应用无上限） | 普通 RPK | Vela SPP V2（支持一键切换 Lite，不用重选设备） |
 | **B. Vela 普通（完整版）默认** | 小米 Watch S3 / S4 / S4 Sport / S4 41mm（**待验证**）/ S5 41mm & 46mm（**待验证**，无上限）（蓝牙 / eSIM 同包） | 普通 RPK | Vela SPP V2（Watch S4 已由 Lite 默认改为普通默认；卡顿可切换 Lite） |
 | **B. Vela 普通（完整版）默认** | REDMI Watch 5 / 5 eSIM / 6 | 普通 RPK | Vela SPP V2（**REDMI Watch 5 eSIM 提示**：与蓝牙版同包，部分 eSIM 固件有 20 个快应用上限且后台蓝牙易占用，装前请先清理快应用并划掉运动健康后台） |
-| **B. Vela 普通（完整版）默认** | REDMI Watch 4（`lchz.watch.n65`） | 普通 RPK | **旧 SPP V1**（`AES-128-CCM-32`，优先复用现有配对直连，单独标注） |
+| **B. Vela 普通（完整版）默认** | REDMI Watch 4（`lchz.watch.n65`）、小米 Watch H1 / H1 E（`mijia.watch.n60` / `n60e`） | 普通 RPK | **旧 SPP V1**（`AES-128-CCM-32`，优先复用现有配对直连；若遇存储空间不足代码 3 可一键改用 Lite 包重试） |
 | **C. Vela Lite 默认** | 小米手环 8 Pro（`lchz.watch.m67`） | Lite RPK | **旧 SPP V1**（`AES-128-CCM-32`，可手动切普通版，卡顿切回） |
 | **C. Vela Lite 默认** | 小米手环 9 Pro、小米手环 9 / 10 / 11 标准版及 NFC | Lite RPK | Vela SPP V2（保留高级入口手动切普通版，卡顿切回） |
-| **D. 不支持（不给选包）** | Watch Color 2、S1 / S1 Pro / S2（仅官方商店）；2019 老款小米手表；手环 8 标准版（`miwear.watch.m66`）、7 / 7 Pro（`hqbd3.watch.l67`）及更早、REDMI Watch 2 / 3、REDMI 手环（无快应用引擎）；Active / Lite 后缀入门款（手环 9 Active、REDMI Watch 5 Active / Lite 等） | 不提供选包 | 检测到直接提示不支持 + 原因 + 可替代的 A / B / C 类方向 |
+| **D. 不支持（不给选包）** | Watch Color / Color 2、S1 / S1 Pro（`mijia.watch.l61`）/ S2（仅官方商店）；2019 老款小米手表；手环 8 标准版（`miwear.watch.m66`）、7（`hmpace.watch.l66`）/ 7 Pro（`hqbd3.watch.l67`）及更早、REDMI Watch 2 / 3、REDMI 手环（无快应用引擎）；Active / Lite / 活力版 / 青春版入门款（手环 8 / 9 活力版、REDMI Watch 5 / 6 Active / Lite / 活力版 `miwear.watch.q65a*` 等，含带 4 位蓝牙十六进制尾巴广播名） | 不提供选包 | 检测到直接提示不支持 + 原因 + 可替代的 A / B / C 类方向 |
 
 > **名称纠错与快应用上限提示**：
 > - 目录顶部提供检索纠错：无「红米 S4」型号（提示在 REDMI Watch 4 与小米 Watch S4 间二选一）；「S5」提示在小米 Watch S5（B 类普通 RPK，待验证）与小米 Watch 5（A 类 Watch APK）间二选一；Pro / 标准版及 Active / Lite 与标准版也会明确区分提示。
@@ -45,7 +45,8 @@
    - **小米手环 9 / 9 Pro / 10 / 10 Pro、小米 Watch S3 / S4、REDMI Watch 5 等（Vela V2）**：按界面底部对应设备的引导，在手环或手表的「设置 → 系统 / 我的设备」中打开「连接新手机」配对页面并保持亮屏（切勿误点「恢复出厂设置」）。点「安装或更新」后，助手自动取消旧蓝牙配对、发起新配对并建立 Vela V2 连接发送安装包。若通过通用 RPK 入口连接了 SPP V1 设备且 V2 会话超时，助手也会自动降级探测 SPP V1。
 4. **回执确认与固件拒装 AstroBox 一键兜底**：
    - 等待穿戴端回执。若显示「已传完」，先在穿戴设备应用列表核对安装和版本，再打开小米运动健康恢复连接。
-   - 若部分固件在收完 RPK 后拒绝蓝牙直装（代码 1 设备侧安装失败 / 代码 2 校验失败），助手会自动回读设备上的已装版本，并弹出 **AstroBox 三步兜底面板**：点击「一键导出对应 RPK 到『下载/腕上车控』」即可免选目录直接把带版本号的对应 RPK（如 `wrist-car-control-lite-v0.7.2.rpk`）写入系统 `Download/腕上车控/` 目录，打开 AstroBox 选择该文件即可安装。
+   - 若传包前协商阶段被固件拒绝（`PrepareStatus`），助手会按底层代码给出直白原因与对应操作按钮（不再误导点击「重试配对」）：例如 **代码 3（存储空间不足）** 时提示清理 1～2 个表盘，并在普通完整包下提供 **「改用 Lite 包重试」** 一键切换刷入；**代码 5（降级拦截）** 时自动回读已装构建号并尝试提号重试，仍拦截时引导先在表端卸载旧版；**代码 6（固件不支持第三方快应用）** 时提供一键重选穿戴型号；**代码 1 / 4 / 7** 分别提示释放运动健康后台占用、充电或清理 20 个快应用上限。
+   - 若部分固件在收完 RPK 后拒绝蓝牙直装（代码 1 设备侧安装失败 / 代码 2 校验失败），助手会自动回读设备上的已装版本，并弹出 **AstroBox 三步兜底面板**：点击「保存 RPK 到下载」即可免选目录直接把带版本号的对应 RPK（如 `wrist-car-control-lite-v0.7.2.rpk`）写入系统 `Download/腕上车控/` 目录，打开 AstroBox 选择该文件即可安装。
 
 ### 脱敏求助摘要与连接诊断日志
 

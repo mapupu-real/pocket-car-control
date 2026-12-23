@@ -30,7 +30,7 @@ import javax.crypto.spec.SecretKeySpec;
 /**
  * Authenticated quick-app RPK transfer supporting both Vela SPP V2 (AES-CTR + windowed ACKs,
  * adapted from minstall under MIT) and Xiaomi SPP V1 (AES-CCM-32 over SppPacket framing for
- * Xiaomi Smart Band 8 Pro and REDMI Watch 4).
+ * Xiaomi Smart Band 8 Pro, REDMI Watch 4, and Watch H1).
  */
 final class BandProtocol implements AutoCloseable {
     private static final byte[] HELLO = {
@@ -39,6 +39,9 @@ final class BandProtocol implements AutoCloseable {
     private static final byte[] START_SESSION = {
             1, 1, 3, 0, 1, 0, 0, 2, 2, 0, 0, (byte) 0xfc, 3, 2, 0, 32, 0, 4, 2, 0, 16, 39
     };
+    private static final String APP_PREPARE_TIMEOUT =
+            "等待手环准备安装超时。请保持设备亮屏解锁；若该设备为海外版固件、仅官方商店老表（如 Watch S1 / S2 / Color 2）"
+                    + "或无快应用引擎的轻智能设备，则固件不支持安装第三方 RPK。";
     private static final int PROTOBUF = 1;
     private static final int PLAIN = 1;
     private static final int ENCRYPTED = 2;
@@ -53,8 +56,43 @@ final class BandProtocol implements AutoCloseable {
 
     enum Result { CONFIRMED, SENT }
 
+    enum RejectStage { APP_PREPARE, MASS_PREPARE, INSTALL_RESULT }
+
     static final class InstallRejected extends InstallFailure {
-        InstallRejected(String message) { super(message); }
+        private final RejectStage rejectStage;
+        private final int deviceCode;
+        private final int installedVersionCode;
+
+        InstallRejected(String message) {
+            this(RejectStage.INSTALL_RESULT, -1, -1, message);
+        }
+
+        InstallRejected(RejectStage rejectStage, int deviceCode, int installedVersionCode, String message) {
+            super(message);
+            this.rejectStage = rejectStage;
+            this.deviceCode = deviceCode;
+            this.installedVersionCode = installedVersionCode;
+        }
+
+        RejectStage rejectStage() {
+            return rejectStage;
+        }
+
+        int deviceCode() {
+            return deviceCode;
+        }
+
+        int installedVersionCode() {
+            return installedVersionCode;
+        }
+
+        boolean isPrepareRejection() {
+            return rejectStage == RejectStage.APP_PREPARE || rejectStage == RejectStage.MASS_PREPARE;
+        }
+
+        boolean isLowStorage() {
+            return isPrepareRejection() && deviceCode == BandMessages.PREPARE_LOW_STORAGE;
+        }
     }
 
     private enum Stage {
@@ -109,9 +147,14 @@ final class BandProtocol implements AutoCloseable {
     }
 
     Result install(byte[] rpk, String packageName, Progress progress) throws Exception {
+        return install(rpk, packageName, 0, progress);
+    }
+
+    Result install(byte[] rpk, String packageName, int packageVersionCode, Progress progress) throws Exception {
         transferCompleted = false;
         boolean v1 = activeMode == BandWire.Mode.V1;
-        trace.event("install.begin", "bytes", rpk.length, "mode", activeMode,
+        int requestedMarker = BandMessages.effectiveInstallVersionMarker(packageVersionCode);
+        trace.event("install.begin", "bytes", rpk.length, "mode", activeMode, "version_marker", requestedMarker,
                 "authenticated", authenticated, "wire_open", wire.isOpen(), "ms_since_auth", timeSinceAuth());
         if (!authenticated || !wire.isOpen()) {
             throw new InstallFailure("发送安装请求前连接已断开，请重试连接。");
@@ -121,11 +164,28 @@ final class BandProtocol implements AutoCloseable {
         Stage stage = Stage.APP_PREPARE;
         try {
             progress.report("正在请求设备安装 RPK", -1);
-            sendEncrypted(BandMessages.prepareApp(packageName, rpk.length, v1));
+            sendEncrypted(BandMessages.prepareAppWithVersion(packageName, rpk.length, requestedMarker));
             BandMessages.Response app = awaitResponse(BandMessages.APP, BandMessages.PREPARE_APP, 30,
-                    "等待手环准备安装超时");
+                    APP_PREPARE_TIMEOUT);
             trace.event("install.app_prepare", "status", app.status(), "slice_hint", app.sliceLength());
-            requireAccepted(app, "手环拒绝安装");
+            BandMessages.InstalledApp knownInstalled = null;
+            if (app.status() == BandMessages.PREPARE_DOWNGRADE) {
+                knownInstalled = readInstalledAppQuietly(packageName);
+                if (knownInstalled != null && knownInstalled.present()
+                        && knownInstalled.versionCode() >= requestedMarker
+                        && knownInstalled.versionCode() < Integer.MAX_VALUE) {
+                    int bumpedMarker = knownInstalled.versionCode() + 1;
+                    trace.event("install.app_prepare_downgrade_retry",
+                            "installed_code", knownInstalled.versionCode(), "retry_marker", bumpedMarker);
+                    sendEncrypted(BandMessages.prepareAppWithVersion(packageName, rpk.length, bumpedMarker));
+                    app = awaitResponse(BandMessages.APP, BandMessages.PREPARE_APP, 30, APP_PREPARE_TIMEOUT);
+                    trace.event("install.app_prepare_retry_result",
+                            "status", app.status(), "slice_hint", app.sliceLength());
+                }
+            }
+            if (app.status() != BandMessages.PREPARE_READY) {
+                throw rejectedPrepare(RejectStage.APP_PREPARE, "手环拒绝安装", app.status(), rpk.length, knownInstalled);
+            }
 
             // MD5 is the transfer identifier expected by the wearable.
             byte[] contentId = MessageDigest.getInstance("MD5").digest(rpk);
@@ -136,7 +196,9 @@ final class BandProtocol implements AutoCloseable {
             int sliceLength = transferSlice(transfer.sliceLength(), app.sliceLength(), v1);
             trace.event("install.mass_prepare", "status", transfer.status(), "slice_hint", transfer.sliceLength(),
                     "selected_slice", sliceLength, "window", window, "mode", activeMode);
-            requireAccepted(transfer, "手环拒绝接收安装包");
+            if (transfer.status() != BandMessages.PREPARE_READY) {
+                throw rejectedPrepare(RejectStage.MASS_PREPARE, "手环拒绝接收安装包", transfer.status(), rpk.length, null);
+            }
             stage = Stage.TRANSFER;
             if (v1) {
                 sendPackageV1(rpk, contentId, sliceLength, progress);
@@ -177,9 +239,43 @@ final class BandProtocol implements AutoCloseable {
         return transferCompleted;
     }
 
-    private InstallRejected rejectedInstall(int code, String packageName) throws InterruptedException {
-        String result = code == 2 ? "RPK 已传完，手环报告校验失败（代码 2）。"
-                : "RPK 已传完，手环报告安装失败（代码 " + code + "）。";
+    static String formatPrepareRejectionMessage(String prefix, int status, int packageBytes, int installedVersionCode) {
+        String header = prefix + "（设备代码 " + status + "：" + BandMessages.describePrepareStatus(status) + "）。";
+        int approxKb = Math.max(1, (packageBytes + 1023) / 1024);
+        String guidance = switch (status) {
+            case BandMessages.PREPARE_LOW_STORAGE ->
+                    "本次安装包约 " + approxKb + " KB（接收与解包需预留约双倍可用空间）。"
+                            + "请先在手环/手表上删除 1～2 个不常用的第三方表盘或快应用腾出空间；若当前为普通完整版，可直接改用 Lite 轻量包重试。";
+            case BandMessages.PREPARE_BUSY ->
+                    "穿戴设备当前正忙（可能正在与小米运动健康同步数据或处理其他传输）。"
+                            + "请彻底划掉小米运动健康与表盘工具后台，将设备息屏再亮屏后重试。";
+            case BandMessages.PREPARE_DUPLICATED ->
+                    "穿戴设备存在未释放的传输会话。请将设备息屏再重新亮屏（必要时重启穿戴设备），再点下方重试安装。";
+            case BandMessages.PREPARE_LOW_BATTERY ->
+                    "穿戴设备当前电量过低，固件保护机制已拦截安装。请先为手环/手表充电（建议电量高于 25%）后再试。";
+            case BandMessages.PREPARE_DOWNGRADE ->
+                    (installedVersionCode > 0 ? "设备端已安装更高构建号（#" + installedVersionCode + "）。" : "")
+                            + "请先在手环/手表应用列表中长按卸载旧版「腕上车控」，再重新点安装。";
+            case BandMessages.PREPARE_OP_NOT_SUPPORT ->
+                    "该设备可能属于仅支持官方商店的老表（如 Watch S1 / S2 / Color 2）、"
+                            + "无快应用引擎的轻智能设备（如手环 8 标准版 / 7 Pro / 红米手表 2·3），或刷入了海外版固件。请核对所选型号是否与真机一致。";
+            case BandMessages.PREPARE_EXCEED_QUANTITY_LIMIT ->
+                    "多数穿戴固件限制最多安装 20 个快应用（或表盘槽位已满）。请先在手环/手表上卸载 1～2 个不常用的快应用后再重试。";
+            default ->
+                    "请保持穿戴设备亮屏解锁、退出充电锁屏或运动状态，清理 1～2 个不常用表盘/快应用后重试；"
+                            + "若固件限制蓝牙直装，可使用下方 AstroBox 兜底安装。";
+        };
+        return header + "\n" + guidance;
+    }
+
+    private static InstallRejected rejectedPrepare(RejectStage stage, String prefix, int status, int packageBytes,
+                                                   BandMessages.InstalledApp knownInstalled) {
+        int installedCode = knownInstalled != null && knownInstalled.present() ? knownInstalled.versionCode() : -1;
+        return new InstallRejected(stage, status, installedCode,
+                formatPrepareRejectionMessage(prefix, status, packageBytes, installedCode));
+    }
+
+    private BandMessages.InstalledApp readInstalledAppQuietly(String packageName) throws InterruptedException {
         try {
             trace.event("install.readback_requested");
             sendEncrypted(BandMessages.requestInstalledApps());
@@ -188,19 +284,31 @@ final class BandProtocol implements AutoCloseable {
                 return body == null ? null : BandMessages.installedApp(body, packageName);
             });
             trace.event("install.readback", "present", installed.present(), "version_code", installed.versionCode());
+            return installed;
+        } catch (InterruptedException interrupted) {
+            throw interrupted;
+        } catch (Exception unavailable) {
+            trace.failure("install.readback_unavailable", unavailable);
+            return null;
+        }
+    }
+
+    private InstallRejected rejectedInstall(int code, String packageName) throws InterruptedException {
+        String result = code == 2 ? "RPK 已传完，手环报告校验失败（代码 2）。"
+                : "RPK 已传完，手环报告安装失败（代码 " + code + "）。";
+        int installedVersion = -1;
+        BandMessages.InstalledApp installed = readInstalledAppQuietly(packageName);
+        if (installed != null) {
             if (installed.present() && installed.versionCode() >= 0) {
+                installedVersion = installed.versionCode();
                 result += "\n手环应用列表中的对应应用版本号为 " + installed.versionCode() + "。";
             } else if (installed.present()) {
                 result += "\n手环应用列表里有腕上车控。";
             } else {
                 result += "\n手环应用列表里未找到腕上车控。";
             }
-        } catch (InterruptedException interrupted) {
-            throw interrupted;
-        } catch (Exception unavailable) {
-            trace.failure("install.readback_unavailable", unavailable);
         }
-        return new InstallRejected(result);
+        return new InstallRejected(RejectStage.INSTALL_RESULT, code, installedVersion, result);
     }
 
     void authenticate(byte[] key, int phoneApi, String phoneModel) throws Exception {
@@ -659,10 +767,6 @@ final class BandProtocol implements AutoCloseable {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         wire.write(BandWire.encodeV1(channel, sequence, dataType, payload));
         sequence = (sequence + 1) & 0xff;
-    }
-
-    private static void requireAccepted(BandMessages.Response result, String description) throws InstallFailure {
-        if (result.status() != 0) throw new InstallFailure(description + "（设备代码 " + result.status() + "）");
     }
 
     private interface Decoder<T> {

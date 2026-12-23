@@ -20,7 +20,7 @@
     <string name="wearable_guide">推荐直接点「从运动健康日志自动识别」，免查蓝牙地址并自动匹配型号；也可直接点选下方设备卡片。小米手环 8 Pro 与 REDMI Watch 4 已原生支持蓝牙直装，无需借助表盘工具。</string>
     <string name="wearable_choose">选择穿戴设备</string>
     <string name="choose_lite_help">适用于 C 类默认设备：小米手环 8 Pro（SPP V1）、9 Pro、9 / 10 / 11 标准版及 NFC（蓝牙直装）。</string>
-    <string name="choose_full_help">适用于 B 类默认设备：小米手环 10 Pro、Watch S3 / S4 / S5、REDMI Watch 4（SPP V1）/ 5 / 6（蓝牙直装）。</string>
+    <string name="choose_full_help">适用于 B 类默认设备：小米手环 10 Pro、Watch S3 / S4 / S5、Watch H1（SPP V1）、REDMI Watch 4（SPP V1）/ 5 / 6（蓝牙直装）。</string>
     <string name="choose_watch_help">适用于 A 类安卓手表：小米 Watch 5 / 6（现行支持），Watch 2 / 2 Pro（Wear OS，待验证）。开启无线调试后两步配对安装。</string>
     <string name="wearable_unknown">未识别到具体型号，请选择你的穿戴设备</string>
     <string name="manual_lite">Lite RPK</string>
@@ -44,6 +44,7 @@
     <string name="straight_band">小米手环 9 / 10 / 11 等直屏手环</string>
     <string name="watch_s4">小米 Watch S4</string>
     <string name="watch_s5">小米 Watch S5（41 / 46mm，待验证）</string>
+    <string name="watch_h1">小米 Watch H1 / H1 E（血压手表）</string>
     <string name="redmi_watch_4">REDMI Watch 4</string>
     <string name="vela_watch">小米 Watch S3 · REDMI Watch 5 / 6 等</string>
     <string name="watch_5">小米 Watch 5 / 6</string>
@@ -97,7 +98,7 @@
     <string name="catalog_badge_full_bt_unverified">普通 RPK · 蓝牙直装 · 无上限 · 待验证</string>
     <string name="catalog_badge_full_bt_unlimited">普通 RPK · 蓝牙直装 · 快应用无上限</string>
     <string name="catalog_badge_full_bt_esim_note">普通 RPK · SPP V2 · 含 eSIM 限制说明</string>
-    <string name="catalog_badge_full_v1_note">普通 RPK · 旧 SPP V1 协议</string>
+    <string name="catalog_badge_full_v1_note">普通 RPK · 旧 SPP V1 协议 · 空间不足可切 Lite</string>
     <string name="catalog_straight_band_short">小米手环 9 / 10 / 11</string>
     <string name="catalog_watch_s4_full">小米 Watch S4 / S4 Sport / S4 41mm</string>
     <string name="catalog_watch_s5_full">小米 Watch S5（41mm / 46mm）</string>
@@ -111,12 +112,12 @@
     <string name="catalog_search_hint">搜索型号或纠错（如 红米 S4 / S5 / 手环 8 / Active）</string>
     <string name="catalog_unsupported_toggle">D. 不支持型号清单（能装官方应用但装不了口袋车控）</string>
     <string name="catalog_unsupported_body">以下型号不提供选包：
-• 仅支持官方商店：Watch Color 2、Watch S1 / S1 Pro / S2
+• 仅支持官方商店：Watch Color / Color 2、Watch S1 / S1 Pro / S2
 • 2019 老款小米手表：系统与协议过旧
 • 无快应用引擎（RTOS）：小米手环 8 标准版、7 / 7 Pro 及更早、REDMI Watch 2 / 3、REDMI 手环
-• Active / Lite 入门款：手环 9 Active、REDMI Watch 5 Active / Lite 等
+• Active / Lite / 活力版入门款：手环 8 / 9 Active（活力版）、REDMI Watch 5 / 6 Active / Lite（活力版 / 青春版）等
 
-可替代方向：A 类（Watch 5 / 6）、B 类（手环 10 Pro、Watch S3 / S4 / S5、REDMI Watch 4 / 5 / 6）、C 类（手环 8 Pro、9 Pro、9 / 10 / 11 标准版及 NFC）。</string>
+可替代方向：A 类（Watch 5 / 6）、B 类（手环 10 Pro、Watch S3 / S4 / S5 / H1、REDMI Watch 4 / 5 / 6）、C 类（手环 8 Pro、9 Pro、9 / 10 / 11 标准版及 NFC）。</string>
     <string name="catalog_redmi5_esim_note">REDMI Watch 5 eSIM 提示：eSIM 与蓝牙版同包安装；部分 eSIM 固件有快应用数量上限（20 个）且后台/蓝牙通道易被占用，安装前请先清理无用快应用并关闭运动健康后台。</string>
     <string name="variant_switch_to_lite">性能不足/卡顿？切换 Lite 版（不用重选设备）</string>
     <string name="variant_restore_full">当前为 Lite 版 · 恢复默认普通版</string>
@@ -140,6 +141,12 @@
     <string name="wizard_step4_title">第 4 步 · 回连运动健康并验收车况</string>
     <string name="wizard_step4_body">蓝牙安装期间穿戴设备与运动健康的连接可能已断开。请先点下方按钮打开小米运动健康恢复连接，再打开腕上车控刷新车况。</string>
     <string name="reject_save_downloads">一键保存 RPK 到「下载/腕上车控」</string>
+    <string name="reject_save_short">保存 RPK 到下载</string>
+    <string name="reject_switch_lite_retry">改用 Lite 包重试</string>
+    <string name="reject_clean_retry">清理空间后重试</string>
+    <string name="reject_retry_install">重试安装</string>
+    <string name="reject_retry_after_uninstall">卸载旧版后重试</string>
+    <string name="reject_reselect_model">重选穿戴型号</string>
     <string name="reject_saved_downloads">已保存至系统「%1$s」\n可直接在 AstroBox 或表盘自定义工具中选择此 RPK 安装。</string>
     <string name="reject_astrobox_guide">部分固件限制蓝牙覆盖或第三方直装时，可按以下 3 步兜底：\n1. 点上方按钮将匹配的 RPK 一键保存到手机「下载/腕上车控」目录；\n2. 打开 AstroBox（或表盘自定义工具蓝牙快应用安装），连接手环并填入同一把 AuthKey；\n3. 选择刚保存的 RPK 安装；若仍失败，点下方复制 4 行脱敏摘要发至车友群。</string>
     <string name="reject_copy_summary">复制 4 行脱敏求助摘要</string>
@@ -180,7 +187,7 @@
     <string name="band_export_diagnostics">导出诊断日志</string>
     <string name="band_pair_settings">检查系统蓝牙配对</string>
     <string name="band_open_bluetooth_settings">打开蓝牙设置</string>
-    <string name="band_pair_guide">Vela V2 设备建立连接时，助手会尝试取消所选设备的旧配对；手环 8 Pro 与 REDMI Watch 4 会优先尝试已配对蓝牙直连。若系统拒绝取消旧配对，请在蓝牙设置中手动取消配对后返回重试。</string>
+    <string name="band_pair_guide">Vela V2 设备建立连接时，助手会尝试取消所选设备的旧配对；手环 8 Pro、REDMI Watch 4 与 Watch H1 会优先尝试已配对蓝牙直连。若系统拒绝取消旧配对，请在蓝牙设置中手动取消配对后返回重试。</string>
     <string name="band_diagnostics_empty">暂无诊断日志。请先尝试连接穿戴设备或安装，再导出。</string>
     <string name="band_diagnostics_saved">诊断日志已保存。可在所选目录找到 vela-diagnostics 开头的 TXT 文件。</string>
     <string name="band_diagnostics_downloaded">诊断日志已保存到「下载」。文件名以 vela-diagnostics 开头。</string>

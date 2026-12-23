@@ -258,6 +258,140 @@ public class BandProtocolTest {
         assertEquals(BandProtocol.Result.CONFIRMED, exchange(0, false, false, IdleProbe.NO_REPLY));
     }
 
+    @Test
+    public void prepareAppUsesHighVersionMarkerOnBothSppV1AndV2ToAllowOverwriteUpgrades() {
+        assertArrayEquals(BandMessages.prepareApp(VELA_PACKAGE, 4096, false),
+                BandMessages.prepareApp(VELA_PACKAGE, 4096, true));
+        assertEquals(114514, BandMessages.effectiveInstallVersionMarker(147));
+        assertEquals(200000, BandMessages.effectiveInstallVersionMarker(200000));
+    }
+
+    @Test(timeout = 10000)
+    public void surfacesStructuredLowStorageGuidanceWhenMassPrepareReturnsCode3() throws Exception {
+        byte[] rpkFixture = new byte[573 * 1024];
+        new Random(31).nextBytes(rpkFixture);
+        ExecutorService band = Executors.newSingleThreadExecutor();
+        try (PipedInputStream phoneIn = new PipedInputStream(16384);
+             PipedOutputStream bandOut = new PipedOutputStream(phoneIn);
+             PipedInputStream bandIn = new PipedInputStream(16384);
+             PipedOutputStream phoneOut = new PipedOutputStream(bandIn);
+             BandWire wire = new BandWire(phoneIn, phoneOut, BandWire.Mode.V1, BandDiagnostics.Trace.OFF);
+             BandProtocol protocol = new BandProtocol(wire, BandWire.Mode.V1, false, BandDiagnostics.Trace.OFF)) {
+            Future<?> hardware = band.submit(() -> {
+                try (PipedOutputStream output = bandOut) {
+                    DataInputStream in = new DataInputStream(bandIn);
+                    HandshakeKeys keys = completeV1AuthHandshake(in, output);
+                    assertArrayEquals(BandMessages.prepareApp(VELA_PACKAGE, rpkFixture.length, true),
+                            decryptedV1Command(BandWire.decodeV1(in), keys.toBandKey(), keys.toBandNonce(), (short) 2));
+                    replyV1(output, 5, hex("08141001b201041a020800"), keys.toPhoneKey(), keys.toPhoneNonce());
+
+                    byte[] contentId = MessageDigest.getInstance("MD5").digest(rpkFixture);
+                    assertArrayEquals(BandMessages.prepareTransfer(contentId, rpkFixture.length),
+                            decryptedV1Command(BandWire.decodeV1(in), keys.toBandKey(), keys.toBandNonce(), (short) 3));
+                    // Mass.PrepareResponse field 2 (prepare_status) = 3 (LOW_STORAGE)
+                    replyV1(output, 6, hex("08161000c2010412021003"), keys.toPhoneKey(), keys.toPhoneNonce());
+                }
+                return null;
+            });
+            protocol.authenticate(TEST_KEY, 35, "Xiaomi 14");
+            BandProtocol.InstallRejected rejected = assertThrows(BandProtocol.InstallRejected.class,
+                    () -> protocol.install(rpkFixture, VELA_PACKAGE, 147, (stage, percent) -> {}));
+            hardware.get(3, TimeUnit.SECONDS);
+            assertEquals(BandProtocol.RejectStage.MASS_PREPARE, rejected.rejectStage());
+            assertEquals(BandMessages.PREPARE_LOW_STORAGE, rejected.deviceCode());
+            assertTrue(rejected.isPrepareRejection());
+            assertTrue(rejected.isLowStorage());
+            assertFalse(protocol.transferCompleted());
+            assertTrue(rejected.getMessage().contains("手环拒绝接收安装包（设备代码 3：穿戴设备存储空间不足）"));
+            assertTrue(rejected.getMessage().contains("Lite 轻量包"));
+        } finally {
+            band.shutdownNow();
+        }
+    }
+
+    @Test(timeout = 10000)
+    public void autoRetriesAppPrepareWithBumpedVersionWhenDeviceReportsDowngradeCode5() throws Exception {
+        byte[] rpkFixture = new byte[1024];
+        new Random(42).nextBytes(rpkFixture);
+        ExecutorService band = Executors.newSingleThreadExecutor();
+        try (PipedInputStream phoneIn = new PipedInputStream(16384);
+             PipedOutputStream bandOut = new PipedOutputStream(phoneIn);
+             PipedInputStream bandIn = new PipedInputStream(16384);
+             PipedOutputStream phoneOut = new PipedOutputStream(bandIn);
+             BandWire wire = new BandWire(phoneIn, phoneOut, BandWire.Mode.V1, BandDiagnostics.Trace.OFF);
+             BandProtocol protocol = new BandProtocol(wire, BandWire.Mode.V1, false, BandDiagnostics.Trace.OFF)) {
+            Future<?> hardware = band.submit(() -> {
+                try (PipedOutputStream output = bandOut) {
+                    DataInputStream in = new DataInputStream(bandIn);
+                    HandshakeKeys keys = completeV1AuthHandshake(in, output);
+                    // Initial PREPARE_APP with 114514 -> reply status = 5 (DOWNGRADE)
+                    assertArrayEquals(BandMessages.prepareAppWithVersion(VELA_PACKAGE, rpkFixture.length, 114514),
+                            decryptedV1Command(BandWire.decodeV1(in), keys.toBandKey(), keys.toBandNonce(), (short) 2));
+                    replyV1(output, 5, hex("08141001b201041a020805"), keys.toPhoneKey(), keys.toPhoneNonce());
+
+                    // Protocol reads installed app list and sees custom build 120000 (> 114514)
+                    assertArrayEquals(BandMessages.requestInstalledApps(),
+                            decryptedV1Command(BandWire.decodeV1(in), keys.toBandKey(), keys.toBandNonce(), (short) 3));
+                    byte[] target = BandMessages.join(
+                            BandMessages.bytes(1, VELA_PACKAGE.getBytes(StandardCharsets.UTF_8)),
+                            BandMessages.number(3, 120000));
+                    replyV1(output, 6, BandMessages.join(hex("08141000"),
+                            BandMessages.bytes(22, BandMessages.bytes(1, BandMessages.bytes(1, target)))),
+                            keys.toPhoneKey(), keys.toPhoneNonce());
+
+                    // Protocol retries PREPARE_APP with 120001 -> READY (0)
+                    assertArrayEquals(BandMessages.prepareAppWithVersion(VELA_PACKAGE, rpkFixture.length, 120001),
+                            decryptedV1Command(BandWire.decodeV1(in), keys.toBandKey(), keys.toBandNonce(), (short) 4));
+                    replyV1(output, 7, hex("08141001b201041a020800"), keys.toPhoneKey(), keys.toPhoneNonce());
+
+                    byte[] contentId = MessageDigest.getInstance("MD5").digest(rpkFixture);
+                    assertArrayEquals(BandMessages.prepareTransfer(contentId, rpkFixture.length),
+                            decryptedV1Command(BandWire.decodeV1(in), keys.toBandKey(), keys.toBandNonce(), (short) 5));
+                    replyV1(output, 8, hex("08161000c2010412021000"), keys.toPhoneKey(), keys.toPhoneNonce());
+
+                    BandWire.Frame massFrame = BandWire.decodeV1(in);
+                    assertEquals(BandWire.V1_CHANNEL_MASS, massFrame.channel());
+                    replyV1(output, 9, hex("08141002b20100"), keys.toPhoneKey(), keys.toPhoneNonce());
+                }
+                return null;
+            });
+            protocol.authenticate(TEST_KEY, 35, "Xiaomi 14");
+            BandProtocol.Result result = protocol.install(rpkFixture, VELA_PACKAGE, 147, (stage, percent) -> {});
+            hardware.get(3, TimeUnit.SECONDS);
+            assertEquals(BandProtocol.Result.CONFIRMED, result);
+        } finally {
+            band.shutdownNow();
+        }
+    }
+
+    private record HandshakeKeys(byte[] toPhoneKey, byte[] toBandKey, byte[] toPhoneNonce, byte[] toBandNonce) {}
+
+    private static HandshakeKeys completeV1AuthHandshake(DataInputStream input, PipedOutputStream output) throws Exception {
+        BandWire.Frame nonceFrame = BandWire.decodeV1(input);
+        byte[] phoneNonce = Arrays.copyOfRange(nonceFrame.payload(),
+                nonceFrame.payload().length - 16, nonceFrame.payload().length);
+        byte[] watchNonce = hex("11223344556677889900aabbccddeeff");
+        byte[] material = BandProtocol.sessionMaterial(TEST_KEY, phoneNonce, watchNonce);
+        byte[] toPhoneKey = Arrays.copyOfRange(material, 0, 16);
+        byte[] toBandKey = Arrays.copyOfRange(material, 16, 32);
+        byte[] toPhoneNonce = Arrays.copyOfRange(material, 32, 36);
+        byte[] toBandNonce = Arrays.copyOfRange(material, 36, 40);
+        Mac hmac = Mac.getInstance("HmacSHA256");
+        hmac.init(new SecretKeySpec(toPhoneKey, "HmacSHA256"));
+        byte[] proof = hmac.doFinal(BandMessages.join(watchNonce, phoneNonce));
+        replyV1(output, 1, BandMessages.join(hex("0801101a"), BandMessages.bytes(3, BandMessages.bytes(31,
+                BandMessages.join(BandMessages.bytes(1, watchNonce), BandMessages.bytes(2, proof))))), null, null);
+        BandWire.Frame authProof = BandWire.decodeV1(input);
+        assertEquals(1, authProof.sequence());
+        replyV1(output, 2, authConfirmation(1), null, null);
+        assertArrayEquals(BandMessages.requestDeviceInfo(),
+                decryptedV1Command(BandWire.decodeV1(input), toBandKey, toBandNonce, (short) 1));
+        byte[] info = BandMessages.join(BandMessages.bytes(2, new byte[]{'8'}), BandMessages.bytes(4, new byte[]{'P'}));
+        byte[] infoReply = BandMessages.join(hex("08021002"), BandMessages.bytes(4, BandMessages.bytes(3, info)));
+        replyV1(output, 3, infoReply, toPhoneKey, toPhoneNonce);
+        return new HandshakeKeys(toPhoneKey, toBandKey, toPhoneNonce, toBandNonce);
+    }
+
     @Test(timeout = 10000)
     public void readsInstalledAppAfterExplicitWearableRejection() throws Exception {
         BandProtocol.InstallRejected result = assertThrows(BandProtocol.InstallRejected.class,
@@ -496,7 +630,7 @@ public class BandProtocolTest {
         }
 
         short nextExpectedCounter = (short) (ignoreInitialV2Probe ? 2 : 3);
-        // Encrypted command: prepareApp(..., v1=true -> unknown2=3)
+        // Encrypted command: prepareApp(..., v1=true -> versionCode=114514 so SPP V1 upgrades overwrite)
         assertArrayEquals(BandMessages.prepareApp(VELA_PACKAGE, rpk.length, true),
                 decryptedV1Command(BandWire.decodeV1(input), toBandKey, toBandNonce, nextExpectedCounter++));
         replyV1(output, 5, hex("08141001b201041a020800"), toPhoneKey, toPhoneNonce);

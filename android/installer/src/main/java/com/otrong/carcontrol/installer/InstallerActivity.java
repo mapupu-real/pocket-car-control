@@ -287,6 +287,12 @@ public final class InstallerActivity extends Activity {
                     @Override public void changeWearable(WearableProfile profile, String mac) {
                         InstallerActivity.this.changeWearable(profile, mac);
                     }
+                    @Override public void switchCurrentProfileToLite() {
+                        InstallerActivity.this.setBandVariant(InstallTarget.BAND_LITE);
+                    }
+                    @Override public void openWearableCatalog() {
+                        InstallerActivity.this.openDeviceCatalogForSwitch();
+                    }
                     @Override public void showWatchSettingsAndNotice() {
                         setStatus("识别到小米 Watch 5 / 6。按下方两步引导开启手表无线调试即可安装。");
                     }
@@ -456,7 +462,7 @@ public final class InstallerActivity extends Activity {
 
         PhoneViews phoneViews = createPhoneControls();
         createWearPicker();
-        BandViews bandViews = createBandControls(astroBoxPanel, copyTroubleshooting,
+        BandViews bandViews = createBandControls(astroBoxPanel, astroGuide, copyTroubleshooting,
                 retryBand, rescanBand, bandBluetoothSettings);
         WatchViews watchViews = createWatchControls();
 
@@ -586,7 +592,7 @@ public final class InstallerActivity extends Activity {
         });
     }
 
-    private BandViews createBandControls(LinearLayout astroBoxPanel, Button copyTroubleshooting,
+    private BandViews createBandControls(LinearLayout astroBoxPanel, TextView astroGuide, Button copyTroubleshooting,
                                          Button retryBand, Button rescanBand, Button bandBluetoothSettings) {
         TextView bandTitle = heading(R.string.manual_full);
         add(bandPanel, wearableHeading(bandTitle), 0);
@@ -696,7 +702,7 @@ public final class InstallerActivity extends Activity {
         bandSettings.setVisibility(View.GONE);
 
         bandController.bindViews(bandTitle, bandProduct, bandDevice, bandOnboarding,
-                wizardBar, wizardKeyBox, wizardCompleteBox, astroBoxPanel, copyTroubleshooting,
+                wizardBar, wizardKeyBox, wizardCompleteBox, astroBoxPanel, astroGuide, copyTroubleshooting,
                 connectBandButton, installBandButton, bandActions, bandSettings,
                 address, authKey, bandRecovery, retryBand, rescanBand, bandBluetoothSettings);
 
@@ -960,7 +966,11 @@ public final class InstallerActivity extends Activity {
     private void toggleBandVariant() {
         if (selectedWearable == null || !selectedWearable.target.isRpk() || runner.isBusy()) return;
         InstallTarget current = effectiveTarget(selectedWearable);
-        InstallTarget next = current == InstallTarget.BAND ? InstallTarget.BAND_LITE : InstallTarget.BAND;
+        setBandVariant(current == InstallTarget.BAND ? InstallTarget.BAND_LITE : InstallTarget.BAND);
+    }
+
+    private void setBandVariant(InstallTarget next) {
+        if (selectedWearable == null || !selectedWearable.target.isRpk() || next == null || !next.isRpk()) return;
         SharedPreferences.Editor editor = deviceSettings().edit();
         if (next == selectedWearable.target) {
             editor.remove("bandVariantOverride:" + selectedWearable.name());
