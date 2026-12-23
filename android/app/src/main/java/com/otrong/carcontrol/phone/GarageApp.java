@@ -114,9 +114,6 @@ public final class GarageApp extends Application {
     private boolean loggedMissingCarImage;
     private String lastLoggedCarImageKey = "";
     private long lastLoggedCarImageAtMs;
-    private final Map<WearTransport.Session, Boolean> nodeThemeDay = new LinkedHashMap<>();
-    private final Set<WearTransport.Session> velaVersionedHelloSessions = new java.util.HashSet<>();
-    private final Set<WearTransport.Session> velaLiteSessions = new java.util.HashSet<>();
     private String lastResult = "";
     private String oppoTestResult = "";
 
@@ -1350,9 +1347,7 @@ public final class GarageApp extends Application {
 
     private void onWearDisconnected(WearTransport.Session session) {
         actions.disconnect(session);
-        nodeThemeDay.remove(session);
-        velaVersionedHelloSessions.remove(session);
-        velaLiteSessions.remove(session);
+        link.sessions().onDisconnected(session);
         if (themeSync.disconnected(session)) {
             scheduleThemeSyncExpiry();
             if (!wearableTheme.isClassic()) changed();
@@ -1658,13 +1653,7 @@ public final class GarageApp extends Application {
                             session.transport(),
                             request.bandApp(),
                             request.lite());
-                    if (session.transport() == ModuleRegistry.Wear.VELA) {
-                        if (request.lite()) {
-                            velaLiteSessions.add(session);
-                        } else if (!request.bandApp().isEmpty()) {
-                            velaVersionedHelloSessions.add(session);
-                        }
-                    }
+                    link.sessions().recordHello(session, request.bandApp(), request.lite());
                     if (versionChanged) {
                         changed();
                     }
@@ -1689,29 +1678,25 @@ public final class GarageApp extends Application {
                 }
                 case "status" -> {
                     if (session.transport() == ModuleRegistry.Wear.VELA) {
-                        boolean isLiteSession = velaLiteSessions.contains(session)
-                                || (request.themeSync() == null && velaVersionedHelloSessions.contains(session));
-                        if (isLiteSession) {
-                            velaLiteSessions.add(session);
+                        WearSessionRegistry.StatusLiteDecision decision =
+                                link.sessions().resolveStatusLiteMode(session, request.themeSync() != null);
+                        if (decision.isLiteSession()) {
                             boolean liteMarked = WearVersionTracker.markVelaLite(
                                     WearVersionTracker.prefsStore(prefs), true);
                             updateThemeSyncLite(session, liteMarked);
                         } else {
                             boolean liteCleared = false;
-                            if (request.themeSync() != null) {
-                                velaLiteSessions.remove(session);
+                            if (decision.transition() == WearSessionRegistry.LiteTransition.CLEAR_LITE) {
                                 liteCleared = WearVersionTracker.markVelaLite(
                                         WearVersionTracker.prefsStore(prefs), false);
                             }
                             updateThemeSync(session, request.themeSync(), liteCleared);
                         }
-                    } else if (session.transport() == ModuleRegistry.Wear.SPP) {
+                    } else if (WearLink.supportsCapability(session.transport(), WearTransport.Capability.THEME_SYNC)) {
                         updateThemeSync(session, request.themeSync(), false);
                     }
-                    if (request.themeDay() != null) nodeThemeDay.put(session, request.themeDay());
-                    if (session.transport() == ModuleRegistry.Wear.VELA
-                            || session.transport() == ModuleRegistry.Wear.BLUEOS_BLE
-                            || session.transport() == ModuleRegistry.Wear.ZEPP_LOOPBACK) {
+                    link.sessions().recordThemeDay(session, request.themeDay());
+                    if (WearLink.supportsCapability(session.transport(), WearTransport.Capability.BAND_DISPLAY)) {
                         saveBandDisplay(bandDisplay.accept(request.bandDisplay()));
                     }
                     reply(session, request, "ready", brand.readOnly() && widgets.read().updatedAt() == 0
@@ -1817,7 +1802,7 @@ public final class GarageApp extends Application {
     }
 
     void send(WearTransport.Session session, String id, BandMessage.ReplyBuilder builder) {
-        Boolean themeDay = nodeThemeDay.get(session);
+        Boolean themeDay = link.sessions().themeDayFor(session);
         sendReply(session, id, () -> {
             JSONObject base = builder.build();
             if (session.transport() == ModuleRegistry.Wear.BLUEOS_BLE
