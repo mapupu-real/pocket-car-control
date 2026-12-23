@@ -56,7 +56,6 @@ final class DiagnosticsExportController {
 
     interface Host {
         boolean isVisible();
-        boolean isWearableTabChecked();
         boolean hasActiveBandSession();
         BundledPackages packages();
         InstallPackages installPackages();
@@ -245,9 +244,6 @@ final class DiagnosticsExportController {
         }
         if (!canAutoReadLatestLogFolder() || checkingFolderOnResume
                 || runner.isBusy() || host.hasActiveBandSession()) {
-            return;
-        }
-        if (!host.isWearableTabChecked() && !hasImportedKeys() && !returnedFromExport) {
             return;
         }
         checkingFolderOnResume = true;

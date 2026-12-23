@@ -209,7 +209,7 @@ final class WearableCatalog {
     static Views build(Activity activity, LinearLayout container, LinearLayout feedbackSlot, Host host) {
         TextView heading = label(activity, activity.getString(R.string.wearable_product), 23, host.textColor(), true);
         heading.setAccessibilityHeading(true);
-        add(container, heading, 0, host);
+        add(container, heading, container.getChildCount() > 0 ? 3 : 0, host);
         add(container, label(activity, activity.getString(R.string.wearable_guide), 14, host.secondaryColor(), false), 6, host);
 
         // 1. Quick-resume card for remembered/current wearable

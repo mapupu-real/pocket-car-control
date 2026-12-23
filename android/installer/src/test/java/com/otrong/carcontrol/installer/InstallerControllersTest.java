@@ -255,13 +255,36 @@ public final class InstallerControllersTest {
     }
 
     @Test
-    public void releaseNotesTargetSwitchesToWatchWhenUnselectedBandIsCurrentAndWatchHasUpdate() {
+    public void releaseNotesTargetAndSummaryTagSupportUnifiedStackedPhoneAndWearSections() {
         assertEquals(InstallTarget.WATCH,
                 ReleaseUpdateController.selectReleaseNotesTarget(InstallTarget.BAND, null, false, true));
         assertEquals(InstallTarget.BAND,
                 ReleaseUpdateController.selectReleaseNotesTarget(InstallTarget.BAND, WearableProfile.BAND_10_PRO, false, true));
         assertEquals(InstallTarget.PHONE,
                 ReleaseUpdateController.selectReleaseNotesTarget(InstallTarget.PHONE, null, false, true));
+
+        // Stacked layout prioritizes phone update first, then falls back to active/available wearable update
+        assertEquals(InstallTarget.PHONE,
+                ReleaseUpdateController.selectStackedReleaseNotesTarget(
+                        WearableProfile.BAND_10_PRO, InstallTarget.BAND, true, true, false));
+        assertEquals(InstallTarget.BAND_LITE,
+                ReleaseUpdateController.selectStackedReleaseNotesTarget(
+                        WearableProfile.BAND_9_PRO, InstallTarget.BAND_LITE, false, true, false));
+        assertEquals(InstallTarget.WATCH,
+                ReleaseUpdateController.selectStackedReleaseNotesTarget(
+                        null, InstallTarget.BAND, false, false, true));
+        assertEquals(InstallTarget.WATCH,
+                ReleaseUpdateController.selectStackedReleaseNotesTarget(
+                        WearableProfile.WATCH_5, InstallTarget.WATCH, false, true, true));
+
+        assertEquals("phone-v0.8.2 / wear-v0.7.8",
+                ReleaseUpdateController.formatOnlineReleaseSummaryTag("phone-v0.8.2", "wear-v0.7.8"));
+        assertEquals("v0.7.0",
+                ReleaseUpdateController.formatOnlineReleaseSummaryTag("v0.7.0", "v0.7.0"));
+        assertEquals("wear-v0.7.8",
+                ReleaseUpdateController.formatOnlineReleaseSummaryTag("", "wear-v0.7.8"));
+        assertEquals("phone-v0.8.2",
+                ReleaseUpdateController.formatOnlineReleaseSummaryTag("phone-v0.8.2", null));
     }
 
     @Test
@@ -285,7 +308,7 @@ public final class InstallerControllersTest {
         CompanionBridge.LaunchRequest defaultReq = CompanionBridge.parseLaunchRequest(
                 null, null, false, false, false, null);
         assertEquals(CompanionBridge.TargetTab.DEFAULT, defaultReq.targetTab());
-        assertEquals( null, defaultReq.companionReady());
+        assertEquals(null, defaultReq.companionReady());
 
         assertEquals(WearableProfile.WATCH_5, CompanionBridge.resolveProfileForHint(
                 "android_watch", WearableProfile.BAND_8_PRO, WearableProfile.BAND_8_PRO));
