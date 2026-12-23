@@ -83,6 +83,8 @@ public final class GarageApp extends Application {
     private SharedPreferences prefs;
     private WearDialConfig wearDialConfig;
     private CustomCarImageStore customCarImages;
+    private CrashRecoveryStore crashRecovery;
+    private volatile OfficialAppUpgradeDetector.UpgradeAlert activeOfficialUpgradeAlert;
     GalaxyWashMode washMode;
     private ModuleSettings modules;
     private Runnable observer;
@@ -121,6 +123,9 @@ public final class GarageApp extends Application {
     @Override public void onCreate() {
         super.onCreate();
         prefs = getSharedPreferences("garage", MODE_PRIVATE);
+        crashRecovery = new CrashRecoveryStore(this);
+        crashRecovery.installGlobalHandler(BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT,
+                () -> modules == null ? "" : modules.brand().id);
         wearDialConfig = new WearDialConfig(prefs);
         customCarImages = new CustomCarImageStore(this);
         washMode = new GalaxyWashMode(prefs);
@@ -182,6 +187,12 @@ public final class GarageApp extends Application {
             main.post(this::tryResumeKeyMonitoring);
         }
         main.post(this::syncNotificationListener);
+        main.post(() -> {
+            if (crashRecovery != null) {
+                crashRecovery.consumePendingStartupNotice(
+                        prefs, System.currentTimeMillis(), (title, detail) -> note(title, detail, true));
+            }
+        });
         syncRestartReceiver();
     }
 
@@ -882,6 +893,17 @@ public final class GarageApp extends Application {
         if (brand == BrandConfig.LYNKCO) snapshot += lynkKey.diagnostic();
         else if (genericKey.supportedForCurrentBrand()) snapshot += genericKey.diagnostic();
         GalaxyProximity key = loadedCarKey();
+        String wearPeerSection = WearDiagnostics.formatWearablePeerSection(
+                wearDeviceMode(),
+                wearVersionSnapshot(),
+                link.connectedDevices(),
+                wearableThemeSync().text(),
+                link.hasBlueOsTarget(),
+                link.blueOsStatus(),
+                link.hasZeppTarget(),
+                link.zeppStatus());
+        String crashSection = crashRecovery == null
+                ? "" : crashRecovery.formatDiagnosticSection(System.currentTimeMillis());
         return WearDiagnostics.formatSanitizedDiagnosticBundle(
                 BuildConfig.VERSION_NAME,
                 Build.VERSION.SDK_INT,
@@ -891,12 +913,14 @@ public final class GarageApp extends Application {
                 link.status(),
                 link.canAuthorize(),
                 link.isAuthorizing(),
+                wearPeerSection,
                 snapshot,
                 actions.recentDispatches(),
                 brand == BrandConfig.LYNKCO ? lynkKey.recentTransitions()
                         : genericKey.supportedForCurrentBrand() ? genericKey.recentTransitions()
                         : key == null ? List.of() : key.recentTransitions(),
-                uiEvents());
+                uiEvents(),
+                crashSection);
     }
 
     void clearUiEvents() {
@@ -1397,9 +1421,54 @@ public final class GarageApp extends Application {
         }
         if (lynkKey.run() != null && lynkKey.cardState() == LynkKeyAutomation.CardState.NEEDS_REVIEW) lynkKey.revokeWidget();
         if (genericKey.run() != null && genericKey.cardState() == GenericKeyAutomation.CardState.NEEDS_REVIEW) genericKey.revokeWidget();
+        evaluateOfficialAppUpgradeHealth();
         actions.onWidgetChange(id);
         tryResumeKeyMonitoring();
         changed();
+    }
+
+    OfficialAppUpgradeDetector.UpgradeAlert activeOfficialUpgradeAlert() {
+        return activeOfficialUpgradeAlert;
+    }
+
+    void dismissOfficialUpgradeAlert(OfficialAppUpgradeDetector.UpgradeAlert alert) {
+        if (alert == null) return;
+        OfficialAppUpgradeDetector.dismissAlertForVersion(prefs, alert.brandId(), alert.currentVersionCode());
+        activeOfficialUpgradeAlert = null;
+        changed();
+    }
+
+    private void evaluateOfficialAppUpgradeHealth() {
+        if (needsBrandSelection() || widgets == null) {
+            activeOfficialUpgradeAlert = null;
+            return;
+        }
+        GalaxyWidgets.Card card = widgets.primary();
+        OfficialAppUpgradeDetector.AppVersion installed =
+                OfficialAppUpgradeDetector.queryInstalledVersion(this, brand.packageName);
+        if (card == null || installed == null) {
+            activeOfficialUpgradeAlert = null;
+            return;
+        }
+        boolean setupOrConfig = widgets.isConfiguring()
+                || widgets.showsSetup(card)
+                || widgets.needsConfiguration(card);
+        boolean loading = widgets.isPrimaryCarImageRefreshing();
+        boolean validReading = widgets.hasValidReading(card.id);
+        int controlCount = widgets.resolve().size();
+        OfficialAppUpgradeDetector.UpgradeAlert alert = OfficialAppUpgradeDetector.evaluateObservation(
+                prefs,
+                brand,
+                installed,
+                true,
+                setupOrConfig,
+                loading,
+                validReading,
+                controlCount);
+        activeOfficialUpgradeAlert = alert;
+        if (alert != null && alert.newlyTriggeredLog()) {
+            appendEvent("检测到" + brand.appName + "升级后小组件解析异常", alert.logDetail(), true);
+        }
     }
 
     void setResult(String value) {
