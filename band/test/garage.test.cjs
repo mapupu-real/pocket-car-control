@@ -3615,3 +3615,103 @@ test('proactive online-theme config push pre-empts car_image and immediately sta
   assert.equal(link.sent.length, sentBeforeHapticsPush)
   assert.equal(link.page.pending.type, 'theme_asset')
 })
+
+test('rectangular single-screen car hero centers full-width flow image without 73px stack collapse', () => {
+  function openWithCar(info) {
+    const storage = new Map([
+      ['rect-two-page', 'off'],
+      ['circle-two-page', 'off'],
+      ['car-image-cache', JSON.stringify({
+        hash: 'arcfox_as5_01',
+        uri: 'internal://files/car_arcfox_as5_01.png',
+        brand: 'ARCFOX'
+      })]
+    ])
+    const fixture = hapticsFixture(storage)
+    fixture.native['@app-module/system.device'] = { getInfo({ success }) { success(info) } }
+    const link = start(fixture)
+    link.hello({ brand: 'ARCFOX', brandName: '极狐', features: ['confirm', 'car_image'] })
+    link.reply({
+      brand: 'ARCFOX',
+      brandName: '极狐',
+      vehicleName: '极狐αS5',
+      brandControls: true,
+      mapped: ['lock', 'climate', 'window_open', 'find'],
+      available: ['lock', 'climate', 'window_open', 'find'],
+      controlDirections: { lock: 'unlock', climate: 'open', window_open: 'open' },
+      carImageHash: 'arcfox_as5_01',
+      carImageChunks: 1,
+      vehicle: { electricPercent: 76, electricKm: 364, updatedAt: 1766030100000, updatedLabel: '同步于 09:01' }
+    })
+    return link
+  }
+
+  function styleMap(page) {
+    const map = new Map()
+    for (const entry of page.style) {
+      const selector = entry && entry[0] && entry[0][0] && entry[0][0][1]
+      if (selector) map.set(selector, entry[1])
+    }
+    return map
+  }
+
+  // Tall rectangular single-screen (Xiaomi Smart Band 8 Pro / 9 Pro 336x480)
+  const tall = openWithCar({ screenWidth: 336, screenHeight: 480, screenShape: 'rect' })
+  assert.equal(tall.page.layoutProfile, 'rect')
+  assert.equal(tall.page.flatSingleTall, true)
+  const tallNodes = shellElements(tall, 'flatSingleShell')
+  const tallHero = tallNodes.find(node => node.classes.includes('flat-hero-rect'))
+  assert.ok(tallHero)
+  assert.equal(tallHero.tag, 'div')
+  assert.equal(tallHero.classes.includes('square-hero'), false)
+  const tallCar = tallNodes.find(node => node.classes.includes('square-car'))
+  assert.ok(tallCar)
+  assert.deepEqual([...tallCar.classes], ['square-car', 'flat-car-rect', 'flat-car-tall'])
+
+  const styles = styleMap(tall.page)
+  assert.equal(styles.get('flat-hero-rect').height, undefined)
+  assert.equal(styles.get('flat-hero-rect').flex, 1)
+  assert.equal(styles.get('flat-hero-rect').alignItems, 'center')
+  assert.equal(styles.get('flat-hero-rect').justifyContent, 'center')
+  assert.equal(styles.get('square-car').position, undefined)
+  assert.equal(styles.get('flat-car-rect').position, undefined)
+  assert.equal(styles.get('flat-car-tall').position, undefined)
+  assert.equal(styles.get('flat-car-rect').width, '276px')
+  assert.equal(styles.get('flat-car-rect').height, '102px')
+  assert.equal(styles.get('flat-car-tall').width, '298px')
+  assert.equal(styles.get('flat-car-tall').height, '134px')
+
+  // Short rectangular single-screen (REDMI Watch 4 390x450 and REDMI Watch 5 432x514)
+  for (const info of [
+    { screenWidth: 390, screenHeight: 450, screenShape: 'rect' },
+    { screenWidth: 432, screenHeight: 514, screenShape: 'rect' }
+  ]) {
+    const shortLink = openWithCar(info)
+    assert.equal(shortLink.page.layoutProfile, 'rect')
+    assert.equal(shortLink.page.flatSingleTall, false)
+    const shortNodes = shellElements(shortLink, 'flatSingleShell')
+    const shortHero = shortNodes.find(node => node.classes.includes('flat-hero-rect'))
+    assert.ok(shortHero)
+    assert.equal(shortHero.tag, 'div')
+    assert.equal(shortHero.classes.includes('square-hero'), false)
+    const shortCar = shortNodes.find(node => node.classes.includes('square-car'))
+    assert.deepEqual([...shortCar.classes], ['square-car', 'flat-car-rect'])
+
+    const scaledHeight = (info.screenHeight / info.screenWidth) * 336
+    const availableHero = scaledHeight - (16 + 12) - (92 + 49 + 8 + 103)
+    assert.ok(parseInt(styles.get('flat-car-rect').height, 10) <= availableHero)
+  }
+
+  // 1:1 square single-screen (400x400) keeps stack + absolute bleed untouched
+  const squareLink = openWithCar({ screenWidth: 400, screenHeight: 400, screenShape: 'rect' })
+  assert.equal(squareLink.page.layoutProfile, 'square')
+  const squareNodes = shellElements(squareLink, 'flatSingleShell')
+  const squareHero = squareNodes.find(node => node.classes.includes('square-hero'))
+  assert.ok(squareHero)
+  assert.equal(squareHero.tag, 'stack')
+  const squareCar = squareNodes.find(node => node.classes.includes('square-car'))
+  assert.deepEqual([...squareCar.classes], ['square-car', 'square-car-bleed'])
+  assert.equal(styles.get('square-car-bleed').position, 'absolute')
+  assert.equal(styles.get('square-car-bleed').top, '-18px')
+  assert.equal(styles.get('square-car-bleed').height, '112px')
+})

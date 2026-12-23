@@ -177,9 +177,12 @@
           </div>
         </div>
       </div>
-      <stack class="{{ 'square-hero' + (layoutProfile === 'rect' ? ' flat-hero-rect' : '') }}" if="{{ hasRealCarImage }}">
-        <image class="{{ 'square-car' + (layoutProfile === 'rect' ? ' flat-car-rect' : '') + (flatSingleTall ? ' flat-car-tall' : '') }}" src="{{ carImageSrc }}" @error="onCarImageError"></image>
+      <stack class="square-hero" if="{{ hasRealCarImage && layoutProfile !== 'rect' }}">
+        <image class="square-car square-car-bleed" src="{{ carImageSrc }}" @error="onCarImageError"></image>
       </stack>
+      <div class="flat-hero-rect" if="{{ hasRealCarImage && layoutProfile === 'rect' }}">
+        <image class="{{ 'square-car flat-car-rect' + (flatSingleTall ? ' flat-car-tall' : '') }}" src="{{ carImageSrc }}" @error="onCarImageError"></image>
+      </div>
       <div class="square-summary" if="{{ hasRealCarImage }}">
         <div class="square-total">
           <text class="{{ 'square-range' + (total.length > 3 ? ' square-range-compact' : '') + dialSquareRangeScale + themeInk }}">{{ total }}</text>
@@ -1652,12 +1655,15 @@ export default createGaragePage({ lite: false })
 }
 
   .square-car {
+  object-fit: contain;
+}
+
+  .square-car-bleed {
   position: absolute;
   left: 0;
   top: -18px;
   width: 100%;
   height: 112px;
-  object-fit: contain;
 }
 
   .square-summary {
@@ -1886,25 +1892,23 @@ export default createGaragePage({ lite: false })
 }
 
   .flat-hero-rect {
-  flex-grow: 1;
-  max-height: 184px;
-  padding: 2px 0;
+  width: 306px;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
 }
 
   .flat-car-rect {
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 100%;
+  width: 276px;
+  height: 102px;
+  flex-shrink: 0;
   object-fit: contain;
 }
 
   .flat-car-tall {
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+  width: 298px;
+  height: 134px;
 }
 
   .flat-grid-rect {
