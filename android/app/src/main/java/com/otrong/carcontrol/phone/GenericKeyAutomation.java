@@ -276,7 +276,11 @@ final class GenericKeyAutomation {
             officialWakeBackoff.record(nowElapsedMs, GalaxyKeyWakePolicy.Result.UNAVAILABLE);
             return;
         }
-        var attempt = GalaxyKeyBridge.wakeOfficialService(app, pkg, profile().keyName(), result);
+        var attempt = GalaxyKeyBridge.wakeOfficialService(
+                app, pkg, profile().keyName(), result,
+                started -> {
+                    if (started) officialWakeBackoff.reset();
+                });
         officialWakeBackoff.record(nowElapsedMs, attempt.result());
     }
 

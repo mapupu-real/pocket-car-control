@@ -34,6 +34,15 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <intent>
+            <action android:name="com.geely.geometry.miuiservice.action" />
+        </intent>
+        <intent>
+            <action android:name="com.geely.consumer.miuiservice.action" />
+        </intent>
+        <intent>
+            <action android:name="com.zeekr.snc.service.action.DK_START" />
+        </intent>
         <package android:name="com.geelygalaxy.customer" />
         <package android:name="com.geely.consumer" />
         <package android:name="com.zeekrlife.mobile" />
