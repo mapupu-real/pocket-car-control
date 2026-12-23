@@ -17,6 +17,7 @@ final class WearVersionTracker {
     static final String KEY_VELA_LITE = "wearHelloLite_VELA";
     static final String KEY_VERSION_SPP = "wearHelloVersion_SPP";
     static final String KEY_VERSION_BLUEOS = "wearHelloVersion_BLUEOS_BLE";
+    static final String KEY_BLUEOS_LITE = "wearHelloLite_BLUEOS_BLE";
     static final String KEY_VERSION_ZEPP = "wearHelloVersion_ZEPP_LOOPBACK";
     static final String KEY_LAST_TRANSPORT = "wearHelloLastTransport";
     static final String KEY_BLUEOS_LEGACY_SEEN = "wearBlueOsLegacyHelloSeen";
@@ -88,6 +89,12 @@ final class WearVersionTracker {
                 store.put(KEY_VELA_LITE, "1");
                 changed = true;
             }
+        } else if (transport == ModuleRegistry.Wear.BLUEOS_BLE) {
+            String desiredBlueOsLite = lite ? "1" : "";
+            if (!desiredBlueOsLite.equals(store.get(KEY_BLUEOS_LITE))) {
+                store.put(KEY_BLUEOS_LITE, desiredBlueOsLite);
+                changed = true;
+            }
         }
 
         String normalized = validOrEmpty(rawBandApp);
@@ -137,6 +144,14 @@ final class WearVersionTracker {
         return !watchOnlyDetected;
     }
 
+    static boolean isBlueOsLiteActive(
+            Store store,
+            WearDeviceMode mode,
+            boolean hasBlueOsTarget) {
+        if (store == null || !hasBlueOsTarget || !"1".equals(store.get(KEY_BLUEOS_LITE))) return false;
+        return mode == WearDeviceMode.BLUEOS;
+    }
+
     static boolean clearBlueOsIfTargetChanged(Store store, String previousAddress, String nextAddress) {
         if (store == null) return false;
         String prev = normalizeAddress(previousAddress);
@@ -146,6 +161,10 @@ final class WearVersionTracker {
         boolean changed = false;
         if (!store.get(KEY_VERSION_BLUEOS).isEmpty()) {
             store.put(KEY_VERSION_BLUEOS, "");
+            changed = true;
+        }
+        if (!store.get(KEY_BLUEOS_LITE).isEmpty()) {
+            store.put(KEY_BLUEOS_LITE, "");
             changed = true;
         }
         if (!store.get(KEY_BLUEOS_LEGACY_SEEN).isEmpty()) {

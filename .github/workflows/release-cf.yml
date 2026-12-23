@@ -117,11 +117,15 @@ jobs:
             $candidate = $vRel.tag_name
             $vVer = $candidate.Substring('vivo-v'.Length)
             $vAsset = "wrist-car-control-vivo-$vVer.rpk"
+            $vLiteAsset = "wrist-car-control-vivo-lite-$vVer.rpk"
             $vPhoneAsset = "pocket-car-control-vivo-ble-$vVer.apk"
             if (($vAsset -in @($vRel.assets.name)) -and ('SHA256SUMS.txt' -in @($vRel.assets.name))) {
               $vDir = "artifacts/$candidate"
               New-Item -ItemType Directory -Force -Path $vDir | Out-Null
               $vPatterns = @('--pattern', $vAsset, '--pattern', 'SHA256SUMS.txt')
+              if ($vLiteAsset -in @($vRel.assets.name)) {
+                $vPatterns += @('--pattern', $vLiteAsset)
+              }
               if ($vPhoneAsset -in @($vRel.assets.name)) {
                 $vPatterns += @('--pattern', $vPhoneAsset)
               }
@@ -173,6 +177,7 @@ jobs:
             artifacts/cf-pages/latest.json
             artifacts/cf-pages/updates/latest.json
             artifacts/cf-pages/installer/latest.json
+            artifacts/cf-pages/vivo/latest.json
             artifacts/cf-pages/zepp/latest.json
       - name: Deploy mirror to Cloudflare Pages
         shell: pwsh

@@ -14,6 +14,8 @@ final class WearThemeSyncStatus {
     private static final long DEVICE_IDLE_MS = 45_000;
     static final String LITE_WALLPAPER_HINT =
             "当前穿戴端为轻量版（Lite），不支持背景壁纸；Watch S4 等圆表可在安装助手切换完整版";
+    static final String BLUEOS_LITE_WALLPAPER_HINT =
+            "当前蓝河手表为轻量版（Lite），已固定纯色深色外观以保障流畅度；如需壁纸可在官网换装完整版";
     static final String BLUEOS_ONLINE_WALLPAPER_HINT =
             "蓝河手表暂不支持在线壁纸，请在「穿戴主题」中选择 6 款内置场景";
     static final String ZEPP_ONLINE_WALLPAPER_HINT =
@@ -84,8 +86,22 @@ final class WearThemeSyncStatus {
             ThemeConfig wearableTheme,
             boolean velaLiteActive,
             Summary onlineSyncSummary) {
+        return resolveWearableThemeStatus(mode, wearableTheme, velaLiteActive, false, onlineSyncSummary);
+    }
+
+    static Summary resolveWearableThemeStatus(
+            WearDeviceMode mode,
+            ThemeConfig wearableTheme,
+            boolean velaLiteActive,
+            boolean blueOsLiteActive,
+            Summary onlineSyncSummary) {
         if (wearableTheme == null) return new Summary("", false);
         WearDeviceMode effective = mode == null ? WearDeviceMode.AUTO : mode;
+        if (effective == WearDeviceMode.BLUEOS
+                && blueOsLiteActive
+                && !wearableTheme.isClassic()) {
+            return new Summary(BLUEOS_LITE_WALLPAPER_HINT, false);
+        }
         if (effective == WearDeviceMode.BLUEOS
                 && wearableTheme.online() != null
                 && !mapsOnlineToBuiltInScene(wearableTheme.online())) {

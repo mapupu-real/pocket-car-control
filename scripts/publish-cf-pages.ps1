@@ -172,8 +172,16 @@ if ($VivoTag) {
     if ($VivoTag -notmatch '^vivo-v(\d{1,6}\.\d{1,6}\.\d{1,6})$') { throw 'Invalid vivo release tag.' }
     $vivoVersion = $Matches[1]
     $vivoAssetName = "wrist-car-control-vivo-$vivoVersion.rpk"
+    $vivoLiteAssetName = "wrist-car-control-vivo-lite-$vivoVersion.rpk"
     $vivoPhoneAssetName = "pocket-car-control-vivo-ble-$vivoVersion.apk"
     $vivoAssets = @($vivoAssetName)
+    $vivoLiteDownloadLine = ''
+    if (Test-Path -LiteralPath (Join-Path (Join-Path $ArtifactsDir $VivoTag) $vivoLiteAssetName)) {
+        $vivoAssets += $vivoLiteAssetName
+        $vivoLiteDownloadLine = @"
+        <span class="desc">轻量流畅版：<a href="./$VivoTag/$vivoLiteAssetName">vivo / iQOO 蓝河 Lite RPK v$vivoVersion</a>（纯色无壁纸、高帧率省电，推荐觉得完整版卡顿的表友安装）</span>
+"@
+    }
     $vivoPhoneItem = ''
     if (Test-Path -LiteralPath (Join-Path (Join-Path $ArtifactsDir $VivoTag) $vivoPhoneAssetName)) {
         $vivoAssets += $vivoPhoneAssetName
@@ -205,7 +213,7 @@ if ($VivoTag) {
       <div id="vivo-beta" class="pkg-tile pkg-tile-vivo">
         <a class="pkg-link" href="./$VivoTag/$vivoAssetName">vivo / iQOO 蓝河手表 RPK v$vivoVersion</a><span class="badge badge-beta">独立体验版</span>
         <span class="desc">适配 vivo WATCH 3 / 5 / 6 / GT 与 iQOO WATCH 蓝河系统系列（圆屏与方屏自适应，未纳入安装助手自动更新）。手机端直接装正式版「口袋车控」即可，表端用 OrbitV 蓝牙安装后在手机端「穿戴设备」启动通信。</span>
-        <span class="desc"><a href="./$VivoTag/SHA256SUMS.txt">SHA-256 校验</a> · 独立标签 $VivoTag</span>
+$vivoLiteDownloadLine        <span class="desc"><a href="./$VivoTag/SHA256SUMS.txt">SHA-256 校验</a> · 独立标签 $VivoTag</span>
       </div>
 "@
     if ($vivoPhoneItem) {

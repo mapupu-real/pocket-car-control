@@ -7,7 +7,7 @@ import java.util.Set;
 
 /**
  * Owns per-session wear transport state (theme day/night, Vela versioned hello,
- * Vela Lite classification) so {@link GarageApp} does not store raw transport maps.
+ * Vela / BlueOS Lite classification) so {@link GarageApp} does not store raw transport maps.
  */
 final class WearSessionRegistry {
     enum LiteTransition {
@@ -20,14 +20,25 @@ final class WearSessionRegistry {
 
     private final Map<WearTransport.Session, Boolean> nodeThemeDay = new LinkedHashMap<>();
     private final Set<WearTransport.Session> velaVersionedHelloSessions = new HashSet<>();
-    private final Set<WearTransport.Session> velaLiteSessions = new HashSet<>();
+    private final Set<WearTransport.Session> liteSessions = new HashSet<>();
 
     void recordHello(WearTransport.Session session, String bandApp, boolean lite) {
-        if (session == null || session.transport() != ModuleRegistry.Wear.VELA) return;
-        if (lite) {
-            velaLiteSessions.add(session);
-        } else if (bandApp != null && !bandApp.isEmpty()) {
-            velaVersionedHelloSessions.add(session);
+        if (session == null) return;
+        ModuleRegistry.Wear transport = session.transport();
+        if (transport == ModuleRegistry.Wear.VELA) {
+            if (lite) {
+                liteSessions.add(session);
+            } else if (bandApp != null && !bandApp.isEmpty()) {
+                velaVersionedHelloSessions.add(session);
+            }
+            return;
+        }
+        if (transport == ModuleRegistry.Wear.BLUEOS_BLE) {
+            if (lite) {
+                liteSessions.add(session);
+            } else {
+                liteSessions.remove(session);
+            }
         }
     }
 
@@ -35,14 +46,14 @@ final class WearSessionRegistry {
         if (session == null || session.transport() != ModuleRegistry.Wear.VELA) {
             return new StatusLiteDecision(false, LiteTransition.NONE);
         }
-        boolean isLite = velaLiteSessions.contains(session)
+        boolean isLite = liteSessions.contains(session)
                 || (!hasThemeSync && velaVersionedHelloSessions.contains(session));
         if (isLite) {
-            velaLiteSessions.add(session);
+            liteSessions.add(session);
             return new StatusLiteDecision(true, LiteTransition.MARK_LITE);
         }
         if (hasThemeSync) {
-            velaLiteSessions.remove(session);
+            liteSessions.remove(session);
             return new StatusLiteDecision(false, LiteTransition.CLEAR_LITE);
         }
         return new StatusLiteDecision(false, LiteTransition.NONE);
@@ -58,7 +69,7 @@ final class WearSessionRegistry {
     }
 
     boolean isLiteSession(WearTransport.Session session) {
-        return session != null && velaLiteSessions.contains(session);
+        return session != null && liteSessions.contains(session);
     }
 
     boolean hasVersionedHello(WearTransport.Session session) {
@@ -69,19 +80,19 @@ final class WearSessionRegistry {
         if (session == null) return;
         nodeThemeDay.remove(session);
         velaVersionedHelloSessions.remove(session);
-        velaLiteSessions.remove(session);
+        liteSessions.remove(session);
     }
 
     void clear() {
         nodeThemeDay.clear();
         velaVersionedHelloSessions.clear();
-        velaLiteSessions.clear();
+        liteSessions.clear();
     }
 
     int trackedSessionCount() {
         Set<WearTransport.Session> all = new HashSet<>(nodeThemeDay.keySet());
         all.addAll(velaVersionedHelloSessions);
-        all.addAll(velaLiteSessions);
+        all.addAll(liteSessions);
         return all.size();
     }
 }

@@ -238,6 +238,7 @@ export function formatVehicleDisplay(rawVehicle, brand, dial) {
 export function createWearGarageSession(options) {
   const cfg = options || {}
   const view = cfg.view
+  const isLite = !!cfg.lite
   const classicTheme = cfg.classicTheme
   const readThemeConfig = cfg.readThemeConfig
   const groupSlotRows = cfg.groupSlotRows
@@ -325,6 +326,7 @@ export function createWearGarageSession(options) {
   }
 
   function activeThemeConfig() {
+    if (isLite) return classicTheme
     return followPhoneTheme ? phoneTheme : localTheme
   }
 
@@ -353,12 +355,7 @@ export function createWearGarageSession(options) {
 
   function emit() {
     refreshAppearanceState()
-    const snapshot = Object.assign({}, view, {
-      energyItems: view.energyItems.slice(),
-      slots: view.slots.slice(),
-      slotRows: view.slotRows.slice(),
-      themeScenes: view.themeScenes.slice()
-    })
+    const snapshot = Object.assign({}, view)
     cloneExtraViewArrays(snapshot)
     onRender(snapshot)
   }
@@ -377,11 +374,13 @@ export function createWearGarageSession(options) {
 
   function applyPrefsObject(parsed) {
     if (!parsed || typeof parsed !== 'object') return false
-    if (typeof parsed.followPhoneTheme === 'boolean') followPhoneTheme = parsed.followPhoneTheme
-    const savedPhoneTheme = readThemeConfig(parsed.phoneTheme)
-    if (savedPhoneTheme) phoneTheme = savedPhoneTheme
-    const savedLocalTheme = readThemeConfig(parsed.localTheme)
-    if (savedLocalTheme) localTheme = savedLocalTheme
+    if (!isLite) {
+      if (typeof parsed.followPhoneTheme === 'boolean') followPhoneTheme = parsed.followPhoneTheme
+      const savedPhoneTheme = readThemeConfig(parsed.phoneTheme)
+      if (savedPhoneTheme) phoneTheme = savedPhoneTheme
+      const savedLocalTheme = readThemeConfig(parsed.localTheme)
+      if (savedLocalTheme) localTheme = savedLocalTheme
+    }
     if (typeof parsed.twoPage === 'boolean') twoPage = parsed.twoPage
     if (typeof parsed.bandDisplayRevision === 'number' && parsed.bandDisplayRevision >= 0) {
       bandDisplayRevision = Math.floor(parsed.bandDisplayRevision)
@@ -625,6 +624,7 @@ export function createWearGarageSession(options) {
       minPhoneApp: MIN_PHONE_APP
     }
     if (alwaysSendBandApp || appVersion) req.bandApp = appVersion
+    if (isLite) req.lite = true
     sendRequest(req, helloTimeoutMs)
   }
 
@@ -633,9 +633,9 @@ export function createWearGarageSession(options) {
     const req = {
       v: PROTOCOL_VERSION,
       id: nextId('status'),
-      type: 'status',
-      themeDay: view.themeDay
+      type: 'status'
     }
+    if (!isLite) req.themeDay = view.themeDay
     if (bandDisplayDirty && features.indexOf('band_display') !== -1) {
       req.bandDisplay = { twoPage: twoPage, revision: bandDisplayRevision }
       bandDisplayDirty = false
@@ -655,7 +655,7 @@ export function createWearGarageSession(options) {
         changed = true
       }
     }
-    if (msg.theme && typeof msg.theme === 'object') {
+    if (!isLite && msg.theme && typeof msg.theme === 'object') {
       const parsedTheme = readThemeConfig(msg.theme)
       if (parsedTheme) {
         phoneTheme = parsedTheme
@@ -1094,6 +1094,7 @@ export function createWearGarageSession(options) {
   }
 
   function openSettings() {
+    if (isLite) return
     renewKeepScreenOn()
     clearHold()
     view.settingsOpen = true
@@ -1102,6 +1103,7 @@ export function createWearGarageSession(options) {
   }
 
   function closeSettings() {
+    if (isLite) return
     renewKeepScreenOn()
     view.settingsOpen = false
     view.themeEditorOpen = false
@@ -1109,18 +1111,21 @@ export function createWearGarageSession(options) {
   }
 
   function openThemeEditor() {
+    if (isLite) return
     renewKeepScreenOn()
     view.themeEditorOpen = true
     emit()
   }
 
   function closeThemeEditor() {
+    if (isLite) return
     renewKeepScreenOn()
     view.themeEditorOpen = false
     emit()
   }
 
   function selectThemeSource(followPhone, sceneId) {
+    if (isLite) return
     renewKeepScreenOn()
     if (followPhone) {
       followPhoneTheme = true
@@ -1136,6 +1141,7 @@ export function createWearGarageSession(options) {
   }
 
   function selectLocalThemeMode(mode, variant) {
+    if (isLite) return
     renewKeepScreenOn()
     followPhoneTheme = false
     localTheme = Object.assign({}, localTheme, {

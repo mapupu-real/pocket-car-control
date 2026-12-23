@@ -47,6 +47,7 @@ final class AppUpdateController {
         boolean isCoveredByOverlay();
         WearDeviceMode wearDeviceMode();
         WearVersionTracker.Snapshot wearVersionSnapshot();
+        default boolean isBlueOsLiteActive() { return false; }
         boolean isCompanionVehicleReady();
         String companionBrandName();
         void onLatestWearVersionKnown(String latestWearVersion);
@@ -185,6 +186,7 @@ final class AppUpdateController {
         checking = true;
         WearDeviceMode wearMode = host.wearDeviceMode();
         boolean blueOsMode = wearMode.runsBlueOs();
+        boolean preferVivoLite = blueOsMode && host.isBlueOsLiteActive();
         if (manual) {
             showActiveDialog(dialogs.builder()
                     .setTitle("检查更新")
@@ -192,7 +194,7 @@ final class AppUpdateController {
                     .setCancelable(false));
         }
         executor.execute(() -> {
-            AppUpdater.CheckResult result = AppUpdater.fetchLatest(blueOsMode);
+            AppUpdater.CheckResult result = AppUpdater.fetchLatest(blueOsMode, preferVivoLite);
             main.post(() -> {
                 checking = false;
                 if (activity.isFinishing() || activity.isDestroyed()) return;

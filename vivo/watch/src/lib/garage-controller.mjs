@@ -50,6 +50,7 @@ export const TOAST_DURATION_MS = 2800
 
 export function createGarageController(options) {
   const cfg = options || {}
+  const isLite = !!cfg.lite
   const transport = cfg.transport
   const storage = cfg.storage || null
   const exitApp = typeof cfg.exitApp === 'function' ? cfg.exitApp : null
@@ -65,9 +66,10 @@ export function createGarageController(options) {
   const appVersionCode = typeof cfg.appVersionCode === 'number' && cfg.appVersionCode > 0
     ? Math.floor(cfg.appVersionCode)
     : 0
+  const editionSuffix = isLite ? ' · 蓝河 Lite' : ' · 蓝河 BLE'
   const versionText = appVersion
-    ? ('腕上车控 ' + appVersion + (appVersionCode > 0 ? '（#' + appVersionCode + '）' : '') + ' · 蓝河 BLE')
-    : '腕上车控 · 蓝河 BLE'
+    ? ('腕上车控 ' + appVersion + (appVersionCode > 0 ? '（#' + appVersionCode + '）' : '') + editionSuffix)
+    : ('腕上车控' + editionSuffix)
 
   let isRound = cfg.deviceType === 'watch-round'
   let bleConnected = false
@@ -82,17 +84,18 @@ export function createGarageController(options) {
 
   const view = {
     isRound: isRound,
+    lite: isLite,
     useTwoPage: false,
     watchPage: 0,
     themeArt: '',
     themeDay: false,
     themeIconDir: '/common/images/',
-    themeSummary: '跟随手机 · 经典',
+    themeSummary: isLite ? '轻量纯色深色' : '跟随手机 · 经典',
     followPhoneTheme: true,
     activeThemeId: 'classic',
     activeThemeMode: 'schedule',
     activeThemeVariant: 'night',
-    themeScenes: THEME_SCENES.map(function (item) {
+    themeScenes: isLite ? [] : THEME_SCENES.map(function (item) {
       return { id: item[0], name: item[1] }
     }),
     carImage: '',
@@ -122,7 +125,7 @@ export function createGarageController(options) {
     confirmVisible: false,
     confirmAction: '',
     confirmActionLabel: '',
-    confirmIcon: '/common/images/settings.png',
+    confirmIcon: isLite ? '/common/images/lock.png' : '/common/images/settings.png',
     confirmToken: '',
     confirmTitle: '',
     confirmBody: '',
@@ -139,7 +142,7 @@ export function createGarageController(options) {
   }
 
   function recordDiagnostic(line) {
-    if (!line) return
+    if (isLite || !line) return
     const date = nowDateFn()
     const hh = date.getHours() < 10 ? '0' + date.getHours() : String(date.getHours())
     const mm = date.getMinutes() < 10 ? '0' + date.getMinutes() : String(date.getMinutes())
@@ -156,6 +159,7 @@ export function createGarageController(options) {
 
   const session = createWearGarageSession({
     view: view,
+    lite: isLite,
     classicTheme: CLASSIC_THEME,
     readThemeConfig: readThemeConfig,
     groupSlotRows: groupSlotRows,
@@ -194,6 +198,20 @@ export function createGarageController(options) {
       recordDiagnostic(ok ? ('已连接手机' + (bName ? ' · ' + bName : '')) : '版本不匹配')
     },
     refreshPlatformAppearance: function (ctx) {
+      if (isLite) {
+        view.isRound = isRound
+        view.themeArt = ''
+        view.themeDay = false
+        view.themeIconDir = '/common/images/'
+        view.carImage = ''
+        view.roundCarImage = ''
+        view.showCarImage = false
+        view.motionDotColor = resolveMotionDot(view.motion, false)
+        view.heroCompact = view.heroValue.length >= 4
+        view.autoExitEnabled = false
+        view.autoExitSeconds = 30
+        return
+      }
       const variant = resolveThemeVariant(ctx.activeTheme, nowDateFn())
       const art = resolveThemeArt(ctx.activeTheme, variant, isRound)
       const isDay = !!art && variant === 'day'
@@ -212,7 +230,7 @@ export function createGarageController(options) {
       view.autoExitSeconds = autoExitSeconds > 0 ? autoExitSeconds : 30
     },
     cloneExtraViewArrays: function (snapshot) {
-      snapshot.diagnosticLines = view.diagnosticLines.slice()
+      if (!isLite) snapshot.diagnosticLines = view.diagnosticLines
     },
     onSavePrefs: function (basePrefs) {
       if (!storage || typeof storage.set !== 'function') return
@@ -245,10 +263,12 @@ export function createGarageController(options) {
         try {
           const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
           if (!session.applyPrefsObject(parsed)) return
-          if (typeof parsed.localAutoExitEnabled === 'boolean') autoExitEnabled = parsed.localAutoExitEnabled
-          if (typeof parsed.localAutoExitSeconds === 'number') {
-            const normalized = normalizeAutoExit(parsed.localAutoExitSeconds)
-            if (normalized > 0) autoExitSeconds = normalized
+          if (!isLite) {
+            if (typeof parsed.localAutoExitEnabled === 'boolean') autoExitEnabled = parsed.localAutoExitEnabled
+            if (typeof parsed.localAutoExitSeconds === 'number') {
+              const normalized = normalizeAutoExit(parsed.localAutoExitSeconds)
+              if (normalized > 0) autoExitSeconds = normalized
+            }
           }
           session.rebuildSlots()
           session.emit()
@@ -326,7 +346,7 @@ export function createGarageController(options) {
       if (!bleConnected && !transport.isServiceReady() && transport.lastError()) {
         view.updatedText = transport.lastError()
         recordDiagnostic(transport.lastError())
-      } else if (diagnostics.length === 0) {
+      } else if (!isLite && diagnostics.length === 0) {
         recordDiagnostic('BLE 服务就绪，等待连接')
       }
     }
@@ -343,7 +363,7 @@ export function createGarageController(options) {
     if (transport) transport.prepareExit()
     cancelSchedule(autoExitTimer)
     autoExitTimer = null
-    if (exitApp && autoExitEnabled && autoExitSeconds >= 10) {
+    if (!isLite && exitApp && autoExitEnabled && autoExitSeconds >= 10) {
       autoExitTimer = schedule(function () {
         autoExitTimer = null
         if (!session.isVisible()) {
@@ -376,6 +396,7 @@ export function createGarageController(options) {
   }
 
   function setAutoExitEnabled(enabled) {
+    if (isLite) return
     session.renewKeepScreenOn()
     autoExitEnabled = !!enabled
     if (autoExitEnabled && autoExitSeconds < 10) autoExitSeconds = 30

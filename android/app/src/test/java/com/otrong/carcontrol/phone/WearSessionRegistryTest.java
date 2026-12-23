@@ -86,4 +86,19 @@ public class WearSessionRegistryTest {
         assertTrue(WearLink.supportsCapability(ModuleRegistry.Wear.ZEPP_LOOPBACK, WearTransport.Capability.ZEPP_PAIRING));
         assertFalse(WearLink.supportsCapability(ModuleRegistry.Wear.ZEPP_LOOPBACK, WearTransport.Capability.COMPACT_CONFIRM_ACK));
     }
+
+    @Test
+    public void recordsAndClearsBlueOsLiteSessionClassification() {
+        WearSessionRegistry registry = new WearSessionRegistry();
+        WearTransport.Session blueLite = new WearTransport.Session(ModuleRegistry.Wear.BLUEOS_BLE, "vivo-1", 21L);
+
+        registry.recordHello(blueLite, "0.7.6", true);
+        assertTrue(registry.isLiteSession(blueLite));
+        assertEquals(1, registry.trackedSessionCount());
+
+        // Switching the same watch back to Standard BlueOS RPK clears Lite immediately on hello
+        registry.recordHello(blueLite, "0.7.6", false);
+        assertFalse(registry.isLiteSession(blueLite));
+        assertEquals(0, registry.trackedSessionCount());
+    }
 }

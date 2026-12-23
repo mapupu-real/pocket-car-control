@@ -2,6 +2,7 @@ param(
     [string]$BlueOsStudio = '',
     [ValidateSet('watch', 'watch-round', 'watch-square')]
     [string]$DeviceType = 'watch',
+    [switch]$Lite,
     [switch]$Release,
     [switch]$PushToPhone,
     [string]$Serial = ''
@@ -45,7 +46,7 @@ if ($LASTEXITCODE -ne 0) { throw '蓝河共享会话核心未同步，请先运�
 
 Push-Location $watchDir
 try {
-    & $testNode --test 'test/runtime-guards.test.mjs' 'test/frames-and-vectors.test.mjs' 'test/ble-server.test.mjs' 'test/garage-controller.test.mjs' 'test/protocol-contract.test.mjs'
+    & $testNode --test 'test/runtime-guards.test.mjs' 'test/frames-and-vectors.test.mjs' 'test/ble-server.test.mjs' 'test/garage-controller.test.mjs' 'test/lite-build.test.mjs' 'test/protocol-contract.test.mjs'
     if ($LASTEXITCODE -ne 0) { throw '蓝河手表端单元测试未通过。' }
 } finally {
     Pop-Location
@@ -58,13 +59,18 @@ if ($tempBase.Contains(' ')) {
     New-Item -ItemType Directory -Force -Path $tempBase | Out-Null
 }
 $stageDir = Join-Path $tempBase ('pcc-vivo-watch-' + [Guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Force -Path (Join-Path $stageDir 'src') | Out-Null
 
 try {
-    Copy-Item -LiteralPath (Join-Path $watchDir 'package.json') -Destination $stageDir
-    Copy-Item -LiteralPath (Join-Path $watchDir 'src\*') -Destination (Join-Path $stageDir 'src') -Recurse
-    if (Test-Path -LiteralPath (Join-Path $watchDir 'sign')) {
-        Copy-Item -LiteralPath (Join-Path $watchDir 'sign') -Destination $stageDir -Recurse
+    if ($Lite) {
+        & $testNode (Join-Path $watchDir 'scripts\stage-lite.mjs') --dest $stageDir
+        if ($LASTEXITCODE -ne 0) { throw '蓝河 Lite 目录裁剪失败。' }
+    } else {
+        New-Item -ItemType Directory -Force -Path (Join-Path $stageDir 'src') | Out-Null
+        Copy-Item -LiteralPath (Join-Path $watchDir 'package.json') -Destination $stageDir
+        Copy-Item -LiteralPath (Join-Path $watchDir 'src\*') -Destination (Join-Path $stageDir 'src') -Recurse
+        if (Test-Path -LiteralPath (Join-Path $watchDir 'sign')) {
+            Copy-Item -LiteralPath (Join-Path $watchDir 'sign') -Destination $stageDir -Recurse
+        }
     }
 
     $modeFlag = if ($Release) { '--release' } else { '--debug' }
@@ -84,8 +90,9 @@ try {
         $manifest = Get-Content -LiteralPath (Join-Path $watchDir 'src\manifest.json') -Raw | ConvertFrom-Json
         $outDir = Join-Path $projectRoot 'artifacts\vivo'
         New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-        $suffix = if ($DeviceType -eq 'watch') { '' } else { '-' + $DeviceType.Replace('watch-', '') }
-        $outFile = Join-Path $outDir ("wrist-car-control-vivo{0}-{1}.rpk" -f $suffix, $manifest.versionName)
+        $liteSuffix = if ($Lite) { '-lite' } else { '' }
+        $shapeSuffix = if ($DeviceType -eq 'watch') { '' } else { '-' + $DeviceType.Replace('watch-', '') }
+        $outFile = Join-Path $outDir ("wrist-car-control-vivo{0}{1}-{2}.rpk" -f $liteSuffix, $shapeSuffix, $manifest.versionName)
         Copy-Item -LiteralPath $builtRpk.FullName -Destination $outFile -Force
         $hash = (Get-FileHash -LiteralPath $outFile -Algorithm SHA256).Hash.ToLowerInvariant()
         Write-Host ("Built BlueOS RPK: {0} ({1} bytes, sha256={2})" -f $outFile, (Get-Item -LiteralPath $outFile).Length, $hash)
