@@ -9,13 +9,21 @@ import android.util.Log;
 
 import java.util.List;
 
-/** A launcher shortcut that supplies no command, brand, or proof of authorization. */
+/**
+ * Compatibility facade preserving Breeno voice confirmation shortcut sync while delegating to
+ * {@link LauncherShortcuts} whenever the application context is active.
+ */
 final class OppoVoiceShortcut {
-    private static final String ID = "oppo-voice-confirmation";
+    private static final String ID = LauncherShortcuts.ID_OPPO_CONFIRM;
 
     private OppoVoiceShortcut() {}
 
     static void sync(Context context, boolean enabled) {
+        if (context != null && context.getApplicationContext() instanceof GarageApp app) {
+            LauncherShortcuts.sync(context, app);
+            return;
+        }
+        if (context == null) return;
         ShortcutManager shortcuts = context.getSystemService(ShortcutManager.class);
         if (shortcuts == null) return;
         try {

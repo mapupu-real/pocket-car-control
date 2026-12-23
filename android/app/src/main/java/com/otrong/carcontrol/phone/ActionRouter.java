@@ -28,7 +28,10 @@ final class ActionRouter {
     private static final int CONFIRM_NOTICE = 2;
     private static final String CONFIRM_CHANNEL = "galaxy_confirmation";
     private static final int FOREGROUND_LAUNCH_NOTICE = 9;
+    private static final int LOCKED_QUEUE_NOTICE = 10;
     private static final String FOREGROUND_LAUNCH_CHANNEL = "foreground_launch_handoff";
+    private final LockedActionQueue lockedQueue = new LockedActionQueue();
+    private android.content.BroadcastReceiver lockedQueueReceiver;
     private static final String UNMAPPED = "请在手机核对银河小组件配置";
     private static final String DISPATCHED = "已发送命令";
     private static final long CONTROL_WAIT_MS = 5_000;
@@ -329,6 +332,7 @@ final class ActionRouter {
 
     void revoke() {
         resetLi();
+        clearLockedContinuationQueue(false);
         confirmations.clearWearable();
         confirmations.clearMiHome();
         confirmations.clearOppoPage();
@@ -1749,7 +1753,13 @@ if (app.brand.externalControl())
         }
         confirmations.clearWearable();
         confirmations.clearMiHome();
-        String note = foregroundLaunch
+        boolean queuedForUnlock = foregroundLaunch
+                && authorized.entry() != LegacyEntry.QUICK_TILE
+                && app.widgets != null
+                && app.widgets.isKeyguardLocked();
+        String note = queuedForUnlock
+                ? LockedActionQueue.queuedDispatchNote(externalCarApp(), action)
+                : foregroundLaunch
                 ? ForegroundLaunchPolicy.dispatchedNote(externalCarApp(), foregroundWakeAttempt)
                 : switch (authorized.entry()) {
                     case PROXIMITY, LYNK_PROXIMITY, GENERIC_PROXIMITY -> "已点按官方小组件，等待锁态回读";
@@ -1768,6 +1778,11 @@ if (app.brand.externalControl())
         Intent launchIntent = ForegroundLaunchPolicy.prepareOfficialLaunchIntent(
                 app.getPackageManager().getLaunchIntentForPackage(packageName));
         if (launchIntent == null) return;
+        boolean keyguardLocked = app.widgets != null && app.widgets.isKeyguardLocked();
+        if (keyguardLocked) {
+            enqueueLockedContinuation(app.brand.id, packageName, appName, action, launchIntent);
+            return;
+        }
         boolean canLaunchFromBackground = app.phoneVisible() || ForegroundLaunchPolicy.canDrawOverlays(app);
         Bundle balOptions = ForegroundLaunchPolicy.backgroundActivityLaunchOptions();
         boolean launched = false;
@@ -1783,6 +1798,142 @@ if (app.brand.externalControl())
                     "请在「授权确认」开启悬浮窗及后台弹出界面权限；本次可点通知横幅打开" + safeName, true);
             postForegroundLaunchFallbackNotice(launchIntent, safeName, action, balOptions);
         }
+    }
+
+    private void enqueueLockedContinuation(String brandId,
+                                           String packageName,
+                                           String appName,
+                                           CarAction action,
+                                           Intent launchIntent) {
+        long nowElapsed = SystemClock.elapsedRealtime();
+        LockedActionQueue.QueuedContinuation slot =
+                lockedQueue.enqueue(brandId, packageName, appName, action, nowElapsed);
+        if (slot == null) return;
+        ensureLockedQueueReceiverRegistered();
+        long slotId = slot.id();
+        main.postDelayed(() -> {
+            LockedActionQueue.QueuedContinuation expired =
+                    lockedQueue.expireIfMatches(slotId, SystemClock.elapsedRealtime());
+            if (expired != null) {
+                unregisterLockedQueueReceiverAndDismissNotice();
+                app.note("锁屏车控续发已超时作废",
+                        "60 秒内未检测到手机解锁，已自动取消拉起" + expired.appName(), false);
+            }
+        }, LockedActionQueue.TTL_MS + 150L);
+
+        postLockedContinuationNotice(slot, launchIntent);
+        app.note("已挂入 60 秒解锁续发队列",
+                "请在 60 秒内解锁手机，将自动拉起" + slot.appName() + "完成「" + action.label + "」", false);
+    }
+
+    @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
+    private void ensureLockedQueueReceiverRegistered() {
+        if (lockedQueueReceiver != null) return;
+        android.content.BroadcastReceiver receiver = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(android.content.Context context, Intent intent) {
+                if (intent == null || intent.getAction() == null) return;
+                if (LockedActionQueue.ACTION_CANCEL_QUEUED.equals(intent.getAction())) {
+                    clearLockedContinuationQueue(true);
+                } else if (Intent.ACTION_USER_PRESENT.equals(intent.getAction())) {
+                    onUserUnlockedForQueuedAction();
+                }
+            }
+        };
+        android.content.IntentFilter filter = new android.content.IntentFilter();
+        filter.addAction(Intent.ACTION_USER_PRESENT);
+        filter.addAction(LockedActionQueue.ACTION_CANCEL_QUEUED);
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            app.registerReceiver(receiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            app.registerReceiver(receiver, filter);
+        }
+        lockedQueueReceiver = receiver;
+    }
+
+    private void onUserUnlockedForQueuedAction() {
+        LockedActionQueue.PollOutcome outcome = lockedQueue.pollOnUnlock(
+                SystemClock.elapsedRealtime(), app.brand.id, app.isArmed());
+        unregisterLockedQueueReceiverAndDismissNotice();
+        if (outcome.status() != LockedActionQueue.PollStatus.READY_TO_RESUME || outcome.continuation() == null) {
+            return;
+        }
+        LockedActionQueue.QueuedContinuation slot = outcome.continuation();
+        // Re-tap the official widget control if still ready on unlock so transient OEM queue slots stay warm.
+        if (app.widgets != null) {
+            BrandAdapter.Control current = control(slot.action());
+            if (current != null && current.ready() && current.target() != null) {
+                try {
+                    app.widgets.clickAuthorizedControl(slot.action(), current.target(), false, true);
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
+        main.postDelayed(() -> {
+            Intent launchIntent = ForegroundLaunchPolicy.prepareOfficialLaunchIntent(
+                    app.getPackageManager().getLaunchIntentForPackage(slot.packageName()));
+            if (launchIntent == null) return;
+            Bundle balOptions = ForegroundLaunchPolicy.backgroundActivityLaunchOptions();
+            try {
+                app.startActivity(launchIntent, balOptions);
+                app.note("手机已解锁 · 自动续发车控",
+                        "已自动拉起" + slot.appName() + "完成「" + slot.action().label + "」", false);
+            } catch (RuntimeException blocked) {
+                postForegroundLaunchFallbackNotice(launchIntent, slot.appName(), slot.action(), balOptions);
+            }
+        }, ForegroundLaunchPolicy.POST_CLICK_LAUNCH_DELAY_MS);
+    }
+
+    private void clearLockedContinuationQueue(boolean logUserCancel) {
+        LockedActionQueue.QueuedContinuation cleared = lockedQueue.clear();
+        unregisterLockedQueueReceiverAndDismissNotice();
+        if (logUserCancel && cleared != null) {
+            app.note("已取消锁屏待续发车控", cleared.appName() + " · " + cleared.action().label, false);
+        }
+    }
+
+    private void unregisterLockedQueueReceiverAndDismissNotice() {
+        if (lockedQueueReceiver != null) {
+            try {
+                app.unregisterReceiver(lockedQueueReceiver);
+            } catch (RuntimeException ignored) {
+            }
+            lockedQueueReceiver = null;
+        }
+        NotificationManager manager = app.getSystemService(NotificationManager.class);
+        if (manager != null) {
+            manager.cancel(LOCKED_QUEUE_NOTICE);
+        }
+    }
+
+    private void postLockedContinuationNotice(LockedActionQueue.QueuedContinuation slot, Intent launchIntent) {
+        NotificationManager manager = app.getSystemService(NotificationManager.class);
+        if (manager == null || !manager.areNotificationsEnabled()) return;
+        manager.createNotificationChannel(new NotificationChannel(
+                FOREGROUND_LAUNCH_CHANNEL, "车控前台跳转", NotificationManager.IMPORTANCE_HIGH));
+        Bundle balOptions = ForegroundLaunchPolicy.backgroundActivityLaunchOptions();
+        PendingIntent openOfficial = PendingIntent.getActivity(
+                app,
+                LOCKED_QUEUE_NOTICE,
+                launchIntent,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT,
+                balOptions);
+        Intent cancelIntent = new Intent(LockedActionQueue.ACTION_CANCEL_QUEUED)
+                .setPackage(app.getPackageName());
+        PendingIntent cancelPending = PendingIntent.getBroadcast(
+                app,
+                LOCKED_QUEUE_NOTICE + 100,
+                cancelIntent,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        manager.notify(LOCKED_QUEUE_NOTICE, new Notification.Builder(app, FOREGROUND_LAUNCH_CHANNEL)
+                .setSmallIcon(R.drawable.ic_garage)
+                .setContentTitle(LockedActionQueue.notificationTitle(slot.appName(), slot.action()))
+                .setContentText(LockedActionQueue.notificationBody(slot.appName()))
+                .setContentIntent(openOfficial)
+                .addAction(new Notification.Action.Builder(null, "取消续发", cancelPending).build())
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setAutoCancel(true)
+                .setTimeoutAfter(LockedActionQueue.TTL_MS)
+                .build());
     }
 
     private void postForegroundLaunchFallbackNotice(Intent launchIntent, String appName,

@@ -401,7 +401,7 @@ public final class MainActivity extends Activity {
         settingsController.applyRecentTaskVisibility(app.hideFromRecents());
         voiceSection.updateVoiceControls();
         voiceSection.refreshCopyPageIfOpen();
-        OppoVoiceShortcut.sync(this, app.oppoEnabled());
+        LauncherShortcuts.sync(this, app);
         Intent entry = getIntent();
         if (entry != null && GalaxyLiveIsland.OPEN.equals(entry.getAction())) {
             entry.setAction(null);
@@ -1220,7 +1220,49 @@ public final class MainActivity extends Activity {
         } else if (SHOW_VOICE_CONFIRMATION.equals(intent.getAction())) {
             intent.setAction(null);
             if (intent.getData() != null) showVoiceConfirmation(intent.getData().getSchemeSpecificPart());
+        } else if (LauncherShortcuts.ACTION_SHORTCUT_LEDGER.equals(intent.getAction())) {
+            intent.setAction(null);
+            if (brandCenter != null && brandCenter.pageOpen() && !app.needsBrandSelection()) {
+                brandCenter.close();
+            }
+            setSettingsOpen(false);
+            setLedgerOpen(true);
+        } else if (resumed && LauncherShortcuts.ACTION_SHORTCUT_REFRESH.equals(intent.getAction())) {
+            intent.setAction(null);
+            refreshCockpitReading();
+        } else if (resumed && LauncherShortcuts.ACTION_SHORTCUT_CONTROL.equals(intent.getAction())) {
+            String targetBrandId = intent.getStringExtra(LauncherShortcuts.EXTRA_BRAND_ID);
+            String actionId = intent.getStringExtra(LauncherShortcuts.EXTRA_CAR_ACTION_ID);
+            intent.setAction(null);
+            triggerLauncherShortcutControl(targetBrandId, actionId);
         }
+    }
+
+    private void triggerLauncherShortcutControl(String targetBrandId, String actionId) {
+        CarAction action = CarAction.fromId(actionId);
+        if (action == null || app.needsBrandSelection() || app.widgets == null) return;
+        if (targetBrandId != null && !targetBrandId.isEmpty() && !targetBrandId.equals(app.brand.id)) {
+            toast("当前车辆品牌已切换，请重新长按图标选择操作");
+            LauncherShortcuts.sync(this, app);
+            return;
+        }
+        if (brandCenter != null && brandCenter.pageOpen()) brandCenter.close();
+        if (ledger.pageOpen()) setLedgerOpen(false);
+        setSettingsOpen(false);
+
+        Map<CarAction, BrandAdapter.Control> live = app.widgets.resolve();
+        BrandAdapter.Control ctrl = live.get(action);
+        boolean ready = ctrl != null && ctrl.ready() && ctrl.target() != null;
+        String blockedReason = ctrl == null ? "当前小组件未识别到「" + action.label + "」按钮" : ctrl.blockedReason();
+        onCockpitTileClicked(new PhoneCockpitCard.TileModel(
+                action,
+                action,
+                action.label,
+                ready ? "待确认" : "不可用",
+                ready,
+                false,
+                false,
+                blockedReason));
     }
 
     private boolean controlScreenReady() {
