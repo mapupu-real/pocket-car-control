@@ -2,6 +2,7 @@ package com.otrong.carcontrol.phone;
 
 import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
@@ -66,11 +67,59 @@ final class BleCarTransport implements CarTransport {
             BluetoothAdapter current = manager.getAdapter();
             if (current == null || !current.isEnabled()) return false;
             BluetoothDevice device = current.getRemoteDevice(address);
-            return profileConnected(manager, device, BluetoothProfile.GATT)
-                    || profileConnected(manager, device, BluetoothProfile.GATT_SERVER);
+            return isLowEnergyDeviceConnected(manager, device);
         } catch (SecurityException | IllegalArgumentException | IllegalStateException unavailable) {
             return false;
         }
+    }
+
+    /**
+     * Checks whether a BLE or BLE-HID car key currently holds an active LE link to the phone.
+     *
+     * <p>Many paired BLE car keys (especially BLE HID 0x1812 keys) are held open by the OS input
+     * subsystem rather than an app-level {@link BluetoothProfile#GATT} client, causing them to stop
+     * advertising while {@code getConnectedDevices(GATT)} returns empty. Falling back to reflective
+     * {@code BluetoothDevice.isConnected()} for non-audio LE/HID devices lets discovery and
+     * {@link GalaxyConnectedRssi} see the live connection immediately.
+     */
+    @SuppressLint("MissingPermission")
+    static boolean isLowEnergyDeviceConnected(BluetoothManager manager, BluetoothDevice device) {
+        if (device == null) return false;
+        if (manager != null) {
+            if (profileConnected(manager, device, BluetoothProfile.GATT)
+                    || profileConnected(manager, device, BluetoothProfile.GATT_SERVER)) {
+                return true;
+            }
+        }
+        try {
+            int type = device.getType();
+            BluetoothClass btClass = device.getBluetoothClass();
+            int major = btClass == null ? -1 : btClass.getMajorDeviceClass();
+            if (isEligibleForLowEnergyAclFallback(type, major)) {
+                return GenericKeyCarAudioMonitor.isReflectiveAclConnected(device);
+            }
+        } catch (SecurityException | IllegalStateException ignored) {
+        }
+        return false;
+    }
+
+    static boolean isEligibleForLowEnergyAclFallback(int deviceType, int majorDeviceClass) {
+        if (deviceType == BluetoothDevice.DEVICE_TYPE_LE) {
+            return true;
+        }
+        if (majorDeviceClass == BluetoothClass.Device.Major.PERIPHERAL) {
+            return true;
+        }
+        if (deviceType == BluetoothDevice.DEVICE_TYPE_CLASSIC) {
+            return false;
+        }
+        return majorDeviceClass != BluetoothClass.Device.Major.AUDIO_VIDEO
+                && majorDeviceClass != BluetoothClass.Device.Major.WEARABLE
+                && majorDeviceClass != BluetoothClass.Device.Major.COMPUTER
+                && majorDeviceClass != BluetoothClass.Device.Major.PHONE
+                && majorDeviceClass != BluetoothClass.Device.Major.IMAGING
+                && majorDeviceClass != BluetoothClass.Device.Major.TOY
+                && majorDeviceClass != BluetoothClass.Device.Major.HEALTH;
     }
 
     @SuppressLint("MissingPermission")
@@ -130,7 +179,7 @@ final class BleCarTransport implements CarTransport {
                     error.accept(0);
                     return;
                 }
-                if (!address.equals(seen)
+                if (!address.equalsIgnoreCase(seen)
                         && !KeyReconnectDiscovery.matchesName(reconnectName, advertisedName(result))) return;
                 long timestamp = result.getTimestampNanos();
                 long at = timestamp / 1_000_000;
@@ -231,7 +280,7 @@ final class BleCarTransport implements CarTransport {
             @Override public void onReceive(Context ctx, Intent intent) {
                 if (aclReceiver != this || intent == null) return;
                 BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
-                if (device == null || !address.equals(device.getAddress())) return;
+                if (device == null || !address.equalsIgnoreCase(device.getAddress())) return;
                 String action = intent.getAction();
                 if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(action)) {
                     aclConnected = true;
@@ -242,7 +291,11 @@ final class BleCarTransport implements CarTransport {
                 }
             }
         };
-        context.registerReceiver(aclReceiver, filter);
+        if (Build.VERSION.SDK_INT >= 33) {
+            context.registerReceiver(aclReceiver, filter, Context.RECEIVER_EXPORTED);
+        } else {
+            context.registerReceiver(aclReceiver, filter);
+        }
     }
 
     boolean aclConnected() { return aclConnected; }
