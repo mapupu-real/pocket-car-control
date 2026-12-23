@@ -59,7 +59,23 @@ npx wrangler deploy
    - 条件：`http.request.uri.path contains "/v1/"`
    - 统计维度：`IP`，周期 `10 秒` 阈值 `3 次`，处置动作 `Block (429)` 持续 `10 秒`。
 
-## 4. 本地运行自动化测试
+## 4. 快照与诊断包 90 天自动清理 & 存量库迁移
+
+- **定时任务**：`wrangler.toml` 配置 `crons = ["0 19 * * *"]`（每日 UTC `19:00`，即北京时间 `03:00`）。
+- **清理策略**：仅将 `created_at` 超过 `BLOB_RETENTION_DAYS`（默认 `90` 天）记录的 `diag_txt_gzip` / `snap_json_gzip` 置为 `NULL`，并写入 `blobs_purged_at`（秒级 Unix 时间戳），**保留全部工单摘要与元数据**；同时顺带清理过期的 `used_challenges`。任务幂等，不会覆盖已有 `blobs_purged_at` 或误标从未附带附件的记录。
+- **过期导出提示**：
+  - `GET /v1/view/<id>?t=<token>&raw=diag` 或 `raw=snap` 遇到已清理附件时返回 **HTTP `410`**（`已过期` 明文提示，不报 `500`）；从未附带附件的条目仍返回 `404`。
+  - `GET /v1/view/<id>?t=<token>` 详情页仍返回 `200`，展示保留的工单摘要、`blobs_purged_at` 归档状态与过期说明（不渲染失效下载链接）。
+- **存量数据库部署顺序（务必先迁移再部署）**：
+  ```bash
+  cd cloudflare/feedback-worker
+  # 1. 仅针对已部署的旧库执行一次（新库执行 schema.sql 已内置该列）
+  npx wrangler d1 execute pcc-feedback-db --remote --file=./migrations/0001_add_blobs_purged_at.sql
+  # 2. 再部署新版 Worker 代码
+  npx wrangler deploy
+  ```
+
+## 5. 本地运行自动化测试
 
 ```bash
 node --test cloudflare/feedback-worker/test/worker.test.mjs

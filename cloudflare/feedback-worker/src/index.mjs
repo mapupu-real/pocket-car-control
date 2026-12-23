@@ -75,8 +75,12 @@ export default {
     }
   },
 
-  async scheduled(_event, env, ctx) {
-    ctx.waitUntil(pruneExpiredRecords(env));
+  async scheduled(event, env, ctx) {
+    const nowSec =
+      event && typeof event.scheduledTime === "number"
+        ? Math.floor(event.scheduledTime / 1000)
+        : Math.floor(Date.now() / 1000);
+    ctx.waitUntil(pruneExpiredRecords(env, nowSec));
   },
 };
 
@@ -359,7 +363,7 @@ async function handleView(_request, url, env, ticketId) {
   const row = await env.DB.prepare(
     `SELECT id, created_at, category, brand_id, brand_name, wear_mode, app_version, wear_version,
             device_model, summary, contact, read_token_hash, diag_txt_gzip, diag_txt_bytes,
-            snap_json_gzip, snap_json_bytes
+            snap_json_gzip, snap_json_bytes, blobs_purged_at
      FROM feedback_items WHERE id = ?1`
   )
     .bind(ticketId)
@@ -380,9 +384,35 @@ async function handleView(_request, url, env, ticketId) {
     "X-Robots-Tag": "noindex, nofollow",
     "X-Content-Type-Options": "nosniff",
   };
+  const retentionDays = clampInt(env.BLOB_RETENTION_DAYS, 90, 7, 365);
+  const isPurged = row.blobs_purged_at != null;
+  const purgedIso = isPurged ? formatUtcTimestamp(Number(row.blobs_purged_at)) : "";
+  const diagExpired = !row.diag_txt_gzip && Number(row.diag_txt_bytes || 0) > 0;
+  const snapExpired = !row.snap_json_gzip && Number(row.snap_json_bytes || 0) > 0;
 
   if (rawMode === "diag") {
-    if (!row.diag_txt_gzip) return new Response("No diagnostics bundle attached", { status: 404 });
+    if (!row.diag_txt_gzip) {
+      if (diagExpired) {
+        const suffix = purgedIso ? `（清理时间：${purgedIso}）` : "";
+        return new Response(
+          `运行诊断包已超过 ${retentionDays} 天保留期并自动清理（已过期），工单摘要已保留${suffix}。`,
+          {
+            status: 410,
+            headers: {
+              ...secHeaders,
+              "Content-Type": "text/plain; charset=utf-8",
+            },
+          }
+        );
+      }
+      return new Response("No diagnostics bundle attached", {
+        status: 404,
+        headers: {
+          ...secHeaders,
+          "Content-Type": "text/plain; charset=utf-8",
+        },
+      });
+    }
     const plain = await gunzipBounded(toUint8Array(row.diag_txt_gzip), MAX_DIAG_PLAIN_BYTES + 4096);
     return new Response(plain || new Uint8Array(), {
       status: 200,
@@ -395,7 +425,28 @@ async function handleView(_request, url, env, ticketId) {
   }
 
   if (rawMode === "snap") {
-    if (!row.snap_json_gzip) return new Response("No widget snapshot attached", { status: 404 });
+    if (!row.snap_json_gzip) {
+      if (snapExpired) {
+        const suffix = purgedIso ? `（清理时间：${purgedIso}）` : "";
+        return new Response(
+          `组件快照已超过 ${retentionDays} 天保留期并自动清理（已过期），工单摘要已保留${suffix}。`,
+          {
+            status: 410,
+            headers: {
+              ...secHeaders,
+              "Content-Type": "text/plain; charset=utf-8",
+            },
+          }
+        );
+      }
+      return new Response("No widget snapshot attached", {
+        status: 404,
+        headers: {
+          ...secHeaders,
+          "Content-Type": "text/plain; charset=utf-8",
+        },
+      });
+    }
     const plain = await gunzipBounded(toUint8Array(row.snap_json_gzip), MAX_SNAP_PLAIN_BYTES + 4096);
     return new Response(plain || new Uint8Array(), {
       status: 200,
@@ -407,13 +458,16 @@ async function handleView(_request, url, env, ticketId) {
     });
   }
 
-  let diagText = "（车主未勾选运行诊断包，或已超过 90 天自动归档期）";
+  let diagText = "（车主未勾选运行诊断包）";
   if (row.diag_txt_gzip) {
     const plain = await gunzipBounded(toUint8Array(row.diag_txt_gzip), MAX_DIAG_PLAIN_BYTES + 4096);
     if (plain) diagText = new TextDecoder().decode(plain);
+  } else if (diagExpired) {
+    const suffix = purgedIso ? `（清理时间：${purgedIso}）` : "";
+    diagText = `（运行诊断包已超过 ${retentionDays} 天保留期并自动清理，已过期${suffix}；工单摘要元数据仍保留）`;
   }
 
-  const createdIso = new Date(Number(row.created_at) * 1000).toISOString().replace("T", " ").slice(0, 19) + " UTC";
+  const createdIso = formatUtcTimestamp(Number(row.created_at));
   const diagUrl = `${url.pathname}?t=${encodeURIComponent(token)}&raw=diag`;
   const snapUrl = `${url.pathname}?t=${encodeURIComponent(token)}&raw=snap`;
   const html = renderDiagnosticViewerHtml({
@@ -422,6 +476,11 @@ async function handleView(_request, url, env, ticketId) {
     diagText,
     diagUrl: row.diag_txt_gzip ? diagUrl : "",
     snapUrl: row.snap_json_gzip ? snapUrl : "",
+    retentionDays,
+    isPurged,
+    purgedIso,
+    diagExpired,
+    snapExpired,
   });
 
   return new Response(html, {
@@ -595,17 +654,23 @@ async function pushFeishuBotCard(env, item) {
   });
 }
 
-async function pruneExpiredRecords(env) {
+export async function pruneExpiredRecords(env, nowSec = Math.floor(Date.now() / 1000)) {
   const retentionDays = clampInt(env.BLOB_RETENTION_DAYS, 90, 7, 365);
-  const cutoffSec = Math.floor(Date.now() / 1000) - retentionDays * 86400;
-  await env.DB.prepare(
-    "UPDATE feedback_items SET diag_txt_gzip = NULL, snap_json_gzip = NULL WHERE created_at < ?1 AND (diag_txt_gzip IS NOT NULL OR snap_json_gzip IS NOT NULL)"
+  const cutoffSec = nowSec - retentionDays * 86400;
+  const purgeResult = await env.DB.prepare(
+    "UPDATE feedback_items SET diag_txt_gzip = NULL, snap_json_gzip = NULL, blobs_purged_at = ?2 WHERE created_at < ?1 AND (diag_txt_gzip IS NOT NULL OR snap_json_gzip IS NOT NULL)"
   )
-    .bind(cutoffSec)
+    .bind(cutoffSec, nowSec)
     .run();
-  await env.DB.prepare("DELETE FROM used_challenges WHERE expires_at < ?1")
-    .bind(Math.floor(Date.now() / 1000))
+  const challengeResult = await env.DB.prepare("DELETE FROM used_challenges WHERE expires_at < ?1")
+    .bind(nowSec)
     .run();
+  const purgedCount = Number(purgeResult?.meta?.changes || 0);
+  const deletedChallenges = Number(challengeResult?.meta?.changes || 0);
+  console.log(
+    `[pruneExpiredRecords] retentionDays=${retentionDays} purgedRows=${purgedCount} deletedChallenges=${deletedChallenges}`
+  );
+  return { retentionDays, cutoffSec, purgedCount, deletedChallenges };
 }
 
 export async function verifyChallengeAndPow({
@@ -686,7 +751,18 @@ export function redactDiagnosticPii(text) {
     );
 }
 
-function renderDiagnosticViewerHtml({ row, createdIso, diagText, diagUrl, snapUrl }) {
+function renderDiagnosticViewerHtml({
+  row,
+  createdIso,
+  diagText,
+  diagUrl,
+  snapUrl,
+  retentionDays = 90,
+  isPurged = false,
+  purgedIso = "",
+  diagExpired = false,
+  snapExpired = false,
+}) {
   const esc = escapeHtml;
   const catLabel = CATEGORY_LABELS[row.category] || row.category;
   const wearLabel = WEAR_MODE_LABELS[row.wear_mode] || row.wear_mode;
@@ -707,6 +783,7 @@ function renderDiagnosticViewerHtml({ row, createdIso, diagText, diagUrl, snapUr
   .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
   a.btn { display: inline-block; padding: 8px 14px; border-radius: 8px; background: #0284c7; color: #fff; text-decoration: none; font-size: 13.5px; font-weight: 600; }
   a.btn.secondary { background: #334155; }
+  .expired-badge { display: inline-block; padding: 8px 14px; border-radius: 8px; background: #1e293b; border: 1px solid #475569; color: #cbd5e1; font-size: 13.5px; }
   pre { margin-top: 18px; padding: 16px; background: #020617; border: 1px solid #1e293b; border-radius: 10px; overflow-x: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.52; color: #cbd5e1; white-space: pre-wrap; word-break: break-word; }
 </style>
 </head>
@@ -720,11 +797,12 @@ function renderDiagnosticViewerHtml({ row, createdIso, diagText, diagUrl, snapUr
     <div><b>软件版本：</b>Phone ${esc(row.app_version)}${row.wear_version ? ` / Wear ${esc(row.wear_version)}` : ""}</div>
     <div><b>手机机型：</b>${esc(row.device_model)}</div>
     <div><b>联系方式：</b>${esc(row.contact || "未填写")}</div>
+    ${isPurged || diagExpired || snapExpired ? `<div><b>归档状态：</b>已过期清理${purgedIso ? `（${esc(purgedIso)}）` : `（超过 ${esc(retentionDays)} 天）`}</div>` : ""}
   </div>
   <div class="summary">${esc(row.summary)}</div>
   <div class="actions">
-    ${diagUrl ? `<a class="btn" href="${esc(diagUrl)}">下载运行诊断包 (.txt, ${Math.ceil(Number(row.diag_txt_bytes) / 1024)} KB)</a>` : ""}
-    ${snapUrl ? `<a class="btn secondary" href="${esc(snapUrl)}">下载组件适配快照 (.pccsnap.json, ${Math.ceil(Number(row.snap_json_bytes) / 1024)} KB)</a>` : ""}
+    ${diagUrl ? `<a class="btn" href="${esc(diagUrl)}">下载运行诊断包 (.txt, ${Math.ceil(Number(row.diag_txt_bytes) / 1024)} KB)</a>` : diagExpired ? `<span class="expired-badge">运行诊断包已过期清理（原 ${Math.ceil(Number(row.diag_txt_bytes) / 1024)} KB）</span>` : ""}
+    ${snapUrl ? `<a class="btn secondary" href="${esc(snapUrl)}">下载组件适配快照 (.pccsnap.json, ${Math.ceil(Number(row.snap_json_bytes) / 1024)} KB)</a>` : snapExpired ? `<span class="expired-badge">组件适配快照已过期清理（原 ${Math.ceil(Number(row.snap_json_bytes) / 1024)} KB）</span>` : ""}
   </div>
   <pre>${esc(diagText)}</pre>
 </div>
@@ -762,6 +840,10 @@ function generateTicketId(nowMs) {
 
 function formatDayUtc(nowMs) {
   return new Date(nowMs).toISOString().slice(0, 10);
+}
+
+function formatUtcTimestamp(sec) {
+  return new Date(sec * 1000).toISOString().replace("T", " ").slice(0, 19) + " UTC";
 }
 
 function randomHex(byteCount) {
