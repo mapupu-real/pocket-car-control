@@ -1083,3 +1083,20 @@ test('garage templates label cruising range as 总续航 instead of 总里程', 
     assert.ok(!template.includes('总里程:'), `${file} must not mislabel totalKm as 总里程`)
   }
 })
+
+test('GWM PHEV falls back to electricKm + fuelKm when totalKm is omitted due to odometer label', () => {
+  const link = startLite()
+  link.hello({ brand: 'GWM', brandName: '长城汽车' })
+  link.reply({
+    brand: 'GWM',
+    brandName: '长城汽车',
+    brandControls: true,
+    mapped: ['unlock', 'lock', 'climate'],
+    available: ['unlock', 'lock', 'climate'],
+    vehicle: { electricKm: 120, fuelKm: 650, electricPercent: 80, updatedAt: 1766484846000, updatedLabel: '12-23 18:14' }
+  })
+  assert.equal(link.page.total, '770')
+  assert.equal(link.page.totalUnit, '\u00a0km')
+  assert.equal(link.page.electric, '120')
+  assert.equal(link.page.fuel, '650')
+})
