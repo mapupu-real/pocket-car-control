@@ -28,6 +28,7 @@
       "oilmass_progress_high",
       "oilmass_progress_low"
     ],
+    "motion": "car_bg",
     "time": "tv_update_time"
   },
   "controls": {
