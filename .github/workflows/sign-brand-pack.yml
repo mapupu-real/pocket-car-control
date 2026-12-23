@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
       - name: Sign packs
         env:
           BRANDPACK_SIGN_KEY_PEM: ${{ secrets.BRANDPACK_SIGN_KEY_PEM }}

@@ -230,7 +230,7 @@ public final class CarImageTest {
         BrandPack onvo = BrandPackStore.verified(Files.readAllBytes(brandPacksDir().resolve("onvo-v1.brandpack")));
         BrandPack firefly = BrandPackStore.verified(Files.readAllBytes(brandPacksDir().resolve("firefly-v1.brandpack")));
         BrandPack mg = BrandPackStore.verified(Files.readAllBytes(brandPacksDir().resolve("mg-v1.brandpack")));
-        BrandPack roewe = BrandPackStore.verified(Files.readAllBytes(brandPacksDir().resolve("roewe-v1.brandpack")));
+        BrandPack roewe = BrandPackStore.verified(Files.readAllBytes(brandPacksDir().resolve("roewe-v2.brandpack")));
         BrandPack zhiji = BrandPackStore.verified(Files.readAllBytes(brandPacksDir().resolve("zhiji-v1.brandpack")));
         BrandPack xpeng = BrandPackStore.verified(Files.readAllBytes(brandPacksDir().resolve("xpeng-v1.brandpack")));
 

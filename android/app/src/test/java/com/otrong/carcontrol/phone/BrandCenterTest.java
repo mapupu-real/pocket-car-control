@@ -36,7 +36,7 @@ public final class BrandCenterTest {
                 "chery", "avatr", "xpeng", "mg", "xiaomi", "qiyuan", "volvo", "roewe", "firefly", "zhiji", "hongqi",
                 "icar", "yipai", "arcfox", "aion", "trumpchi", "svw", "jiyue", "wuling", "jetour",
                 "mercedes", "buick", "exeed", "nissan");
-        int[] versions = {3, 4, 2, 1, 1, 1, 2, 1, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 3, 1, 2, 1, 1, 1, 1};
+        int[] versions = {3, 4, 2, 1, 1, 1, 2, 1, 2, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 2, 1, 1, 1, 3, 1, 2, 1, 1, 1, 1};
         for (int i = 0; i < slugs.size(); i++) {
             String slug = slugs.get(i);
             Path signed = brandPacks().resolve(slug + "-v" + versions[i] + ".brandpack");
@@ -539,6 +539,9 @@ public final class BrandCenterTest {
         BrandPack roeweV1 = BrandPackStore.verified(Files.readAllBytes(brandPacks().resolve("roewe-v1.brandpack")));
         assertEquals(List.of("车况", "车锁", "空调", "后备箱", "车窗", "方向盘加热", "寻车", "语音", "快捷磁贴"),
                 BrandResourceCenter.deriveFeatures(roeweV1));
+        BrandPack roeweV2 = BrandPackStore.verified(Files.readAllBytes(brandPacks().resolve("roewe-v2.brandpack")));
+        assertEquals(List.of("车况", ForegroundLaunchPolicy.FEATURE_TAG, "车锁", "空调", "后备箱", "车窗", "方向盘加热", "寻车", "语音", "快捷磁贴"),
+                BrandResourceCenter.deriveFeatures(roeweV2));
 
         BrandPack hongqiV1 = BrandPackStore.verified(Files.readAllBytes(brandPacks().resolve("hongqi-v1.brandpack")));
         assertEquals(List.of("车况", "车锁", "空调", "发动机", "车窗", "后备箱", "天窗", "充电口盖", "哨兵模式", "授权驾驶", "寻车", "语音", "快捷磁贴"),

@@ -1,7 +1,9 @@
 package com.otrong.carcontrol.phone;
 
+import org.json.JSONObject;
 import org.junit.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -23,13 +25,18 @@ public final class RoeweBrandPackTest {
     }
 
     @Test public void verifiesSignedRoewePackMetadataSlotsVoiceAndSixActions() throws Exception {
-        byte[] signed = Files.readAllBytes(brandPacksDir().resolve("roewe-v1.brandpack"));
+        byte[] signed = Files.readAllBytes(brandPacksDir().resolve("roewe-v2.brandpack"));
+        assertEquals("50d365f3cdc03364",
+                new JSONObject(new String(signed, StandardCharsets.UTF_8)).getString("kid"));
         BrandPack pack = BrandPackStore.verified(signed);
+        byte[] rawJson = Files.readAllBytes(brandPacksDir().resolve("roewe.json"));
+        assertEquals(BrandPack.parse(new JSONObject(new String(rawJson, StandardCharsets.UTF_8)), pack.payloadSha256()),
+                pack);
         assertTrue(pack.hasVerifiedPayload());
         assertEquals("ROEWE", pack.id());
         assertEquals("荣威", pack.name());
-        assertEquals(1, pack.version());
-        assertEquals(186, pack.minPhoneVersionCode());
+        assertEquals(2, pack.version());
+        assertEquals(203, pack.minPhoneVersionCode());
         assertEquals("3.4.1", pack.officialVersionName());
         assertEquals("com.saicmotor.tocapp", pack.packageName());
         assertEquals("com.rm.module.widget.rw.MiddleAppWidget", pack.provider());
@@ -50,6 +57,7 @@ public final class RoeweBrandPackTest {
 
         assertNotNull(pack.controls());
         assertTrue(pack.controls().isIconButtons());
+        assertTrue(pack.controls().foregroundLaunch());
         assertEquals("middle_widget_normal_layout", pack.controls().vehicleContainer());
         assertEquals(List.of("middle_widget_refresh_data", "middle_widget_update_ic", "tv_middle_widget_update_str"),
                 pack.controls().refreshViews());
@@ -67,15 +75,29 @@ public final class RoeweBrandPackTest {
         assertEquals(CarAction.FIND, MiHomeVoice.action(BrandConfig.ROEWE_NAMESPACE, MiHomeVoice.Command.FIND));
         assertFalse(MiHomeVoice.enabled(BrandConfig.ROEWE_NAMESPACE, MiHomeVoice.Command.SENTRY));
 
-        byte[] iconBytes = Files.readAllBytes(brandPacksDir().resolve("assets/roewe/v1/icon.webp"));
-        assertEquals("roewe/v1/icon.webp", pack.icon().path());
+        byte[] iconBytes = Files.readAllBytes(brandPacksDir().resolve("assets/roewe/v2/icon.webp"));
+        assertEquals("roewe/v2/icon.webp", pack.icon().path());
         assertEquals(sha256Hex(iconBytes), pack.icon().sha256());
         BrandIcons.ImageInfo iconInfo = BrandIcons.header(iconBytes);
         assertEquals("image/webp", iconInfo.mimeType());
         assertEquals(256, iconInfo.width());
         assertEquals(256, iconInfo.height());
 
-        byte[] previewBytes = Files.readAllBytes(brandPacksDir().resolve("assets/roewe/v1/preview.webp"));
+        byte[] previewBytes = Files.readAllBytes(brandPacksDir().resolve("assets/roewe/v2/preview.webp"));
         assertTrue(previewBytes.length > 0 && previewBytes.length <= 128 * 1024);
+
+        BrandConfig config = new BrandConfig(pack);
+        assertEquals(GenericKeyEligibility.LockMode.NONE, GenericKeyEligibility.lockMode(config));
+        assertFalse(GenericKeyEligibility.supportsBrand(config));
+        assertTrue(GenericKeyEligibility.blockedByForegroundLaunch(config, null));
+
+        // Legacy v1 remains readable and smoothly upgrades to v2 without CONFLICT
+        BrandPack packV1 = BrandPackStore.verified(Files.readAllBytes(brandPacksDir().resolve("roewe-v1.brandpack")));
+        assertEquals(1, packV1.version());
+        assertFalse(packV1.controls().foregroundLaunch());
+        assertEquals(BrandResourceCenter.ImportOperation.UPDATE_CURRENT_BRAND,
+                BrandResourceCenter.classifyOperation(pack, false, packV1, true, "ROEWE").operation());
+        assertEquals(BrandResourceCenter.ImportOperation.UPDATE_OTHER_BRAND,
+                BrandResourceCenter.classifyOperation(pack, false, packV1, true, "GALAXY").operation());
     }
 }
