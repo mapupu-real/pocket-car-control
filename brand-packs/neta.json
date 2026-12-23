@@ -1,0 +1,102 @@
+{
+  "schema": 2,
+  "id": "NETA",
+  "name": "哪吒汽车",
+  "version": 1,
+  "minPhoneVersionCode": 203,
+  "officialVersionName": "6.4.3",
+  "packageName": "com.hezhong.nezha",
+  "provider": "com.hezhong.vehicle.appwidget.CarConditionAppWidgetProvider",
+  "officialVersion": 163,
+  "certificate": "543470b49c4a5c1764ddb1b7082c0a9442718fea3439ad145239c849de060d1b",
+  "layout": "ve_appwidget_layout_car_condition",
+  "icon": {
+    "path": "neta/v1/icon.webp",
+    "sha256": "2c6298c8e755de8848100bde18ec28742411e8572cab20a6373c062459346555"
+  },
+  "changeNotes": "新增哪吒汽车 6.4.3 4x2 桌面「无忧车控组件」（CarConditionAppWidgetProvider）试装适配：支持总续航、纯电/增程油电进度条、实车图与更新时间同步，支持车门、空调、尾门与寻车四项车控、语音与快捷磁贴。",
+  "fields": {
+    "vehicleImage": "iv_vehicle_logo",
+    "login": "new_car",
+    "total": "car_endurance",
+    "totalUnit": "car_endurance_unit",
+    "electricBars": [
+      "progress_high",
+      "progress_low"
+    ],
+    "fuelBars": [
+      "oilmass_progress_high",
+      "oilmass_progress_low"
+    ],
+    "motion": "car_bg",
+    "time": "tv_update_time"
+  },
+  "controls": {
+    "profile": "icon_buttons",
+    "vehicleContainer": "condition",
+    "refresh": [
+      "tv_update_time",
+      "tv_update_time_prefix"
+    ],
+    "iconPrefix": "ve_ic_appwidget_",
+    "timePrecision": "minute",
+    "slots": [
+      {
+        "container": "ll_full_lock",
+        "icon": "iv_full_lock"
+      },
+      {
+        "container": "ll_ac",
+        "icon": "iv_ac"
+      },
+      {
+        "container": "ll_trunk",
+        "icon": "iv_trunk"
+      },
+      {
+        "container": "ll_find_car",
+        "icon": "iv_find_car"
+      }
+    ],
+    "actions": [
+      {
+        "id": "lock",
+        "label": "车门",
+        "unlock": [
+          "full_lock_closed"
+        ],
+        "lock": [
+          "full_lock_opened"
+        ]
+      },
+      {
+        "id": "climate",
+        "label": "空调",
+        "open": [
+          "ac_closed"
+        ],
+        "close": [
+          "ac_opened"
+        ]
+      },
+      {
+        "id": "trunk",
+        "label": "尾门",
+        "open": [
+          "trunk_closed"
+        ],
+        "close": [
+          "trunk_opened"
+        ]
+      },
+      {
+        "id": "find",
+        "label": "寻车",
+        "tap": [
+          "find_car_closed",
+          "find_car_opened"
+        ]
+      }
+    ]
+  }
+}
