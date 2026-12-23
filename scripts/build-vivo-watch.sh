@@ -5,6 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WATCH="$ROOT/vivo/watch"
 PACK="${BLUEOS_PACK_DIR:?set BLUEOS_PACK_DIR}"
+node "$ROOT/scripts/sync-wear-session-core.mjs" --check
 cd "$WATCH" && node --test test/*.test.mjs
 STAGE="$(mktemp -d)"
 cp "$WATCH/package.json" "$STAGE/"

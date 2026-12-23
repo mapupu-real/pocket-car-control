@@ -1,6 +1,6 @@
 # 口袋车控 / 腕上车控
 
-口袋车控是 Android 手机伴侣。它托管车主已绑定的官方小组件，并与腕上车控交换车况和操作回执。穿戴端有 Watch APK、Vela 完整版 RPK 和 Lite RPK。车控安装助手是独立的 Android 工程。
+口袋车控是 Android 手机伴侣。它托管车主已绑定的官方小组件，并与腕上车控交换车况和操作回执。穿戴端覆盖 Watch APK、小米 Vela 完整版与 Lite RPK、vivo 蓝河 RPK 及华米 Zepp OS 小程序。车控安装助手是独立的 Android 工程。核心术语与架构底线见[领域词汇表](GLOSSARY.md)与[架构决策记录（ADR）](docs/adr/README.md)。
 
 ## 开工前定位版本
 
@@ -15,6 +15,7 @@
 | `android/app` | 品牌小组件、车况、授权、语音、蓝牙钥匙、穿戴通信 | 在 `android` 下运行 `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug` |
 | `android/watch`、`android/shared` | 原生 Watch 界面和协议，手机与 Watch 共用的外观代码 | 在 `android` 下运行 `.\gradlew.bat :watch:testDebugUnitTest :watch:lintDebug`。共享代码也跑手机端检查 |
 | `band/src`、`band/test` | Vela 完整版、Lite 界面与消息处理 | 在 `band` 下安装锁定依赖，依次运行 `npm run build`、`npm run build:lite`，再执行目标分支 `scripts/build.ps1` 列出的 Node 测试。测试会读取编译产物 |
+| `protocol/`、`vivo/watch`、`zepp` | 五端 `BandMessage` v1 契约样例、`vivo`/`zepp` 共享会话状态机与各端薄适配器 | 修改 `protocol/wear-garage-session-core.mjs` 后先运行 `node scripts/sync-wear-session-core.mjs`，再分别在 `vivo/watch` 与 `zepp` 下运行 `npm test` 并校验 `node scripts/sync-wear-session-core.mjs --check` |
 | `android/installer` | 本地与在线选包、Vela 安装、Watch 无线 ADB | 从仓库根运行 `.\scripts\build-installer.ps1 -PackageDirectory <配套包目录>`，脚本调用助手自己的 Gradle 工程 |
 
 全套手机和穿戴构建从仓库根运行 `.\scripts\build.ps1`。新工作树的 SDK、签名和环境准备见[开发说明](docs/development.md)。需要覆盖升级时，用已发布包比对应用 ID、versionCode 和签名证书，同时保留原数据验证设置与授权迁移。

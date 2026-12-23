@@ -1,0 +1,290 @@
+{
+  "meta": {
+    "protocolVersion": 1,
+    "maxFrameBytes": 2048,
+    "minPhoneApp": "0.1.14",
+    "confirmTokenLength": 36,
+    "triggerModes": ["dialog", "long_press"]
+  },
+  "actions": [
+    { "id": "lock", "wearLabel": "车锁", "prepareDirections": ["lock", "unlock"] },
+    { "id": "climate", "wearLabel": "空调", "prepareDirections": ["open", "close"] },
+    { "id": "window_vent", "wearLabel": "窗微开", "prepareDirections": ["open", "close"] },
+    { "id": "trunk", "wearLabel": "后备箱", "prepareDirections": [] },
+    { "id": "find", "wearLabel": "寻车", "prepareDirections": [] },
+    { "id": "window_open", "wearLabel": "窗全开", "prepareDirections": ["open", "close"] },
+    { "id": "window_toggle", "wearLabel": "切换车窗", "prepareDirections": [] },
+    { "id": "heat", "wearLabel": "快升温", "prepareDirections": ["open", "close"] },
+    { "id": "cool", "wearLabel": "快降温", "prepareDirections": ["open", "close"] },
+    { "id": "purify", "wearLabel": "净化", "prepareDirections": ["open", "close"] },
+    { "id": "defrost", "wearLabel": "除霜", "prepareDirections": ["open", "close"] },
+    { "id": "engine", "wearLabel": "发动机", "prepareDirections": ["open", "close"] },
+    { "id": "charge_port", "wearLabel": "充电口盖", "prepareDirections": ["open", "close"] },
+    { "id": "sunroof", "wearLabel": "天窗", "prepareDirections": ["open", "close"] },
+    { "id": "li_remote", "wearLabel": "授权驾驶", "prepareDirections": ["open", "close"] },
+    { "id": "li_frunk", "wearLabel": "前备厢", "prepareDirections": ["open", "close"] },
+    { "id": "li_left", "wearLabel": "左侧滑门", "prepareDirections": ["open", "close"] },
+    { "id": "li_right", "wearLabel": "右侧滑门", "prepareDirections": ["open", "close"] },
+    { "id": "li_wheel", "wearLabel": "方向盘加热", "prepareDirections": ["open", "close"] },
+    { "id": "sentry", "wearLabel": "哨兵", "prepareDirections": ["open", "close"] },
+    { "id": "unlock", "wearLabel": "解锁", "prepareDirections": [] },
+    { "id": "climate_toggle", "wearLabel": "空调", "prepareDirections": [] },
+    { "id": "lynk_unlock", "wearLabel": "功能1", "prepareDirections": [] },
+    { "id": "lynk_window", "wearLabel": "功能2", "prepareDirections": [] },
+    { "id": "lynk_kjck", "wearLabel": "功能3", "prepareDirections": [] },
+    { "id": "lynk_ccqk", "wearLabel": "功能4", "prepareDirections": [] }
+  ],
+  "watchRequests": {
+    "hello": {
+      "v": 1,
+      "id": "hello_1_100001",
+      "type": "hello",
+      "bandApp": "0.7.7",
+      "minPhoneApp": "0.1.14"
+    },
+    "helloLite": {
+      "v": 1,
+      "id": "hello_2_100002",
+      "type": "hello",
+      "bandApp": "0.7.7",
+      "minPhoneApp": "0.1.14",
+      "lite": true
+    },
+    "status": {
+      "v": 1,
+      "id": "status_2_100003",
+      "type": "status",
+      "themeDay": true,
+      "bandDisplay": {
+        "twoPage": true,
+        "revision": 1
+      }
+    },
+    "refresh": {
+      "v": 1,
+      "id": "refresh_3_100004",
+      "type": "refresh"
+    },
+    "prepareLockUnlock": {
+      "v": 1,
+      "id": "prep_4_100005",
+      "type": "prepare",
+      "action": "lock",
+      "controlDirection": "unlock",
+      "brand": "GALAXY"
+    },
+    "prepareClimateOpen": {
+      "v": 1,
+      "id": "prep_5_100006",
+      "type": "prepare",
+      "action": "climate",
+      "controlDirection": "open",
+      "brand": "ZEEKR"
+    },
+    "prepareStatelessTap": {
+      "v": 1,
+      "id": "prep_6_100007",
+      "type": "prepare",
+      "action": "find",
+      "brand": "ZEEKR"
+    },
+    "executeCompact": {
+      "v": 1,
+      "id": "exec_7_100008",
+      "type": "execute",
+      "action": "lock",
+      "token": "123e4567-e89b-12d3-a456-426614174000",
+      "compactAck": true
+    },
+    "cancel": {
+      "v": 1,
+      "id": "cancel_8_100009",
+      "type": "cancel",
+      "token": "123e4567-e89b-12d3-a456-426614174000"
+    },
+    "invalid": [
+      {
+        "name": "unsupported_protocol_version",
+        "payload": { "v": 2, "id": "hello_1_100001", "type": "hello" }
+      },
+      {
+        "name": "short_message_id",
+        "payload": { "v": 1, "id": "bad", "type": "refresh" }
+      },
+      {
+        "name": "execute_without_36_char_token",
+        "payload": { "v": 1, "id": "exec_bad_01", "type": "execute", "action": "lock", "token": "short-token" }
+      },
+      {
+        "name": "prepare_unknown_direction",
+        "payload": { "v": 1, "id": "prep_bad_02", "type": "prepare", "action": "climate", "controlDirection": "toggle" }
+      },
+      {
+        "name": "prepare_direction_on_stateless_action",
+        "payload": { "v": 1, "id": "prep_bad_03", "type": "prepare", "action": "find", "controlDirection": "open" }
+      }
+    ]
+  },
+  "phoneMessages": {
+    "helloReply": {
+      "v": 1,
+      "id": "hello_1_100001",
+      "type": "hello-reply",
+      "phoneApp": "0.8.1",
+      "protocol": 1,
+      "brand": "GALAXY",
+      "brandName": "吉利银河",
+      "haptics": true,
+      "trigger": "dialog",
+      "features": ["confirm", "cancel", "refresh", "theme_v1", "band_display", "compact_execute_ack"],
+      "theme": {
+        "themeId": "coast",
+        "mode": "fixed",
+        "variant": "day",
+        "dayStartMinute": 360,
+        "nightStartMinute": 1080
+      },
+      "bandDisplay": {
+        "twoPage": false,
+        "revision": 1
+      }
+    },
+    "statusReadyHybrid": {
+      "payload": {
+        "v": 1,
+        "id": "status_2_100003",
+        "type": "reply",
+        "mode": "live",
+        "status": "ready",
+        "brand": "GALAXY",
+        "brandName": "吉利银河",
+        "vehicleName": "银河星耀 8",
+        "lockState": "locked",
+        "mapped": ["lock", "climate", "window_vent", "trunk"],
+        "available": ["lock", "climate", "window_vent", "trunk"],
+        "controlDirections": {
+          "lock": "unlock",
+          "climate": "open",
+          "window_vent": "close"
+        },
+        "vehicleCached": false,
+        "phoneConfirmation": false,
+        "controlPending": false,
+        "vehicle": {
+          "totalKm": 682,
+          "electricKm": 114,
+          "electricPercent": 72,
+          "fuelKm": 568,
+          "fuelPercent": 63,
+          "motion": "已驻车",
+          "updatedLabel": "10:28",
+          "updatedAt": 1700000100000
+        }
+      },
+      "expected": {
+        "vehicleName": "银河星耀 8",
+        "heroValue": "682",
+        "heroUnit": "km",
+        "motion": "已驻车",
+        "electricKm": "114",
+        "fuelKm": "568",
+        "slotIds": ["lock", "climate", "window_vent", "trunk"],
+        "slotLabels": ["解锁", "开空调", "关窗", "后备箱"]
+      }
+    },
+    "statusReadyDialPct": {
+      "payload": {
+        "v": 1,
+        "id": "status_2_100004",
+        "type": "reply",
+        "mode": "live",
+        "status": "ready",
+        "brand": "ZEEKR",
+        "brandName": "极氪",
+        "vehicleName": "极氪 7X",
+        "lockState": "unlocked",
+        "dial": {
+          "rev": 2,
+          "car": "off",
+          "scale": "L",
+          "hero": "elec_pct",
+          "evKm": 560,
+          "bars": false,
+          "title": false,
+          "meta": "min",
+          "slots": 5
+        },
+        "mapped": ["lock", "climate", "trunk", "find", "sentry"],
+        "available": ["lock", "climate", "trunk", "find", "sentry"],
+        "tapActions": ["sentry"],
+        "controlDirections": {
+          "lock": "lock",
+          "climate": "close"
+        },
+        "controlLabels": {
+          "trunk": "电动尾门"
+        },
+        "vehicleCached": false,
+        "phoneConfirmation": false,
+        "controlPending": false,
+        "vehicle": {
+          "electricPercent": 91,
+          "motion": "已驻车",
+          "updatedLabel": "刚刚",
+          "updatedAt": 1700000500000
+        }
+      },
+      "expected": {
+        "vehicleName": "极氪 7X",
+        "heroValue": "91",
+        "heroUnit": "%",
+        "showBars": false,
+        "showTitle": false,
+        "textScale": "L",
+        "motion": "",
+        "slotIds": ["lock", "climate", "trunk", "find", "sentry"],
+        "slotLabels": ["上锁", "关空调", "电动尾门", "寻车", "哨兵"]
+      }
+    },
+    "prepareConfirmReply": {
+      "v": 1,
+      "id": "prep_4_100005",
+      "type": "reply",
+      "mode": "live",
+      "status": "confirm",
+      "brand": "GALAXY",
+      "brandName": "吉利银河",
+      "action": "lock",
+      "confirmationRequired": true,
+      "token": "123e4567-e89b-12d3-a456-426614174000",
+      "message": "确认解锁车辆？",
+      "lockState": "locked",
+      "mapped": ["lock", "climate", "window_vent", "trunk"],
+      "available": ["lock", "climate", "window_vent", "trunk"],
+      "controlDirections": {
+        "lock": "unlock",
+        "climate": "open",
+        "window_vent": "close"
+      }
+    },
+    "executeAckDispatched": {
+      "v": 1,
+      "id": "exec_7_100008",
+      "type": "execute_ack",
+      "status": "dispatched",
+      "message": "指令已发送"
+    },
+    "brandSwitchConfigPush": {
+      "v": 1,
+      "id": "cfg_deepal_1",
+      "type": "config",
+      "brand": "DEEPAL",
+      "brandName": "深蓝汽车",
+      "trigger": "long_press",
+      "haptics": false,
+      "dial": {
+        "rev": 3
+      }
+    }
+  }
+}
