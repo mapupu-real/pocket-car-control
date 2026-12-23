@@ -12,7 +12,17 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
+import android.annotation.SuppressLint;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothManager;
+import android.bluetooth.le.BluetoothLeScanner;
+import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanFilter;
+import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanSettings;
 import android.os.CancellationSignal;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.TextUtils;
@@ -52,6 +62,11 @@ final class GalaxyUnlockProfileDialogs {
     private final Runnable keyUtility;
     private final BooleanSupplier officialWakeEnabled;
     private final Consumer<Boolean> setOfficialWakeEnabled;
+    private final Handler liveHandler = new Handler(Looper.getMainLooper());
+    private final List<Integer> liveRssiWindow = new ArrayList<>();
+    private BluetoothLeScanner liveCalibScanner;
+    private ScanCallback liveCalibCallback;
+    private Runnable livePollTick;
     private Runnable afterLocationPermission;
     private int listScrollY;
 
@@ -444,6 +459,7 @@ final class GalaxyUnlockProfileDialogs {
             show();
         });
         returnToListOnBack(editor);
+        editor.setOnDismissListener(d -> stopLiveCalibrationSampler());
         return editor;
     }
 
@@ -515,6 +531,7 @@ final class GalaxyUnlockProfileDialogs {
                 .setPositiveButton("保存", null).show();
         returnToListOnBack(editor);
         editor.setOnDismissListener(dialog -> {
+            stopLiveCalibrationSampler();
             afterLocationPermission = null;
             if (draft.capture != null) draft.capture.cancel();
         });
@@ -717,12 +734,41 @@ final class GalaxyUnlockProfileDialogs {
     }
 
     private ActionEditor addActions(LinearLayout content, GalaxyUnlockProfiles.Actions settings) {
-        add(content, heading("自动动作"), 17);
+        add(content, heading("自动动作与距离标定"), 17);
+
+        LinearLayout quickPresetCard = surface();
+        add(quickPresetCard, label("距离档位快速选择（自动匹配防跳锁安全间隔）", 14, true, dialogs.palette().ink()), 0);
+        LinearLayout presetRow = row();
+        Button closePresetBtn = button("贴身 1–2m", null);
+        Button stdPresetBtn = button("标准 2–4m", null);
+        Button farPresetBtn = button("较远 4–6m", null);
+        presetRow.addView(closePresetBtn, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout.LayoutParams midLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        midLp.setMarginStart(dp(6));
+        midLp.setMarginEnd(dp(6));
+        presetRow.addView(stdPresetBtn, midLp);
+        presetRow.addView(farPresetBtn, new LinearLayout.LayoutParams(0, -2, 1f));
+        add(quickPresetCard, presetRow, 8);
+
+        TextView liveSignalLabel = summary("正在读取当前车机信号…");
+        add(quickPresetCard, liveSignalLabel, 10);
+        LinearLayout calibRow = row();
+        Button pinUnlockBtn = button("站在此处设为解锁点", null);
+        Button pinLockBtn = button("站在此处设为上锁点", null);
+        calibRow.addView(pinUnlockBtn, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout.LayoutParams lockPinLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        lockPinLp.setMarginStart(dp(8));
+        calibRow.addView(pinLockBtn, lockPinLp);
+        add(quickPresetCard, calibRow, 6);
+        add(quickPresetCard, label("站在期望开锁或锁车的位置点一下即可自动采样，无需理解 dBm 数值。"), 4);
+        add(content, quickPresetCard, 8);
+
         Switch unlock = addActionToggle(content, "靠近解锁", settings.unlock());
         LinearLayout unlockDistance = group();
-        SeekBar unlockSlider = addSensitivity(unlockDistance, "解锁距离", settings.unlockDbm(),
+        SeekBar unlockSlider = addSensitivity(unlockDistance, "解锁距离微调", settings.unlockDbm(),
                 GalaxyUnlockProfiles.MIN_DBM, GalaxyUnlockProfiles.MAX_DBM);
         Switch pocket = addActionToggle(unlockDistance, "口袋补偿", settings.pocketUnlock());
+        add(unlockDistance, label("手机揣在裤兜身体会遮挡蓝牙信号，开启后自动补偿约半步距离。"), 2);
         if (!PocketDetector.supported(activity)) {
             pocket.setEnabled(false);
             add(unlockDistance, label("口袋补偿需要手机支持接近和运动传感器"), 2);
@@ -730,11 +776,62 @@ final class GalaxyUnlockProfileDialogs {
         add(content, unlockDistance, 0);
         Switch lock = addActionToggle(content, "离开上锁", settings.lock());
         LinearLayout lockDistance = group();
-        SeekBar lockSlider = addSensitivity(lockDistance, "上锁距离", settings.lockDbm(),
+        SeekBar lockSlider = addSensitivity(lockDistance, "上锁距离微调", settings.lockDbm(),
                 GalaxyUnlockProfiles.MIN_LOCK_DBM, GalaxyUnlockProfiles.MAX_LOCK_DBM);
         add(content, lockDistance, 0);
-        TextView gap = summary("同时启用时，上锁信号需比解锁弱至少 " + GalaxyUnlockProfiles.MIN_DISTANCE_GAP_DBM + " dBm。");
+        TextView gap = summary("同时启用时，上锁距离会自动比解锁远至少 " + GalaxyUnlockProfiles.MIN_DISTANCE_GAP_DBM + " dBm 防反复跳锁。");
         add(content, gap, 4);
+
+        Runnable syncPresetHighlight = () -> {
+            int uDbm = GalaxyUnlockProfiles.MIN_DBM + unlockSlider.getProgress();
+            int lDbm = GalaxyUnlockProfiles.MIN_LOCK_DBM + lockSlider.getProgress();
+            KeySetupAdvisor.DistancePreset matched = KeySetupAdvisor.DistancePreset.matching(uDbm, lDbm);
+            closePresetBtn.setTextColor(matched == KeySetupAdvisor.DistancePreset.CLOSE ? dialogs.palette().accent() : dialogs.palette().ink());
+            stdPresetBtn.setTextColor(matched == KeySetupAdvisor.DistancePreset.STANDARD ? dialogs.palette().accent() : dialogs.palette().ink());
+            farPresetBtn.setTextColor(matched == KeySetupAdvisor.DistancePreset.FAR ? dialogs.palette().accent() : dialogs.palette().ink());
+        };
+        java.util.function.Consumer<KeySetupAdvisor.DistancePreset> applyPreset = preset -> {
+            if (!unlock.isChecked() && !lock.isChecked()) {
+                unlock.setChecked(true);
+                lock.setChecked(true);
+            }
+            unlockSlider.setProgress(preset.unlockDbm - GalaxyUnlockProfiles.MIN_DBM);
+            lockSlider.setProgress(preset.lockDbm - GalaxyUnlockProfiles.MIN_LOCK_DBM);
+            syncPresetHighlight.run();
+            message("已应用「" + preset.title + "」：" + preset.subtitle);
+        };
+        closePresetBtn.setOnClickListener(v -> applyPreset.accept(KeySetupAdvisor.DistancePreset.CLOSE));
+        stdPresetBtn.setOnClickListener(v -> applyPreset.accept(KeySetupAdvisor.DistancePreset.STANDARD));
+        farPresetBtn.setOnClickListener(v -> applyPreset.accept(KeySetupAdvisor.DistancePreset.FAR));
+        syncPresetHighlight.run();
+
+        startLiveCalibrationSampler(liveSignalLabel);
+        pinUnlockBtn.setOnClickListener(v -> {
+            int currentLockDbm = GalaxyUnlockProfiles.MIN_LOCK_DBM + lockSlider.getProgress();
+            KeySetupAdvisor.CalibrationResult res = KeySetupAdvisor.calibrateUnlockFromSamples(liveRssiWindow, currentLockDbm);
+            if (res == null) {
+                message("暂未收到有效车机蓝牙信号，请走近爱车旁再试");
+                return;
+            }
+            if (!unlock.isChecked()) unlock.setChecked(true);
+            unlockSlider.setProgress(res.unlockDbm() - GalaxyUnlockProfiles.MIN_DBM);
+            lockSlider.setProgress(res.lockDbm() - GalaxyUnlockProfiles.MIN_LOCK_DBM);
+            syncPresetHighlight.run();
+            message(res.message());
+        });
+        pinLockBtn.setOnClickListener(v -> {
+            int currentUnlockDbm = GalaxyUnlockProfiles.MIN_DBM + unlockSlider.getProgress();
+            KeySetupAdvisor.CalibrationResult res = KeySetupAdvisor.calibrateLockFromSamples(liveRssiWindow, currentUnlockDbm);
+            if (res == null) {
+                message("暂未收到有效车机蓝牙信号，请站在期望锁车的位置且保持蓝牙在范围内再试");
+                return;
+            }
+            if (!lock.isChecked()) lock.setChecked(true);
+            unlockSlider.setProgress(res.unlockDbm() - GalaxyUnlockProfiles.MIN_DBM);
+            lockSlider.setProgress(res.lockDbm() - GalaxyUnlockProfiles.MIN_LOCK_DBM);
+            syncPresetHighlight.run();
+            message(res.message());
+        });
         Switch plugged = addActionToggle(content, "车辆已插枪时暂停本方案", settings.pauseWhenPlugged());
         add(content, summary("官方卡片轮播出现已插枪或充电中时暂停自动解锁和上锁。连续观察 60 秒未再出现后恢复。"), 3);
         LinearLayout route = group();
@@ -814,7 +911,127 @@ final class GalaxyUnlockProfileDialogs {
         return slider;
     }
 
-    private static String thresholdLabel(int dbm) { return String.valueOf(dbm).replace('-', '−') + " dBm"; }
+    private static String thresholdLabel(int dbm) { return KeySetupAdvisor.formatThresholdLabel(dbm); }
+
+    @SuppressLint("MissingPermission")
+    private void startLiveCalibrationSampler(TextView signalLabel) {
+        stopLiveCalibrationSampler();
+        GarageApp app = (GarageApp) activity.getApplication();
+        GenericKeyProfile boundProfile = currentBoundPickerProfile(app);
+        Runnable refreshLabel = () -> {
+            GalaxyProximity.Signal activeSig = currentMonitoringSignal(app);
+            if (activeSig != null) {
+                pushLiveRssiSample(activeSig.dbm());
+            }
+            int median = KeySetupAdvisor.medianValidRssi(liveRssiWindow);
+            if (median != Integer.MIN_VALUE) {
+                signalLabel.setText("当前实测车机信号：" + KeySetupAdvisor.describeSignalDistance(median)
+                        + " · " + String.valueOf(median).replace('-', '−') + " dBm");
+            } else {
+                signalLabel.setText("当前实测车机信号：暂未收到车机信号（靠近爱车后可点下方按钮一键站位标定）");
+            }
+        };
+        livePollTick = new Runnable() {
+            @Override public void run() {
+                if (activity.isFinishing() || activity.isDestroyed()) {
+                    stopLiveCalibrationSampler();
+                    return;
+                }
+                refreshLabel.run();
+                liveHandler.postDelayed(this, 1_000L);
+            }
+        };
+        refreshLabel.run();
+        liveHandler.postDelayed(livePollTick, 1_000L);
+
+        if (boundProfile == null || !boundProfile.isValid() || GalaxyKeyScan.missingPermissions(activity).length != 0) {
+            return;
+        }
+        BluetoothManager manager = activity.getSystemService(BluetoothManager.class);
+        BluetoothAdapter btAdapter = manager == null ? null : manager.getAdapter();
+        BluetoothLeScanner scanner = (btAdapter != null && btAdapter.isEnabled()) ? btAdapter.getBluetoothLeScanner() : null;
+        if (scanner == null) return;
+        GenericKeyBroadcastParser.StickyNameCache cache = new GenericKeyBroadcastParser.StickyNameCache();
+        ScanCallback cb = new ScanCallback() {
+            @Override public void onScanResult(int callbackType, ScanResult result) {
+                if (liveCalibCallback != this || result == null || result.getDevice() == null) return;
+                String addr;
+                try {
+                    addr = GenericKeyProfile.normalizeMac(result.getDevice().getAddress());
+                } catch (SecurityException denied) {
+                    return;
+                }
+                GenericKeyBroadcastParser.ParsedAd parsed = GenericKeyBroadcastParser.parseScanResult(result, cache);
+                if (boundProfile.matchesAdvertisement(addr, parsed.name())) {
+                    liveHandler.post(() -> {
+                        pushLiveRssiSample(result.getRssi());
+                        refreshLabel.run();
+                    });
+                }
+            }
+        };
+        try {
+            ScanSettings scanSettings = new ScanSettings.Builder()
+                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                    .setReportDelay(0L)
+                    .build();
+            liveCalibScanner = scanner;
+            liveCalibCallback = cb;
+            scanner.startScan(List.of(new ScanFilter.Builder().build()), scanSettings, cb);
+        } catch (RuntimeException ignored) {
+            liveCalibScanner = null;
+            liveCalibCallback = null;
+        }
+    }
+
+    private void pushLiveRssiSample(int rssi) {
+        if (rssi < -115 || rssi > -25) return;
+        liveRssiWindow.add(rssi);
+        while (liveRssiWindow.size() > 5) {
+            liveRssiWindow.remove(0);
+        }
+    }
+
+    private GalaxyProximity.Signal currentMonitoringSignal(GarageApp app) {
+        if (galaxy) {
+            GalaxyProximity gp = app.loadedCarKey();
+            return gp == null ? null : gp.signal();
+        }
+        if (generic) {
+            return app.genericKey.signal();
+        }
+        return app.lynkKey.signal();
+    }
+
+    private GenericKeyProfile currentBoundPickerProfile(GarageApp app) {
+        if (galaxy) {
+            GalaxyProximity gp = app.loadedCarKey();
+            return gp == null ? GenericKeyProfile.EMPTY : gp.toPickerProfile();
+        }
+        if (generic) {
+            return app.genericKey.profile();
+        }
+        return app.lynkKey.toPickerProfile();
+    }
+
+    @SuppressLint("MissingPermission")
+    private void stopLiveCalibrationSampler() {
+        if (livePollTick != null) {
+            liveHandler.removeCallbacks(livePollTick);
+            livePollTick = null;
+        }
+        liveRssiWindow.clear();
+        BluetoothLeScanner scanner = liveCalibScanner;
+        ScanCallback cb = liveCalibCallback;
+        liveCalibScanner = null;
+        liveCalibCallback = null;
+        if (scanner != null && cb != null) {
+            try {
+                scanner.stopScan(cb);
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
 
     private static String periodLabel(GalaxyUnlockProfiles.Period period) {
         return dayLabel(period.days()) + " · " + clock(period.startMinute()) + "–"

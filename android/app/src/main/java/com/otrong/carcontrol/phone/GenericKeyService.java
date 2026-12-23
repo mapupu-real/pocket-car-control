@@ -3,6 +3,7 @@ package com.otrong.carcontrol.phone;
 import android.annotation.SuppressLint;
 import android.app.AlarmManager;
 import android.app.Notification;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.bluetooth.BluetoothAdapter;
@@ -183,7 +184,15 @@ public final class GenericKeyService extends Service {
             return START_NOT_STICKY;
         }
         if (run == selected) {
-            if (WINDOW.equals(intent.getAction())) scheduleNow();
+            if (ProximityMonitorRuntime.ACTION_TOGGLE_WASH.equals(intent.getAction())) {
+                if (app.washMode.state() > 0L) app.washMode.resume();
+                else app.washMode.start();
+                refreshMonitorNotification();
+                app.changed();
+                scheduleNow();
+            } else if (WINDOW.equals(intent.getAction())) {
+                scheduleNow();
+            }
             return START_STICKY;
         }
         if (startMonitoring(selected)) tick();
@@ -293,10 +302,24 @@ public final class GenericKeyService extends Service {
     private Notification notification() {
         Intent stopIntent = new Intent(this, GenericKeyService.class)
                 .setAction(STOP).putExtra(GenericKeyAutomation.RUN_ID, run.id());
+        Intent washIntent = new Intent(this, GenericKeyService.class)
+                .setAction(ProximityMonitorRuntime.ACTION_TOGGLE_WASH)
+                .putExtra(GenericKeyAutomation.RUN_ID, run.id());
         String brandName = app == null || app.brand == null ? "通用" : app.brand.name;
+        long activeWash = app == null || app.washMode == null ? 0L : app.washMode.state();
+        String body = activeWash > 0L
+                ? "洗车暂停中 · 自动解闭锁已暂停"
+                : "监测已绑定的蓝牙钥匙，通过官方小组件自动解闭锁";
         return ProximityMonitorRuntime.buildMonitorNotification(
                 this, CHANNEL, "蓝牙钥匙息屏监测", true, NOTICE_ID,
-                brandName + "蓝牙钥匙监测", "监测已绑定的蓝牙钥匙，通过官方小组件自动解闭锁", stopIntent, true);
+                brandName + "蓝牙钥匙监测", body, stopIntent,
+                washIntent, KeySetupAdvisor.washNotificationActionLabel(activeWash), true);
+    }
+
+    private void refreshMonitorNotification() {
+        if (run == null) return;
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) manager.notify(NOTICE_ID, notification());
     }
 
     private void scheduleNow() {
@@ -335,6 +358,7 @@ public final class GenericKeyService extends Service {
         long phase = app.washMode.state();
         if (phase != washPhase) {
             washPhase = phase;
+            refreshMonitorNotification();
             washSampleFloor = nowCheck;
             runtime.arbiter.reset();
             engine.suspendAutomation(nowCheck);

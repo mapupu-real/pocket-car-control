@@ -1,0 +1,161 @@
+package com.otrong.carcontrol.phone;
+
+import org.junit.Test;
+
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+public final class BluetoothKeyUx2Test {
+
+    @Test
+    public void distancePresetsMatchAndFormatHumanMeterLabels() {
+        assertEquals(KeySetupAdvisor.DistancePreset.CLOSE,
+                KeySetupAdvisor.DistancePreset.matching(-68, -80));
+        assertEquals(KeySetupAdvisor.DistancePreset.STANDARD,
+                KeySetupAdvisor.DistancePreset.matching(-75, -85));
+        assertEquals(KeySetupAdvisor.DistancePreset.FAR,
+                KeySetupAdvisor.DistancePreset.matching(-82, -92));
+        // +/- 1 dBm tolerance still highlights preset
+        assertEquals(KeySetupAdvisor.DistancePreset.STANDARD,
+                KeySetupAdvisor.DistancePreset.matching(-74, -85));
+        assertNull(KeySetupAdvisor.DistancePreset.matching(-62, -95));
+
+        assertTrue(KeySetupAdvisor.formatThresholdLabel(-75).contains("约 2–4 米"));
+        assertTrue(KeySetupAdvisor.formatThresholdLabel(-75).contains("−75 dBm"));
+        assertTrue(KeySetupAdvisor.describeSignalDistance(-66).contains("1–2 米"));
+        assertTrue(KeySetupAdvisor.describeSignalDistance(-84).contains("4–6 米"));
+    }
+
+    @Test
+    public void standHereLiveCalibrationFiltersOutliersAndMaintainsValidHysteresisAcrossAllRanges() {
+        // Median of [-98 (spike), -74, -73, -72, -51 (spike)] -> -73 dBm.
+        // Current lock is -80 dBm (only 7 dBm away < 10 dBm recommended safety buffer) -> auto-pushed to -83 dBm!
+        KeySetupAdvisor.CalibrationResult unlockRes = KeySetupAdvisor.calibrateUnlockFromSamples(
+                List.of(-98, -74, -73, -72, -51), -80);
+        assertNotNull(unlockRes);
+        assertEquals(-73, unlockRes.unlockDbm());
+        assertEquals(-83, unlockRes.lockDbm());
+        assertTrue(unlockRes.adjustedCompanion());
+        assertTrue(new GalaxyUnlockProfiles.Actions(true, unlockRes.unlockDbm(), true, unlockRes.lockDbm()).distancesValid());
+
+        // When current lock (-90 dBm) already has >= 10 dBm safety gap from -73 dBm, lock stays untouched.
+        KeySetupAdvisor.CalibrationResult keepLock = KeySetupAdvisor.calibrateUnlockFromSamples(
+                List.of(-73, -74, -72), -90);
+        assertNotNull(keepLock);
+        assertEquals(-73, keepLock.unlockDbm());
+        assertEquals(-90, keepLock.lockDbm());
+        assertFalse(keepLock.adjustedCompanion());
+
+        // Calibrating walk-away lock at -82 dBm when unlock was too far (-84 dBm) auto-pulls unlock closer to -72 dBm.
+        KeySetupAdvisor.CalibrationResult lockRes = KeySetupAdvisor.calibrateLockFromSamples(
+                List.of(-81, -82, -83), -84);
+        assertNotNull(lockRes);
+        assertEquals(-82, lockRes.lockDbm());
+        assertEquals(-72, lockRes.unlockDbm());
+        assertTrue(lockRes.adjustedCompanion());
+        assertTrue(new GalaxyUnlockProfiles.Actions(true, lockRes.unlockDbm(), true, lockRes.lockDbm()).distancesValid());
+
+        // Sweep every extreme RSSI from -110 to -40 dBm: calibrated pairs must ALWAYS pass GalaxyUnlockProfiles.distancesValid()
+        for (int rssi = -110; rssi <= -40; rssi += 3) {
+            KeySetupAdvisor.CalibrationResult u = KeySetupAdvisor.calibrateUnlockFromSamples(List.of(rssi), -80);
+            assertNotNull(u);
+            assertTrue("Unlock sweep invalid at " + rssi,
+                    new GalaxyUnlockProfiles.Actions(true, u.unlockDbm(), true, u.lockDbm()).distancesValid());
+
+            KeySetupAdvisor.CalibrationResult l = KeySetupAdvisor.calibrateLockFromSamples(List.of(rssi), -90);
+            assertNotNull(l);
+            assertTrue("Lock sweep invalid at " + rssi,
+                    new GalaxyUnlockProfiles.Actions(true, l.unlockDbm(), true, l.lockDbm()).distancesValid());
+        }
+
+        // Empty or out-of-range garbage samples return null safely.
+        assertNull(KeySetupAdvisor.calibrateUnlockFromSamples(List.of(-127, 0), -85));
+    }
+
+    @Test
+    public void candidateScorerPinsBrandVehiclesAndSinksConsumerPeripherals() {
+        int lynkCar = KeySetupAdvisor.scoreBleCandidate(
+                BrandConfig.LYNKCO, "Lynk&CoVehicle08123", -68, true, false, true);
+        int randomNamed = KeySetupAdvisor.scoreBleCandidate(
+                BrandConfig.LYNKCO, "BLE_SENSOR_01", -62, false, false, false);
+        int earbuds = KeySetupAdvisor.scoreBleCandidate(
+                BrandConfig.LYNKCO, "AirPods Pro", -54, false, true, true);
+        int smartBand = KeySetupAdvisor.scoreBleCandidate(
+                BrandConfig.GALAXY, "Xiaomi Smart Band 9", -58, true, true, true);
+        int galaxyCar = KeySetupAdvisor.scoreBleCandidate(
+                BrandConfig.GALAXY, "GeelyVehicle9527", -76, false, false, true);
+
+        assertTrue(lynkCar > randomNamed);
+        assertTrue(galaxyCar > randomNamed);
+        assertTrue(randomNamed > earbuds);
+        assertTrue(randomNamed > smartBand);
+
+        assertTrue(KeySetupAdvisor.isRecommendedVehicleCandidate(
+                BrandConfig.LYNKCO, "Lynk&CoVehicle08123", false, false, -74));
+        assertTrue(KeySetupAdvisor.isRecommendedVehicleCandidate(
+                BrandConfig.GALAXY, "GeelyVehicle9527", false, false, -74));
+        assertTrue(KeySetupAdvisor.isRecommendedVehicleCandidate(
+                BrandConfig.ZEEKR, "ZEEKR_001_KEY", false, false, -72));
+        assertFalse(KeySetupAdvisor.isRecommendedVehicleCandidate(
+                BrandConfig.GALAXY, "Xiaomi Smart Band 9", true, true, -55));
+        assertFalse(KeySetupAdvisor.isRecommendedVehicleCandidate(
+                BrandConfig.LYNKCO, "AirPods Pro", true, true, -50));
+    }
+
+    @Test
+    public void actionPresetsDefaultToUnlockAndLockOnFirstBindAndPreserveExistingChoices() {
+        assertEquals(KeySetupAdvisor.ActionPreset.UNLOCK_AND_LOCK,
+                KeySetupAdvisor.ActionPreset.fromCurrent(false, false, false, true));
+        assertEquals(KeySetupAdvisor.ActionPreset.LOCK_AND_NOTICE,
+                KeySetupAdvisor.ActionPreset.fromCurrent(false, true, true, false));
+        assertEquals(KeySetupAdvisor.ActionPreset.NOTICE_ONLY,
+                KeySetupAdvisor.ActionPreset.fromCurrent(false, false, true, false));
+        assertEquals(KeySetupAdvisor.ActionPreset.UNLOCK_AND_LOCK,
+                KeySetupAdvisor.ActionPreset.fromCurrent(true, true, false, false));
+    }
+
+    @Test
+    public void washLabelsAndOnboardingBannersProvideActionableHumanCopy() {
+        long now = 1_700_000_000_000L;
+        assertEquals("洗车暂停 30 分钟", KeySetupAdvisor.washQuickButtonLabel(0L, 30, now));
+        assertEquals("洗车暂停（手动恢复）", KeySetupAdvisor.washQuickButtonLabel(0L, 0, now));
+        assertEquals("洗车暂停中（剩 15 分钟）· 点击恢复",
+                KeySetupAdvisor.washQuickButtonLabel(now + 15 * 60_000L, 30, now));
+        assertEquals("洗车暂停中（手动恢复）· 点击恢复",
+                KeySetupAdvisor.washQuickButtonLabel(GalaxyWashMode.MANUAL, 0, now));
+        assertTrue(KeySetupAdvisor.washQuickButtonLabel(GalaxyWashMode.WAIT_FOR_EXIT, 30, now).contains("远离一次后自动恢复"));
+
+        assertEquals("洗车暂停", KeySetupAdvisor.washNotificationActionLabel(0L));
+        assertEquals("结束洗车", KeySetupAdvisor.washNotificationActionLabel(now + 60_000L));
+
+        assertTrue(KeySetupAdvisor.onboardingStepBanner(MainActivity.KeyStep.CARD, false, "领克").contains("1/3"));
+        assertTrue(KeySetupAdvisor.onboardingStepBanner(MainActivity.KeyStep.AUTHORIZATION, false, "领克").contains("2/3"));
+        assertTrue(KeySetupAdvisor.onboardingStepBanner(MainActivity.KeyStep.KEY, false, "银河").contains("3/3"));
+    }
+
+    @Test
+    public void plainLanguageRuntimeDisplayReplacesCrypticStateMachineTerms() {
+        CarProximityEngine engine = new CarProximityEngine();
+        GalaxyUnlockProfiles.Choice defaultPlan = GalaxyUnlockProfiles.fallback(-75);
+        engine.syncSettings(1L, 0L);
+
+        // Standing right next to car immediately after turning on monitoring (visit == WAITING, no prior FAR):
+        assertTrue(engine.recordSample(
+                new CarTransport.Sample("AA:BB:CC:DD:EE:FF", -64, 1_000L, 1_000L, "BEACON"),
+                false, true, () -> defaultPlan));
+        String status = BluetoothKeyDisplay.distanceStatus(engine, 1_200L, false, true);
+        assertTrue("Expected plain-language anti-repeat hint, got: " + status,
+                status.contains("防原地重复开锁保护中"));
+        assertFalse(status.contains("等待连续远场"));
+
+        String profileText = BluetoothKeyDisplay.profileLabel(defaultPlan);
+        assertTrue(profileText.contains("默认方案"));
+        assertTrue(profileText.contains("约 2–4 米"));
+        assertTrue(profileText.contains("-75 dBm"));
+    }
+}

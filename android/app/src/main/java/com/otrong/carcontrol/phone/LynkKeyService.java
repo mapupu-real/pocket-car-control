@@ -3,6 +3,7 @@ package com.otrong.carcontrol.phone;
 import android.annotation.SuppressLint;
 import android.app.AlarmManager;
 import android.app.Notification;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.bluetooth.BluetoothAdapter;
@@ -172,7 +173,15 @@ public final class LynkKeyService extends Service {
             return START_NOT_STICKY;
         }
         if (run == selected) {
-            if (WINDOW.equals(intent.getAction())) scheduleNow();
+            if (ProximityMonitorRuntime.ACTION_TOGGLE_WASH.equals(intent.getAction())) {
+                if (app.washMode.state() > 0L) app.washMode.resume();
+                else app.washMode.start();
+                refreshMonitorNotification();
+                app.changed();
+                scheduleNow();
+            } else if (WINDOW.equals(intent.getAction())) {
+                scheduleNow();
+            }
             return START_STICKY;
         }
         if (startMonitoring(selected)) tick();
@@ -270,9 +279,23 @@ public final class LynkKeyService extends Service {
     private Notification notification() {
         Intent stopIntent = new Intent(this, LynkKeyService.class)
                 .setAction(STOP).putExtra(LynkKeyAutomation.RUN_ID, run.id());
+        Intent washIntent = new Intent(this, LynkKeyService.class)
+                .setAction(ProximityMonitorRuntime.ACTION_TOGGLE_WASH)
+                .putExtra(LynkKeyAutomation.RUN_ID, run.id());
+        long activeWash = app == null || app.washMode == null ? 0L : app.washMode.state();
+        String body = activeWash > 0L
+                ? "洗车暂停中 · 自动解闭锁已暂停"
+                : "监测已核对的本车，通过首页顶部小组件控锁";
         return ProximityMonitorRuntime.buildMonitorNotification(
                 this, CHANNEL, "领克钥匙息屏监测", true, NOTICE_ID,
-                "领克钥匙息屏监测", "监测已核对的本车，通过首页顶部小组件控锁", stopIntent, false);
+                "领克钥匙息屏监测", body, stopIntent,
+                washIntent, KeySetupAdvisor.washNotificationActionLabel(activeWash), true);
+    }
+
+    private void refreshMonitorNotification() {
+        if (run == null) return;
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) manager.notify(NOTICE_ID, notification());
     }
 
     private void syncCarAudioMonitor(long now) {
@@ -316,6 +339,7 @@ public final class LynkKeyService extends Service {
         long phase = app.washMode.state();
         if (phase != washPhase) {
             washPhase = phase;
+            refreshMonitorNotification();
             washSampleFloor = nowCheck;
             runtime.arbiter.reset();
             engine.suspendAutomation(nowCheck);

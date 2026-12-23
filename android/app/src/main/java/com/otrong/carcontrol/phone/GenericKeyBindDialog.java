@@ -67,12 +67,15 @@ final class GenericKeyBindDialog {
             return (name == null || name.isBlank()) ? "未命名蓝牙设备" : name.trim();
         }
 
-        String displaySubtitle() {
-            List<String> parts = new ArrayList<>(4);
+        String displaySubtitle(BrandConfig brand) {
+            List<String> parts = new ArrayList<>(5);
+            if (KeySetupAdvisor.isRecommendedVehicleCandidate(brand, name, connectedGatt, bonded, rssi)) {
+                parts.add("疑似本车");
+            }
             if (connectedGatt) parts.add("已连 BLE");
             else if (bonded) parts.add("已配对");
-            if (rssi > -127 && rssi < 0) parts.add(rssi + " dBm");
-            if (!serviceUuid.isEmpty() || manufacturerId >= 0) parts.add("支持息屏特征");
+            if (rssi > -127 && rssi < 0) parts.add(KeySetupAdvisor.shortMeterHint(rssi) + " (" + rssi + " dBm)");
+            if (!serviceUuid.isEmpty() || manufacturerId >= 0) parts.add("支持息屏唤醒");
             parts.add(address);
             return String.join(" · ", parts);
         }
@@ -128,7 +131,7 @@ final class GenericKeyBindDialog {
         this.expectedBrand = adapter.expectedBrand();
     }
 
-    private static BindingAdapter genericAdapter(GarageApp app) {
+    static BindingAdapter genericAdapter(GarageApp app) {
         BrandConfig brand = app.brand;
         return new BindingAdapter() {
             @Override public BrandConfig expectedBrand() { return brand; }
@@ -365,7 +368,7 @@ final class GenericKeyBindDialog {
 
         ScrollView scroll = scroll(content);
         AlertDialog dialog = dialogs.builder()
-                .setTitle("配置" + app.brand.name + "蓝牙钥匙")
+                .setTitle("高级手动配置 · " + app.brand.name + "蓝牙钥匙")
                 .setView(scroll)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("保存并绑定", null)
@@ -447,10 +450,9 @@ final class GenericKeyBindDialog {
     private List<DiscoveredKeyCandidate> sortedCandidates() {
         List<DiscoveredKeyCandidate> list = new ArrayList<>(candidatesByMac.values());
         list.sort(Comparator
-                .comparing(DiscoveredKeyCandidate::connectedGatt).reversed()
-                .thenComparingInt(c -> (c.rssi() > -127 && c.rssi() < 0) ? c.rssi() : -127).reversed()
-                .thenComparing(DiscoveredKeyCandidate::bonded, Comparator.reverseOrder())
-                .thenComparing(c -> c.name() == null || c.name().isBlank())
+                .comparingInt((DiscoveredKeyCandidate c) -> KeySetupAdvisor.scoreBleCandidate(
+                        expectedBrand, c.name(), c.rssi(), c.connectedGatt(), c.bonded(),
+                        !c.serviceUuid().isEmpty() || c.manufacturerId() >= 0)).reversed()
                 .thenComparing(DiscoveredKeyCandidate::displayTitle, String.CASE_INSENSITIVE_ORDER));
         return list;
     }
@@ -709,7 +711,7 @@ final class GenericKeyBindDialog {
         title.setTextColor(dialogs.palette().ink());
         row.addView(title);
 
-        TextView sub = summary(item.displaySubtitle());
+        TextView sub = summary(item.displaySubtitle(expectedBrand));
         LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(-1, -2);
         subParams.topMargin = dp(2);
         row.addView(sub, subParams);
