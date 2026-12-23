@@ -1073,3 +1073,13 @@ test('Lite resumes interrupted car image chunks across 30s screen-off auto-exit 
   assert.equal(third.sent.some(item => item.data.type === 'car_image'), false)
   assert.equal(third.page.carImageSrc, 'internal://files/car_zeekr_87.png')
 })
+
+test('garage templates label cruising range as 总续航 instead of 总里程', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  for (const file of ['index.ux', 'lite.ux']) {
+    const template = fs.readFileSync(path.join(__dirname, '..', 'src', 'pages', 'garage', file), 'utf8')
+    assert.ok(template.includes('总续航:'), `${file} must label totalKm as 总续航`)
+    assert.ok(!template.includes('总里程:'), `${file} must not mislabel totalKm as 总里程`)
+  }
+})
