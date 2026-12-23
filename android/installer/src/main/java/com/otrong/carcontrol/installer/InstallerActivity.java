@@ -291,6 +291,9 @@ public final class InstallerActivity extends Activity {
                     @Override public void switchCurrentProfileToLite() {
                         InstallerActivity.this.setBandVariant(InstallTarget.BAND_LITE);
                     }
+                    @Override public void restoreCurrentProfileToFull() {
+                        InstallerActivity.this.setBandVariant(InstallTarget.BAND);
+                    }
                     @Override public void openWearableCatalog() {
                         InstallerActivity.this.openDeviceCatalogForSwitch();
                     }

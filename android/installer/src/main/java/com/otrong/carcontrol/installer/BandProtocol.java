@@ -53,6 +53,8 @@ final class BandProtocol implements AutoCloseable {
     private static final int TRANSFER_ATTEMPTS = 3;
     private static final int IDLE_REPLY_MS = 650;
     private static final int V2_PROBE_FOR_FALLBACK_SECONDS = 4;
+    static final int QUICK_APP_SLOT_SUSPECT_THRESHOLD = 13;
+    static final int LITE_RPK_BYTE_THRESHOLD = 260 * 1024;
 
     enum Result { CONFIRMED, SENT }
 
@@ -62,16 +64,29 @@ final class BandProtocol implements AutoCloseable {
         private final RejectStage rejectStage;
         private final int deviceCode;
         private final int installedVersionCode;
+        private final int installedQuickAppCount;
+        private final int packageBytes;
 
         InstallRejected(String message) {
-            this(RejectStage.INSTALL_RESULT, -1, -1, message);
+            this(RejectStage.INSTALL_RESULT, -1, -1, -1, 0, message);
         }
 
         InstallRejected(RejectStage rejectStage, int deviceCode, int installedVersionCode, String message) {
+            this(rejectStage, deviceCode, installedVersionCode, -1, 0, message);
+        }
+
+        InstallRejected(RejectStage rejectStage,
+                        int deviceCode,
+                        int installedVersionCode,
+                        int installedQuickAppCount,
+                        int packageBytes,
+                        String message) {
             super(message);
             this.rejectStage = rejectStage;
             this.deviceCode = deviceCode;
             this.installedVersionCode = installedVersionCode;
+            this.installedQuickAppCount = installedQuickAppCount;
+            this.packageBytes = packageBytes;
         }
 
         RejectStage rejectStage() {
@@ -84,6 +99,14 @@ final class BandProtocol implements AutoCloseable {
 
         int installedVersionCode() {
             return installedVersionCode;
+        }
+
+        int installedQuickAppCount() {
+            return installedQuickAppCount;
+        }
+
+        int packageBytes() {
+            return packageBytes;
         }
 
         boolean isPrepareRejection() {
@@ -168,15 +191,15 @@ final class BandProtocol implements AutoCloseable {
             BandMessages.Response app = awaitResponse(BandMessages.APP, BandMessages.PREPARE_APP, 30,
                     APP_PREPARE_TIMEOUT);
             trace.event("install.app_prepare", "status", app.status(), "slice_hint", app.sliceLength());
-            BandMessages.InstalledApp knownInstalled = null;
+            BandMessages.InstalledAppsSummary knownInstalled = null;
             if (app.status() == BandMessages.PREPARE_DOWNGRADE) {
-                knownInstalled = readInstalledAppQuietly(packageName);
-                if (knownInstalled != null && knownInstalled.present()
-                        && knownInstalled.versionCode() >= requestedMarker
-                        && knownInstalled.versionCode() < Integer.MAX_VALUE) {
-                    int bumpedMarker = knownInstalled.versionCode() + 1;
+                knownInstalled = readInstalledAppsSummaryQuietly(packageName);
+                if (knownInstalled != null && knownInstalled.targetPresent()
+                        && knownInstalled.targetVersionCode() >= requestedMarker
+                        && knownInstalled.targetVersionCode() < Integer.MAX_VALUE) {
+                    int bumpedMarker = knownInstalled.targetVersionCode() + 1;
                     trace.event("install.app_prepare_downgrade_retry",
-                            "installed_code", knownInstalled.versionCode(), "retry_marker", bumpedMarker);
+                            "installed_code", knownInstalled.targetVersionCode(), "retry_marker", bumpedMarker);
                     sendEncrypted(BandMessages.prepareAppWithVersion(packageName, rpk.length, bumpedMarker));
                     app = awaitResponse(BandMessages.APP, BandMessages.PREPARE_APP, 30, APP_PREPARE_TIMEOUT);
                     trace.event("install.app_prepare_retry_result",
@@ -184,6 +207,9 @@ final class BandProtocol implements AutoCloseable {
                 }
             }
             if (app.status() != BandMessages.PREPARE_READY) {
+                if (knownInstalled == null && app.status() == BandMessages.PREPARE_LOW_STORAGE) {
+                    knownInstalled = readInstalledAppsSummaryQuietly(packageName);
+                }
                 throw rejectedPrepare(RejectStage.APP_PREPARE, "手环拒绝安装", app.status(), rpk.length, knownInstalled);
             }
 
@@ -197,7 +223,9 @@ final class BandProtocol implements AutoCloseable {
             trace.event("install.mass_prepare", "status", transfer.status(), "slice_hint", transfer.sliceLength(),
                     "selected_slice", sliceLength, "window", window, "mode", activeMode);
             if (transfer.status() != BandMessages.PREPARE_READY) {
-                throw rejectedPrepare(RejectStage.MASS_PREPARE, "手环拒绝接收安装包", transfer.status(), rpk.length, null);
+                BandMessages.InstalledAppsSummary massInstalled = transfer.status() == BandMessages.PREPARE_LOW_STORAGE
+                        ? readInstalledAppsSummaryQuietly(packageName) : null;
+                throw rejectedPrepare(RejectStage.MASS_PREPARE, "手环拒绝接收安装包", transfer.status(), rpk.length, massInstalled);
             }
             stage = Stage.TRANSFER;
             if (v1) {
@@ -240,12 +268,21 @@ final class BandProtocol implements AutoCloseable {
     }
 
     static String formatPrepareRejectionMessage(String prefix, int status, int packageBytes, int installedVersionCode) {
+        boolean likelyLite = packageBytes > 0 && packageBytes <= LITE_RPK_BYTE_THRESHOLD;
+        return formatPrepareRejectionMessage(prefix, status, packageBytes, installedVersionCode, -1, likelyLite);
+    }
+
+    static String formatPrepareRejectionMessage(String prefix,
+                                                int status,
+                                                int packageBytes,
+                                                int installedVersionCode,
+                                                int installedQuickAppCount,
+                                                boolean alreadyLiteVariant) {
         String header = prefix + "（设备代码 " + status + "：" + BandMessages.describePrepareStatus(status) + "）。";
         int approxKb = Math.max(1, (packageBytes + 1023) / 1024);
         String guidance = switch (status) {
             case BandMessages.PREPARE_LOW_STORAGE ->
-                    "本次安装包约 " + approxKb + " KB（接收与解包需预留约双倍可用空间）。"
-                            + "请先在手环/手表上删除 1～2 个不常用的第三方表盘或快应用腾出空间；若当前为普通完整版，可直接改用 Lite 轻量包重试。";
+                    formatLowStorageGuidance(approxKb, installedQuickAppCount, alreadyLiteVariant);
             case BandMessages.PREPARE_BUSY ->
                     "穿戴设备当前正忙（可能正在与小米运动健康同步数据或处理其他传输）。"
                             + "请彻底划掉小米运动健康与表盘工具后台，将设备息屏再亮屏后重试。";
@@ -268,23 +305,76 @@ final class BandProtocol implements AutoCloseable {
         return header + "\n" + guidance;
     }
 
-    private static InstallRejected rejectedPrepare(RejectStage stage, String prefix, int status, int packageBytes,
-                                                   BandMessages.InstalledApp knownInstalled) {
-        int installedCode = knownInstalled != null && knownInstalled.present() ? knownInstalled.versionCode() : -1;
-        return new InstallRejected(stage, status, installedCode,
-                formatPrepareRejectionMessage(prefix, status, packageBytes, installedCode));
+    private static String formatLowStorageGuidance(int approxKb,
+                                                   int installedQuickAppCount,
+                                                   boolean alreadyLiteVariant) {
+        String countNote = installedQuickAppCount > 0
+                ? ("，检测到设备当前已占用 " + installedQuickAppCount + " 个快应用名额")
+                : "";
+        if (alreadyLiteVariant) {
+            return "当前已是约 " + approxKb + " KB 的 Lite 轻量包" + countNote
+                    + "仍被拒绝，说明并非包体积过大，而是触发了固件的快应用数量槽位上限"
+                    + "（REDMI Watch 5 / 5 eSIM 等机型会将约 18～20 个快应用名额已满统一报为代码 3，仅删表盘无效）。"
+                    + "请在手表应用列表长按，或打开「小米运动健康 → 设备 → 应用管理」卸载 2～3 个不常用的快应用或预装小游戏"
+                    + "（如 2048、打地鼠、找色块、电子木鱼、答案之书、百词斩等，保留微信即可），腾出快应用名额后再重试。";
+        }
+        if (installedQuickAppCount >= QUICK_APP_SLOT_SUSPECT_THRESHOLD) {
+            return "本次安装包约 " + approxKb + " KB" + countNote
+                    + "。REDMI Watch 5（含 eSIM）等固件在快应用达到约 18～20 个上限时也会伪报代码 3（仅删表盘无效）："
+                    + "请先在手表或「小米运动健康 → 设备 → 应用管理」卸载 2～3 个预装小游戏/不常用快应用"
+                    + "（如 2048、打地鼠、找色块、电子木鱼等）后重试完整版；若确属闪存空间紧张，也可改用 Lite 轻量包重试。";
+        }
+        return "本次安装包约 " + approxKb + " KB（接收与解包需预留约双倍可用空间" + countNote + "）。"
+                + "注意：REDMI Watch 5（含 eSIM）等固件在快应用达到约 18～20 个上限时也会报代码 3（仅删表盘无效），"
+                + "请在手表或「小米运动健康 → 设备 → 应用管理」卸载 2～3 个不常用快应用/预装小游戏（如 2048、打地鼠、电子木鱼等）；"
+                + "若为老款设备闪存空间紧张，也可直接改用 Lite 轻量包重试。";
     }
 
-    private BandMessages.InstalledApp readInstalledAppQuietly(String packageName) throws InterruptedException {
+    static String refineLowStorageRejectionMessage(InstallRejected rejected, boolean attemptedLiteVariant) {
+        if (rejected == null || !rejected.isLowStorage() || rejected.packageBytes() <= 0) {
+            return rejected == null ? "" : rejected.getMessage();
+        }
+        String prefix = rejected.rejectStage() == RejectStage.MASS_PREPARE
+                ? "手环拒绝接收安装包"
+                : "手环拒绝安装";
+        return formatPrepareRejectionMessage(
+                prefix,
+                rejected.deviceCode(),
+                rejected.packageBytes(),
+                rejected.installedVersionCode(),
+                rejected.installedQuickAppCount(),
+                attemptedLiteVariant);
+    }
+
+    private static InstallRejected rejectedPrepare(RejectStage stage, String prefix, int status, int packageBytes,
+                                                   BandMessages.InstalledAppsSummary knownInstalled) {
+        int installedCode = knownInstalled != null && knownInstalled.targetPresent()
+                ? knownInstalled.targetVersionCode() : -1;
+        int totalQuickApps = knownInstalled != null ? knownInstalled.totalCount() : -1;
+        boolean likelyLite = packageBytes > 0 && packageBytes <= LITE_RPK_BYTE_THRESHOLD;
+        return new InstallRejected(
+                stage,
+                status,
+                installedCode,
+                totalQuickApps,
+                packageBytes,
+                formatPrepareRejectionMessage(prefix, status, packageBytes, installedCode, totalQuickApps, likelyLite));
+    }
+
+    private BandMessages.InstalledAppsSummary readInstalledAppsSummaryQuietly(String packageName)
+            throws InterruptedException {
         try {
             trace.event("install.readback_requested");
             sendEncrypted(BandMessages.requestInstalledApps());
-            BandMessages.InstalledApp installed = await(2, "设备未返回应用列表", frame -> {
+            BandMessages.InstalledAppsSummary summary = await(2, "设备未返回应用列表", frame -> {
                 byte[] body = protobufBody(frame, true);
-                return body == null ? null : BandMessages.installedApp(body, packageName);
+                return body == null ? null : BandMessages.installedAppsSummary(body, packageName);
             });
-            trace.event("install.readback", "present", installed.present(), "version_code", installed.versionCode());
-            return installed;
+            trace.event("install.readback",
+                    "present", summary.targetPresent(),
+                    "version_code", summary.targetVersionCode(),
+                    "total_quickapps", summary.totalCount());
+            return summary;
         } catch (InterruptedException interrupted) {
             throw interrupted;
         } catch (Exception unavailable) {
@@ -297,18 +387,20 @@ final class BandProtocol implements AutoCloseable {
         String result = code == 2 ? "RPK 已传完，手环报告校验失败（代码 2）。"
                 : "RPK 已传完，手环报告安装失败（代码 " + code + "）。";
         int installedVersion = -1;
-        BandMessages.InstalledApp installed = readInstalledAppQuietly(packageName);
+        int totalQuickApps = -1;
+        BandMessages.InstalledAppsSummary installed = readInstalledAppsSummaryQuietly(packageName);
         if (installed != null) {
-            if (installed.present() && installed.versionCode() >= 0) {
-                installedVersion = installed.versionCode();
-                result += "\n手环应用列表中的对应应用版本号为 " + installed.versionCode() + "。";
-            } else if (installed.present()) {
+            totalQuickApps = installed.totalCount();
+            if (installed.targetPresent() && installed.targetVersionCode() >= 0) {
+                installedVersion = installed.targetVersionCode();
+                result += "\n手环应用列表中的对应应用版本号为 " + installed.targetVersionCode() + "。";
+            } else if (installed.targetPresent()) {
                 result += "\n手环应用列表里有腕上车控。";
             } else {
                 result += "\n手环应用列表里未找到腕上车控。";
             }
         }
-        return new InstallRejected(RejectStage.INSTALL_RESULT, code, installedVersion, result);
+        return new InstallRejected(RejectStage.INSTALL_RESULT, code, installedVersion, totalQuickApps, 0, result);
     }
 
     void authenticate(byte[] key, int phoneApi, String phoneModel) throws Exception {
