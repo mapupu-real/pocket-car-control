@@ -122,9 +122,7 @@ public final class LynkKeyService extends Service {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        if (intent != null && (GalaxyLiveIsland.CONTROL.equals(intent.getAction())
-                || GalaxyLiveIsland.WASH.equals(intent.getAction())
-                || GalaxyLiveIsland.DISMISS.equals(intent.getAction()))) {
+        if (intent != null && ProximityMonitorRuntime.isLiveIslandAction(intent.getAction())) {
             if (run == null || !app.lynkKey.current(run)) {
                 if (run == null) stopSelfResult(startId);
                 return START_NOT_STICKY;
@@ -138,8 +136,7 @@ public final class LynkKeyService extends Service {
                 long active = Math.max(0, app.washMode.state());
                 if (app.lynkKey.nearQuickNoticeEnabled() && !isPhoneLocked()
                         && liveIsland.consumeWash(intent, run.id(), active)) {
-                    if (active > 0) app.washMode.resume();
-                    else app.washMode.start();
+                    ProximityMonitorRuntime.toggleWashMode(app.washMode);
                     scheduleNow();
                 }
             } else {
@@ -158,29 +155,35 @@ public final class LynkKeyService extends Service {
             return START_STICKY;
         }
         long request = intent.getLongExtra(LynkKeyAutomation.RUN_ID, -1);
-        if (STOP.equals(intent.getAction())) {
-            if (selected != null && request == selected.id() && app.lynkKey.current(selected)) {
+        boolean selectedValid = selected != null && app.lynkKey.current(selected);
+        boolean matchesSelected = selectedValid && request == selected.id();
+        switch (ProximityMonitorRuntime.classifyStartCommand(true, intent.getAction(), selectedValid, matchesSelected, STOP, WINDOW)) {
+            case STOP_SELECTED -> {
                 app.lynkKey.stop();
-            } else if (run == null) {
-                stopSelf(startId);
+                return START_NOT_STICKY;
             }
-            return START_NOT_STICKY;
-        }
-        if (selected == null || request != selected.id() || !app.lynkKey.current(selected)) {
-            if (run == null) stopSelf(startId);
-            return START_NOT_STICKY;
-        }
-        if (run == selected) {
-            if (ProximityMonitorRuntime.ACTION_TOGGLE_WASH.equals(intent.getAction())) {
-                if (app.washMode.state() > 0L) app.washMode.resume();
-                else app.washMode.start();
-                refreshMonitorNotification();
-                app.changed();
-                scheduleNow();
-            } else if (WINDOW.equals(intent.getAction())) {
-                scheduleNow();
+            case STOP_SELF_IF_IDLE -> {
+                if (run == null) stopSelf(startId);
+                return START_NOT_STICKY;
             }
-            return START_STICKY;
+            case TOGGLE_WASH -> {
+                if (run == selected) {
+                    ProximityMonitorRuntime.toggleWashMode(app.washMode);
+                    refreshMonitorNotification();
+                    app.changed();
+                    scheduleNow();
+                    return START_STICKY;
+                }
+            }
+            case EVALUATE_WINDOW -> {
+                if (run == selected) {
+                    scheduleNow();
+                    return START_STICKY;
+                }
+            }
+            default -> {
+                if (run == selected) return START_STICKY;
+            }
         }
         if (startMonitoring(selected)) tick();
         return START_STICKY;
@@ -192,9 +195,7 @@ public final class LynkKeyService extends Service {
                 && (manualOverride || manualDispatchSeq != app.actions.nonProximityDispatchSeq());
         endRanging();
         run = selected;
-        try {
-            startForeground(NOTICE_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
-        } catch (SecurityException | IllegalStateException unavailable) {
+        if (!ProximityMonitorRuntime.startConnectedDeviceForeground(this, NOTICE_ID, notification())) {
             stop("系统未能启动领克钥匙监测");
             return false;
         }
@@ -244,20 +245,9 @@ public final class LynkKeyService extends Service {
         if (power != null) screenOn = power.isInteractive();
         runtime.initWakeLock(this, "PocketCar:LynkKeyRanging");
         try {
-            var clockFilter = new IntentFilter(Intent.ACTION_TIME_CHANGED);
-            clockFilter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
-            clockFilter.addAction(Intent.ACTION_SCREEN_ON);
-            clockFilter.addAction(Intent.ACTION_SCREEN_OFF);
-            if (Build.VERSION.SDK_INT >= 33) registerReceiver(clockChanged, clockFilter, Context.RECEIVER_NOT_EXPORTED);
-            else registerReceiver(clockChanged, clockFilter);
+            ProximityMonitorRuntime.registerClockAndScreenReceiver(this, clockChanged);
             observingClock = true;
-            var btFilter = new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
-            String senderPermission = android.Manifest.permission.BLUETOOTH_PRIVILEGED;
-            if (Build.VERSION.SDK_INT >= 33) {
-                registerReceiver(btStateChanged, btFilter, senderPermission, main, Context.RECEIVER_EXPORTED);
-            } else {
-                registerReceiver(btStateChanged, btFilter, senderPermission, main);
-            }
+            ProximityMonitorRuntime.registerBluetoothStateReceiver(this, btStateChanged, main);
             observingBtState = true;
             runtime.startEnvironmentObservers(this, main, this::tick, () -> main.post(this::scheduleNow));
             app.lynkKey.setMonitorObserver(this::scheduleNow);
@@ -282,9 +272,8 @@ public final class LynkKeyService extends Service {
                 .setAction(ProximityMonitorRuntime.ACTION_TOGGLE_WASH)
                 .putExtra(LynkKeyAutomation.RUN_ID, run.id());
         long activeWash = app == null || app.washMode == null ? 0L : app.washMode.state();
-        String body = activeWash > 0L
-                ? "洗车暂停中 · 自动解闭锁已暂停"
-                : "监测已核对的本车，通过首页顶部小组件控锁";
+        String body = ProximityMonitorRuntime.washNotificationBody(
+                activeWash, "监测已核对的本车，通过首页顶部小组件控锁");
         return ProximityMonitorRuntime.buildMonitorNotification(
                 this, CHANNEL, "领克钥匙息屏监测", true, NOTICE_ID,
                 "领克钥匙息屏监测", body, stopIntent,
@@ -1531,17 +1520,14 @@ public final class LynkKeyService extends Service {
         if (pocket != null) pocket.reset();
         reconnectDiscovery.clear();
         if (app != null) app.lynkKey.setMonitorObserver(null);
-        if (windowAlarm != null) {
-            getSystemService(AlarmManager.class).cancel(windowAlarm);
-            windowAlarm = null;
-        }
+        windowAlarm = ProximityMonitorRuntime.cancelWindowAlarm(this, windowAlarm);
         scheduledWake = null;
         if (observingClock) {
-            unregisterReceiver(clockChanged);
+            ProximityMonitorRuntime.safeUnregisterReceiver(this, clockChanged);
             observingClock = false;
         }
         if (observingBtState) {
-            unregisterReceiver(btStateChanged);
+            ProximityMonitorRuntime.safeUnregisterReceiver(this, btStateChanged);
             observingBtState = false;
         }
         runtime.stopCarAudio(this);

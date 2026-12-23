@@ -174,9 +174,7 @@ public final class GalaxyProximityService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (intent != null && (GalaxyLiveIsland.CONTROL.equals(intent.getAction())
-                || GalaxyLiveIsland.WASH.equals(intent.getAction())
-                || GalaxyLiveIsland.DISMISS.equals(intent.getAction()))) {
+        if (intent != null && ProximityMonitorRuntime.isLiveIslandAction(intent.getAction())) {
             if (session == 0) {
                 stopSelfResult(startId);
                 return START_NOT_STICKY;
@@ -190,8 +188,7 @@ public final class GalaxyProximityService extends Service {
                 long active = Math.max(0, app.washMode.state());
                 if (proximity != null && proximity.current(session) && proximity.nearQuickNoticeEnabled()
                         && !isPhoneLocked() && liveIsland.consumeWash(intent, session, active)) {
-                    if (active > 0) app.washMode.resume();
-                    else app.washMode.start();
+                    ProximityMonitorRuntime.toggleWashMode(app.washMode);
                     evaluate();
                 }
             } else executeQuickIslandControl(intent);
@@ -206,30 +203,40 @@ public final class GalaxyProximityService extends Service {
             }
         }
         long requested = intent == null ? loaded.sessionId() : intent.getLongExtra(SESSION, 0);
-        if (intent != null && STOP.equals(intent.getAction())) {
-            if (loaded != null && loaded.current(requested)) loaded.stop();
-            else if (session == 0) stopSelfResult(startId);
-            return START_NOT_STICKY;
-        }
-        if (loaded == null || !loaded.current(requested)) {
+        boolean loadedValid = loaded != null && loaded.current(requested);
+        if (intent != null) {
+            switch (ProximityMonitorRuntime.classifyStartCommand(true, intent.getAction(), loadedValid, loadedValid, STOP, WINDOW_CHANGED)) {
+                case STOP_SELECTED -> {
+                    loaded.stop();
+                    return START_NOT_STICKY;
+                }
+                case STOP_SELF_IF_IDLE -> {
+                    if (session == 0) stopSelfResult(startId);
+                    return START_NOT_STICKY;
+                }
+                case TOGGLE_WASH -> {
+                    if (session == requested) {
+                        ProximityMonitorRuntime.toggleWashMode(app.washMode);
+                        getSystemService(NotificationManager.class).notify(NOTICE_ID, notification());
+                        app.galaxyProximityChanged();
+                        requestEvaluation();
+                    }
+                    return START_STICKY;
+                }
+                case EVALUATE_WINDOW -> {
+                    if (session == requested) requestEvaluation();
+                    return START_STICKY;
+                }
+                default -> {
+                    if (session == requested) return START_STICKY;
+                }
+            }
+        } else if (!loadedValid) {
             if (session == 0) stopSelfResult(startId);
             return START_NOT_STICKY;
-        }
-        if (intent != null && ProximityMonitorRuntime.ACTION_TOGGLE_WASH.equals(intent.getAction())) {
-            if (session == requested) {
-                if (app.washMode.state() > 0L) app.washMode.resume();
-                else app.washMode.start();
-                getSystemService(NotificationManager.class).notify(NOTICE_ID, notification());
-                app.galaxyProximityChanged();
-                requestEvaluation();
-            }
+        } else if (session == requested) {
             return START_STICKY;
         }
-        if (intent != null && WINDOW_CHANGED.equals(intent.getAction())) {
-            if (session == requested) requestEvaluation();
-            return START_STICKY;
-        }
-        if (session == requested) return START_STICKY;
         stopScan();
         proximity = loaded;
         session = requested;
@@ -241,9 +248,7 @@ public final class GalaxyProximityService extends Service {
         runtime.initLocation(this);
         selectRangingTarget(proximity.binding(), false);
         notificationText = SCANNING_NOTICE;
-        try {
-            startForeground(NOTICE_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
-        } catch (SecurityException | IllegalStateException unavailable) {
+        if (!ProximityMonitorRuntime.startConnectedDeviceForeground(this, NOTICE_ID, notification())) {
             stopWithReason("系统未能启动前台蓝牙监测");
             return START_NOT_STICKY;
         }
@@ -2347,19 +2352,18 @@ public final class GalaxyProximityService extends Service {
         main.removeCallbacks(tick);
         if (proximity != null) proximity.setMonitoringObserver(null);
         if (windowReceiverRegistered) {
-            unregisterReceiver(windowReceiver);
+            ProximityMonitorRuntime.safeUnregisterReceiver(this, windowReceiver);
             windowReceiverRegistered = false;
         }
         if (windowAlarm != null) {
-            getSystemService(AlarmManager.class).cancel(windowAlarm);
             windowAlarm.cancel();
-            windowAlarm = null;
+            windowAlarm = ProximityMonitorRuntime.cancelWindowAlarm(this, windowAlarm);
         }
         nextWindowChange = null;
         nextWindowWake = null;
         windowRevision = -1;
         if (keyLinkRegistered) {
-            unregisterReceiver(keyLinkReceiver);
+            ProximityMonitorRuntime.safeUnregisterReceiver(this, keyLinkReceiver);
             keyLinkRegistered = false;
         }
         stopRanging();

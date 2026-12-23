@@ -1,12 +1,16 @@
 package com.otrong.carcontrol.phone;
 
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.bluetooth.BluetoothAdapter;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.drawable.Icon;
 import android.os.Build;
@@ -501,6 +505,99 @@ final class ProximityMonitorRuntime {
         boolean leavingSignal = lockPolicy.signalBand() == GalaxyProximityPolicy.Band.FAR
                 || (smoothed != Integer.MIN_VALUE && smoothed <= engine.farDbm() + 6);
         return pendingLock || (recentNear && leavingSignal);
+    }
+
+    static final String WASH_PAUSED_NOTIFICATION_BODY = "洗车暂停中 · 自动解闭锁已暂停";
+
+    enum StartCommand {
+        LIVE_ISLAND,
+        STICKY_RESTORE,
+        STOP_SELECTED,
+        STOP_SELF_IF_IDLE,
+        TOGGLE_WASH,
+        EVALUATE_WINDOW,
+        START_OR_KEEP
+    }
+
+    static boolean isLiveIslandAction(String action) {
+        return GalaxyLiveIsland.CONTROL.equals(action)
+                || GalaxyLiveIsland.WASH.equals(action)
+                || GalaxyLiveIsland.DISMISS.equals(action);
+    }
+
+    static StartCommand classifyStartCommand(boolean hasIntent,
+                                             String action,
+                                             boolean selectedValid,
+                                             boolean requestMatchesSelected,
+                                             String stopAction,
+                                             String windowAction) {
+        if (!hasIntent) return StartCommand.STICKY_RESTORE;
+        if (isLiveIslandAction(action)) return StartCommand.LIVE_ISLAND;
+        if (stopAction != null && stopAction.equals(action)) {
+            return selectedValid && requestMatchesSelected ? StartCommand.STOP_SELECTED : StartCommand.STOP_SELF_IF_IDLE;
+        }
+        if (!selectedValid || !requestMatchesSelected) return StartCommand.STOP_SELF_IF_IDLE;
+        if (ACTION_TOGGLE_WASH.equals(action)) return StartCommand.TOGGLE_WASH;
+        if (windowAction != null && windowAction.equals(action)) return StartCommand.EVALUATE_WINDOW;
+        return StartCommand.START_OR_KEEP;
+    }
+
+    static boolean toggleWashMode(GalaxyWashMode washMode) {
+        if (washMode == null) return false;
+        if (washMode.state() > 0L) washMode.resume();
+        else washMode.start();
+        return true;
+    }
+
+    static String washNotificationBody(long activeWash, String defaultBody) {
+        return activeWash > 0L ? WASH_PAUSED_NOTIFICATION_BODY : defaultBody;
+    }
+
+    static boolean startConnectedDeviceForeground(Service service, int noticeId, Notification notification) {
+        try {
+            service.startForeground(noticeId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+            return true;
+        } catch (SecurityException | IllegalStateException unavailable) {
+            return false;
+        }
+    }
+
+    static void registerClockAndScreenReceiver(Context context, BroadcastReceiver receiver) {
+        var filter = new IntentFilter(Intent.ACTION_TIME_CHANGED);
+        filter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+        filter.addAction(Intent.ACTION_SCREEN_ON);
+        filter.addAction(Intent.ACTION_SCREEN_OFF);
+        if (Build.VERSION.SDK_INT >= 33) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            context.registerReceiver(receiver, filter);
+        }
+    }
+
+    static void registerBluetoothStateReceiver(Context context, BroadcastReceiver receiver, Handler handler) {
+        var filter = new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
+        String senderPermission = android.Manifest.permission.BLUETOOTH_PRIVILEGED;
+        if (Build.VERSION.SDK_INT >= 33) {
+            context.registerReceiver(receiver, filter, senderPermission, handler, Context.RECEIVER_EXPORTED);
+        } else {
+            context.registerReceiver(receiver, filter, senderPermission, handler);
+        }
+    }
+
+    static void safeUnregisterReceiver(Context context, BroadcastReceiver receiver) {
+        if (context == null || receiver == null) return;
+        try {
+            context.unregisterReceiver(receiver);
+        } catch (IllegalArgumentException ignored) {
+        }
+    }
+
+    static PendingIntent cancelWindowAlarm(Context context, PendingIntent alarm) {
+        if (alarm != null && context != null) {
+            AlarmManager alarms = context.getSystemService(AlarmManager.class);
+            if (alarms != null) alarms.cancel(alarm);
+        }
+        return null;
     }
 
     static boolean isVehicleDriving(GalaxyWidgets widgets, long nowWallMs, boolean checkUpperBound) {
