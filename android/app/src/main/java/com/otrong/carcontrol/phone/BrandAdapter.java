@@ -10,6 +10,25 @@ interface BrandAdapter {
     Map<CarAction, Control> resolve();
     default boolean isStrictRefreshStale() { return false; }
 
+    /** Brand-neutral control category exposed by resolved widget targets. */
+    enum ControlCategory {
+        LOCK,
+        WINDOW,
+        TRUNK,
+        CLIMATE,
+        FIND,
+        ENGINE,
+        SUNROOF,
+        SUNSHADE,
+        HEAT,
+        COOL,
+        PURIFY,
+        DEFROST,
+        SENTRY,
+        CHARGE_PORT,
+        OTHER
+    }
+
     record Target(BrandConfig.Brand brand, int cardId, long revision, String slot, String fingerprint,
                   String title, String lockState, ControlDirection direction, LynkWidgetIcons.Kind lynkIcon,
                   long slotGeneration) {
@@ -19,75 +38,64 @@ interface BrandAdapter {
             return slotGeneration == 0 ? key : slotGeneration + ":" + key;
         }
 
-        boolean isLynkWindow() {
-            if (!lockState.isEmpty()) return "车窗".equals(lockState) || "车窗微开".equals(lockState) || "车窗全开".equals(lockState);
-            return lynkIcon != null && "车窗".equals(lynkIcon.category);
+        String categoryLabel() {
+            return lockState.isEmpty() ? categoryLabel(lynkIcon) : lockState;
         }
 
-        boolean isLynkLock() {
-            if (!lockState.isEmpty()) return "锁".equals(lockState) || "车锁".equals(lockState);
-            return lynkIcon != null && "车锁".equals(lynkIcon.category);
+        ControlCategory category() {
+            return classifyCategory(lockState, lynkIcon);
         }
 
-        boolean isLynkTrunk() {
-            if (!lockState.isEmpty()) return "后备箱".equals(lockState);
-            return lynkIcon == LynkWidgetIcons.Kind.TRUNK;
+        boolean isCategory(ControlCategory expected) {
+            return expected != null && category() == expected;
         }
 
-        boolean isLynkClimate() {
-            return "空调".equals(lynkCategory());
+        String shortLabel() {
+            return shortLabel(categoryLabel(), direction);
         }
 
-        boolean isLynkFind() {
-            return "寻车".equals(lynkCategory());
+        static ControlCategory classifyCategory(String lockState, LynkWidgetIcons.Kind icon) {
+            String state = lockState == null ? "" : lockState;
+            if (!state.isEmpty()) {
+                return switch (state) {
+                    case "锁", "车锁" -> ControlCategory.LOCK;
+                    case "车窗", "车窗微开", "车窗全开" -> ControlCategory.WINDOW;
+                    case "后备箱" -> ControlCategory.TRUNK;
+                    case "空调" -> ControlCategory.CLIMATE;
+                    case "寻车" -> ControlCategory.FIND;
+                    case "发动机" -> ControlCategory.ENGINE;
+                    case "天窗" -> ControlCategory.SUNROOF;
+                    case "遮阳帘" -> ControlCategory.SUNSHADE;
+                    case "快速升温" -> ControlCategory.HEAT;
+                    case "快速降温" -> ControlCategory.COOL;
+                    case "净化" -> ControlCategory.PURIFY;
+                    case "除霜" -> ControlCategory.DEFROST;
+                    case "哨兵", "哨兵模式" -> ControlCategory.SENTRY;
+                    case "充电口" -> ControlCategory.CHARGE_PORT;
+                    default -> ControlCategory.OTHER;
+                };
+            }
+            if (icon == null) return ControlCategory.OTHER;
+            return switch (icon) {
+                case LOCK -> ControlCategory.LOCK;
+                case WINDOW, WINDOW_VENT, WINDOW_OPEN -> ControlCategory.WINDOW;
+                case TRUNK -> ControlCategory.TRUNK;
+                case CLIMATE -> ControlCategory.CLIMATE;
+                case FIND -> ControlCategory.FIND;
+                case ENGINE -> ControlCategory.ENGINE;
+                case SUNROOF -> ControlCategory.SUNROOF;
+                case SUNSHADE -> ControlCategory.SUNSHADE;
+                case HEAT -> ControlCategory.HEAT;
+                case COOL -> ControlCategory.COOL;
+                case PURIFY -> ControlCategory.PURIFY;
+                case DEFROST -> ControlCategory.DEFROST;
+                case SENTRY -> ControlCategory.SENTRY;
+                case CHARGE_PORT -> ControlCategory.CHARGE_PORT;
+                default -> ControlCategory.OTHER;
+            };
         }
 
-        boolean isLynkEngine() {
-            return "发动机".equals(lynkCategory());
-        }
-
-        boolean isLynkSunroof() {
-            return "天窗".equals(lynkCategory());
-        }
-
-        boolean isLynkSunshade() {
-            return "遮阳帘".equals(lynkCategory());
-        }
-
-        boolean isLynkHeat() {
-            return "快速升温".equals(lynkCategory());
-        }
-
-        boolean isLynkCool() {
-            return "快速降温".equals(lynkCategory());
-        }
-
-        boolean isLynkPurify() {
-            return "净化".equals(lynkCategory());
-        }
-
-        boolean isLynkDefrost() {
-            return "除霜".equals(lynkCategory());
-        }
-
-        boolean isLynkSentry() {
-            String category = lynkCategory();
-            return "哨兵".equals(category) || "哨兵模式".equals(category);
-        }
-
-        boolean isLynkChargePort() {
-            return "充电口".equals(lynkCategory());
-        }
-
-        String lynkShortLabel() {
-            return lynkShortLabel(lynkCategory(), direction);
-        }
-
-        String lynkCategory() {
-            return lockState.isEmpty() ? lynkCategory(lynkIcon) : lockState;
-        }
-
-        static String lynkCategory(LynkWidgetIcons.Kind icon) {
+        static String categoryLabel(LynkWidgetIcons.Kind icon) {
             if (icon == null) return "";
             return switch (icon) {
                 case WINDOW_VENT -> "车窗微开";
@@ -96,7 +104,7 @@ interface BrandAdapter {
             };
         }
 
-        static String lynkShortLabel(String category, ControlDirection direction) {
+        static String shortLabel(String category, ControlDirection direction) {
             if (category == null) return "";
             return switch (category) {
                 case "锁", "车锁" -> direction == ControlDirection.LOCK ? "上锁"
@@ -110,6 +118,80 @@ interface BrandAdapter {
                 case "空调", "发动机", "天窗", "遮阳帘", "后备箱", "寻车", "充电口", "净化", "除霜" -> category;
                 default -> "";
             };
+        }
+
+        /** @deprecated Use {@link #isCategory(ControlCategory)} with {@link ControlCategory#WINDOW}. */
+        @Deprecated
+        boolean isLynkWindow() { return isCategory(ControlCategory.WINDOW); }
+
+        /** @deprecated Use {@link #isCategory(ControlCategory)} with {@link ControlCategory#LOCK}. */
+        @Deprecated
+        boolean isLynkLock() { return isCategory(ControlCategory.LOCK); }
+
+        /** @deprecated Use {@link #isCategory(ControlCategory)} with {@link ControlCategory#TRUNK}. */
+        @Deprecated
+        boolean isLynkTrunk() { return isCategory(ControlCategory.TRUNK); }
+
+        /** @deprecated Use {@link #isCategory(ControlCategory)} with {@link ControlCategory#CLIMATE}. */
+        @Deprecated
+        boolean isLynkClimate() { return isCategory(ControlCategory.CLIMATE); }
+
+        /** @deprecated Use {@link #isCategory(ControlCategory)} with {@link ControlCategory#FIND}. */
+        @Deprecated
+        boolean isLynkFind() { return isCategory(ControlCategory.FIND); }
+
+        /** @deprecated Use {@link #isCategory(ControlCategory)} with {@link ControlCategory#ENGINE}. */
+        @Deprecated
+        boolean isLynkEngine() { return isCategory(ControlCategory.ENGINE); }
+
+        /** @deprecated Use {@link #isCategory(ControlCategory)} with {@link ControlCategory#SUNROOF}. */
+        @Deprecated
+        boolean isLynkSunroof() { return isCategory(ControlCategory.SUNROOF); }
+
+        /** @deprecated Use {@link #isCategory(ControlCategory)} with {@link ControlCategory#SUNSHADE}. */
+        @Deprecated
+        boolean isLynkSunshade() { return isCategory(ControlCategory.SUNSHADE); }
+
+        /** @deprecated Use {@link #isCategory(ControlCategory)} with {@link ControlCategory#HEAT}. */
+        @Deprecated
+        boolean isLynkHeat() { return isCategory(ControlCategory.HEAT); }
+
+        /** @deprecated Use {@link #isCategory(ControlCategory)} with {@link ControlCategory#COOL}. */
+        @Deprecated
+        boolean isLynkCool() { return isCategory(ControlCategory.COOL); }
+
+        /** @deprecated Use {@link #isCategory(ControlCategory)} with {@link ControlCategory#PURIFY}. */
+        @Deprecated
+        boolean isLynkPurify() { return isCategory(ControlCategory.PURIFY); }
+
+        /** @deprecated Use {@link #isCategory(ControlCategory)} with {@link ControlCategory#DEFROST}. */
+        @Deprecated
+        boolean isLynkDefrost() { return isCategory(ControlCategory.DEFROST); }
+
+        /** @deprecated Use {@link #isCategory(ControlCategory)} with {@link ControlCategory#SENTRY}. */
+        @Deprecated
+        boolean isLynkSentry() { return isCategory(ControlCategory.SENTRY); }
+
+        /** @deprecated Use {@link #isCategory(ControlCategory)} with {@link ControlCategory#CHARGE_PORT}. */
+        @Deprecated
+        boolean isLynkChargePort() { return isCategory(ControlCategory.CHARGE_PORT); }
+
+        /** @deprecated Use {@link #shortLabel()}. */
+        @Deprecated
+        String lynkShortLabel() { return shortLabel(); }
+
+        /** @deprecated Use {@link #categoryLabel()}. */
+        @Deprecated
+        String lynkCategory() { return categoryLabel(); }
+
+        /** @deprecated Use {@link #categoryLabel(LynkWidgetIcons.Kind)}. */
+        @Deprecated
+        static String lynkCategory(LynkWidgetIcons.Kind icon) { return categoryLabel(icon); }
+
+        /** @deprecated Use {@link #shortLabel(String, ControlDirection)}. */
+        @Deprecated
+        static String lynkShortLabel(String category, ControlDirection direction) {
+            return shortLabel(category, direction);
         }
     }
 
