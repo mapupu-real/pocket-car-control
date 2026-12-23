@@ -81,10 +81,10 @@ final class BlueOsWatchLink implements WearTransport {
     static final long MAX_STANDBY_RECONNECT_DELAY_MS = 25_000L;
     static final long RECENT_GATT_REFRESH_COOLDOWN_MS = 8_000L;
     static final long ACTIVE_GATT_REFRESH_COOLDOWN_MS = 12_000L;
-    static final long BACKGROUND_GATT_REFRESH_COOLDOWN_MS = 25_000L;
+    static final long BACKGROUND_GATT_REFRESH_COOLDOWN_MS = 120_000L;
     static final long PASSIVE_BOUND_WAKE_COOLDOWN_MS = 6_000L;
     static final long FAST_POLL_MS = 220L;
-    static final long IDLE_POLL_MS = 1_500L;
+    static final long IDLE_POLL_MS = 900L;
     static final long STANDBY_POLL_MS = 3_200L;
     static final long WATCH_STANDBY_POLL_MS = 4_800L;
     static final long STANDBY_IDLE_THRESHOLD_MS = 30_000L;
@@ -92,9 +92,10 @@ final class BlueOsWatchLink implements WearTransport {
     static final long STANDBY_ATT_TIMEOUT_MS = 14_000L;
     static final int MAX_TRANSIENT_ATT_RETRIES = 3;
     static final long ATT_BUSY_RETRY_BASE_MS = 450L;
+    static final long CHUNK_WRITE_PACING_MS = 18L;
 
     private static final String TAG = "BlueOsWatchLink";
-    private static final long FAST_WINDOW_MS = 4_500L;
+    private static final long FAST_WINDOW_MS = 8_000L;
     private static final long WAKE_COOLDOWN_MS = 1_500L;
     private static final long SERVICE_MISSING_COOLDOWN_MS = 2_500L;
 
@@ -140,6 +141,7 @@ final class BlueOsWatchLink implements WearTransport {
     private final Runnable pollTask = this::pollMailbox;
     private final Runnable attTimeoutTask = this::onAttTimeout;
     private final Runnable attRetryTask = this::drainAttQueue;
+    private final Runnable attPacingTask = this::drainAttQueue;
     private final Runnable autoRetryTask = this::connectTarget;
     private final Runnable activeScanTimeoutTask = this::onActiveConnectScanTimeout;
 
@@ -319,6 +321,10 @@ final class BlueOsWatchLink implements WearTransport {
     static long computeAttRetryDelayMs(int consecutiveFailures) {
         int step = Math.max(0, Math.min(2, consecutiveFailures - 1));
         return ATT_BUSY_RETRY_BASE_MS * (1L << step);
+    }
+
+    static long nextWritePacingDelayMs(boolean finishedWasWrite, boolean nextIsWrite) {
+        return (finishedWasWrite && nextIsWrite) ? CHUNK_WRITE_PACING_MS : 0L;
     }
 
     static long nextIdlePollDelayMs(long nowMs, long fastUntilMs, long lastTrafficMs) {
@@ -1184,7 +1190,16 @@ final class BlueOsWatchLink implements WearTransport {
                     }
                     consecutiveAttFailures = 0;
                     finished.onComplete().run();
-                    drainAttQueue();
+                    AttOp upcoming = attQueue.peekFirst();
+                    long pacingMs = nextWritePacingDelayMs(
+                            finished.kind() == OpKind.WRITE,
+                            upcoming != null && upcoming.kind() == OpKind.WRITE);
+                    if (pacingMs > 0L) {
+                        main.removeCallbacks(attPacingTask);
+                        main.postDelayed(attPacingTask, pacingMs);
+                    } else {
+                        drainAttQueue();
+                    }
                 });
             }
         };
@@ -1310,6 +1325,7 @@ final class BlueOsWatchLink implements WearTransport {
     @SuppressWarnings("deprecation")
     private void drainAttQueue() {
         main.removeCallbacks(attRetryTask);
+        main.removeCallbacks(attPacingTask);
         if (inFlight != null || attQueue.isEmpty() || !active || !connected || gatt == null || mailbox == null) return;
         AttOp next = attQueue.pollFirst();
         inFlight = next;
@@ -1381,6 +1397,7 @@ final class BlueOsWatchLink implements WearTransport {
         main.removeCallbacks(pollTask);
         main.removeCallbacks(attTimeoutTask);
         main.removeCallbacks(attRetryTask);
+        main.removeCallbacks(attPacingTask);
         cancelConnectWatchdog();
         cancelRediscoverTask();
         generation++;

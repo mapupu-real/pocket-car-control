@@ -1588,7 +1588,12 @@ public final class GarageApp extends Application {
     void send(WearTransport.Session session, String id, BandMessage.ReplyBuilder builder) {
         Boolean themeDay = nodeThemeDay.get(session);
         sendReply(session, id, () -> {
-            JSONObject response = wireState(builder.build(), themeDay);
+            JSONObject base = builder.build();
+            if (session.transport() == ModuleRegistry.Wear.BLUEOS_BLE
+                    && isBlueOsCompactConfirmReply(base)) {
+                return base;
+            }
+            JSONObject response = wireState(base, themeDay);
             if (session.transport() == ModuleRegistry.Wear.VELA) {
                 response.put("bandDisplay", bandDisplay.json()).put("autoExitSeconds", wearableAutoExitSeconds);
             } else if (session.transport() == ModuleRegistry.Wear.BLUEOS_BLE
@@ -1741,6 +1746,12 @@ public final class GarageApp extends Application {
         return hello;
     }
 
+    static boolean isBlueOsCompactConfirmReply(JSONObject reply) {
+        return reply != null
+                && "confirm".equals(reply.optString("status"))
+                && !reply.optString("token").isEmpty();
+    }
+
     static JSONObject applyBlueOsStateFields(JSONObject response, JSONObject sanitizedTheme, JSONObject bandDisplayJson)
             throws JSONException {
         response.remove("actionIcons");
@@ -1748,6 +1759,14 @@ public final class GarageApp extends Application {
         response.remove("carImageChunks");
         response.remove("noCarImage");
         response.remove("autoExitSeconds");
+        response.remove("mode");
+        response.remove("switchStateCheck");
+        response.remove("brandControls");
+        response.remove("refreshBeforePrepare");
+        if ("ready".equals(response.optString("status"))
+                && "已读取手机车况".equals(response.optString("message"))) {
+            response.remove("message");
+        }
         if (sanitizedTheme != null) response.put("theme", sanitizedTheme);
         else response.remove("theme");
         response.put("bandDisplay", bandDisplayJson);

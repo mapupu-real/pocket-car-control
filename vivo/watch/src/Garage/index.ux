@@ -479,54 +479,62 @@ export default {
     const initialShape = this.detectWatchShape()
     this._session = createWatchAppSession(
       function (state) {
-        page.isRound = state.isRound
-        page.useTwoPage = state.useTwoPage
-        page.watchPage = state.watchPage
-        page.themeArt = state.themeArt
-        page.themeDay = state.themeDay
-        page.themeIconDir = state.themeIconDir
-        page.themeSummary = state.themeSummary
-        page.followPhoneTheme = state.followPhoneTheme
-        page.activeThemeId = state.activeThemeId
-        page.activeThemeMode = state.activeThemeMode
-        page.activeThemeVariant = state.activeThemeVariant
-        page.themeScenes = state.themeScenes
-        page.carImage = state.carImage
-        page.roundCarImage = state.roundCarImage
-        page.showCarImage = state.showCarImage
-        page.showTitle = state.showTitle
-        page.textScale = state.textScale
-        page.vehicleName = state.vehicleName
-        page.connectionText = state.connectionText
-        page.connectionOnline = state.connectionOnline
-        page.heroValue = state.heroValue
-        page.heroUnit = state.heroUnit
-        page.heroCompact = state.heroCompact
-        page.motion = state.motion
-        page.motionDotColor = state.motionDotColor
-        page.energyItems = state.energyItems
-        page.updatedText = state.updatedText
-        page.refreshing = state.refreshing
-        page.slots = state.slots
-        page.slotRows = state.slotRows
-        page.emptyText = state.emptyText
-        page.holdingAction = state.holdingAction
-        page.holdProgress = state.holdProgress
-        page.confirmVisible = state.confirmVisible
-        page.confirmActionLabel = state.confirmActionLabel
-        page.confirmIcon = state.confirmIcon
-        page.confirmTitle = state.confirmTitle
-        page.confirmBody = state.confirmBody
-        page.executing = state.executing
-        page.toastText = state.toastText
-        page.settingsOpen = state.settingsOpen
-        page.themeEditorOpen = state.themeEditorOpen
-        page.hapticsEnabled = state.hapticsEnabled
-        page.longPressEnabled = state.longPressEnabled
-        page.autoExitEnabled = state.autoExitEnabled
-        page.autoExitSeconds = state.autoExitSeconds
-        page.versionText = state.versionText
-        page.diagnosticLines = state.diagnosticLines
+        const arrCache = page._arrCache || (page._arrCache = {})
+        function syncArray(key, val) {
+          const sig = JSON.stringify(val)
+          if (arrCache[key] !== sig) {
+            arrCache[key] = sig
+            page[key] = val
+          }
+        }
+        if (page.isRound !== state.isRound) page.isRound = state.isRound
+        if (page.useTwoPage !== state.useTwoPage) page.useTwoPage = state.useTwoPage
+        if (page.watchPage !== state.watchPage) page.watchPage = state.watchPage
+        if (page.themeArt !== state.themeArt) page.themeArt = state.themeArt
+        if (page.themeDay !== state.themeDay) page.themeDay = state.themeDay
+        if (page.themeIconDir !== state.themeIconDir) page.themeIconDir = state.themeIconDir
+        if (page.themeSummary !== state.themeSummary) page.themeSummary = state.themeSummary
+        if (page.followPhoneTheme !== state.followPhoneTheme) page.followPhoneTheme = state.followPhoneTheme
+        if (page.activeThemeId !== state.activeThemeId) page.activeThemeId = state.activeThemeId
+        if (page.activeThemeMode !== state.activeThemeMode) page.activeThemeMode = state.activeThemeMode
+        if (page.activeThemeVariant !== state.activeThemeVariant) page.activeThemeVariant = state.activeThemeVariant
+        syncArray('themeScenes', state.themeScenes)
+        if (page.carImage !== state.carImage) page.carImage = state.carImage
+        if (page.roundCarImage !== state.roundCarImage) page.roundCarImage = state.roundCarImage
+        if (page.showCarImage !== state.showCarImage) page.showCarImage = state.showCarImage
+        if (page.showTitle !== state.showTitle) page.showTitle = state.showTitle
+        if (page.textScale !== state.textScale) page.textScale = state.textScale
+        if (page.vehicleName !== state.vehicleName) page.vehicleName = state.vehicleName
+        if (page.connectionText !== state.connectionText) page.connectionText = state.connectionText
+        if (page.connectionOnline !== state.connectionOnline) page.connectionOnline = state.connectionOnline
+        if (page.heroValue !== state.heroValue) page.heroValue = state.heroValue
+        if (page.heroUnit !== state.heroUnit) page.heroUnit = state.heroUnit
+        if (page.heroCompact !== state.heroCompact) page.heroCompact = state.heroCompact
+        if (page.motion !== state.motion) page.motion = state.motion
+        if (page.motionDotColor !== state.motionDotColor) page.motionDotColor = state.motionDotColor
+        syncArray('energyItems', state.energyItems)
+        if (page.updatedText !== state.updatedText) page.updatedText = state.updatedText
+        if (page.refreshing !== state.refreshing) page.refreshing = state.refreshing
+        syncArray('slots', state.slots)
+        syncArray('slotRows', state.slotRows)
+        if (page.emptyText !== state.emptyText) page.emptyText = state.emptyText
+        if (page.holdingAction !== state.holdingAction) page.holdingAction = state.holdingAction
+        if (page.holdProgress !== state.holdProgress) page.holdProgress = state.holdProgress
+        if (page.confirmVisible !== state.confirmVisible) page.confirmVisible = state.confirmVisible
+        if (page.confirmActionLabel !== state.confirmActionLabel) page.confirmActionLabel = state.confirmActionLabel
+        if (page.confirmIcon !== state.confirmIcon) page.confirmIcon = state.confirmIcon
+        if (page.confirmTitle !== state.confirmTitle) page.confirmTitle = state.confirmTitle
+        if (page.confirmBody !== state.confirmBody) page.confirmBody = state.confirmBody
+        if (page.executing !== state.executing) page.executing = state.executing
+        if (page.toastText !== state.toastText) page.toastText = state.toastText
+        if (page.settingsOpen !== state.settingsOpen) page.settingsOpen = state.settingsOpen
+        if (page.themeEditorOpen !== state.themeEditorOpen) page.themeEditorOpen = state.themeEditorOpen
+        if (page.hapticsEnabled !== state.hapticsEnabled) page.hapticsEnabled = state.hapticsEnabled
+        if (page.longPressEnabled !== state.longPressEnabled) page.longPressEnabled = state.longPressEnabled
+        if (page.autoExitEnabled !== state.autoExitEnabled) page.autoExitEnabled = state.autoExitEnabled
+        if (page.autoExitSeconds !== state.autoExitSeconds) page.autoExitSeconds = state.autoExitSeconds
+        if (page.versionText !== state.versionText) page.versionText = state.versionText
+        syncArray('diagnosticLines', state.diagnosticLines)
       },
       {
         deviceType: initialShape,
