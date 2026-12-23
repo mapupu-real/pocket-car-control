@@ -94,9 +94,12 @@ final class CompanionBridge {
                                                  WearableProfile currentProfile,
                                                  WearableProfile rememberedRpkProfile) {
         if (HINT_ANDROID_WATCH.equals(wearModeHint)) {
+            if (currentProfile != null && currentProfile.isAndroidWatchApk()) {
+                return currentProfile;
+            }
             return WearableProfile.WATCH_5;
         }
-        if (HINT_VELA.equals(wearModeHint) && currentProfile == WearableProfile.WATCH_5) {
+        if (HINT_VELA.equals(wearModeHint) && currentProfile != null && currentProfile.isAndroidWatchApk()) {
             return rememberedRpkProfile;
         }
         return currentProfile;
