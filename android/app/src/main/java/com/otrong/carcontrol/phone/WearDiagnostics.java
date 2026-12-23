@@ -9,7 +9,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Pure-Java diagnostic formatting helpers for wearable connectivity troubleshooting.
+ * Pure-Java diagnostic formatting helpers for wearable connectivity and crash troubleshooting.
  */
 final class WearDiagnostics {
     private static final Pattern MAC_PATTERN = Pattern.compile("(?i)\\b([0-9a-f]{2}(?::[0-9a-f]{2}){3}):([0-9a-f]{2}:[0-9a-f]{2})\\b");
@@ -21,7 +21,7 @@ final class WearDiagnostics {
         Throwable root = error;
         while (root != null && root.getCause() != null && root.getCause() != root
                 && root.getClass() == RuntimeException.class) {
-            root = root.getCause();
+            root = error = root.getCause();
         }
         return root;
     }
@@ -136,6 +136,50 @@ final class WearDiagnostics {
         return VIN_PATTERN.matcher(maskedMac).replaceAll("[VIN_REDACTED]");
     }
 
+    static String formatWearablePeerSection(
+            WearDeviceMode mode,
+            WearVersionTracker.Snapshot wearVersion,
+            List<String> connectedNodes,
+            String themeSyncText,
+            boolean hasBlueOsTarget,
+            String blueOsStatus,
+            boolean hasZeppTarget,
+            String zeppStatus) {
+        StringBuilder out = new StringBuilder();
+        out.append("穿戴模式: ").append(mode == null ? "-" : mode.shortLabel);
+        if (wearVersion != null && !wearVersion.version().isEmpty()) {
+            out.append(" | 已上报穿戴版本: v").append(sanitizeText(wearVersion.version()))
+                    .append(" (").append(sanitizeText(wearVersion.channelLabel())).append(')');
+        } else {
+            out.append(" | 已上报穿戴版本: 暂无");
+        }
+        out.append('\n');
+        out.append("在线节点: ");
+        if (connectedNodes == null || connectedNodes.isEmpty()) {
+            out.append("无活跃节点\n");
+        } else {
+            out.append(sanitizeText(String.join(", ", connectedNodes))).append('\n');
+        }
+        if (themeSyncText != null && !themeSyncText.isBlank()) {
+            out.append("主题同步: ").append(sanitizeText(themeSyncText.trim())).append('\n');
+        }
+        if (mode != null && mode.showsBlueOsControls()) {
+            out.append("蓝河绑定: ").append(hasBlueOsTarget ? "已绑定" : "未绑定");
+            if (blueOsStatus != null && !blueOsStatus.isBlank()) {
+                out.append(" | ").append(sanitizeText(blueOsStatus.trim()));
+            }
+            out.append('\n');
+        }
+        if (mode != null && mode.showsZeppControls()) {
+            out.append("华米配对: ").append(hasZeppTarget ? "已配对" : "未配对");
+            if (zeppStatus != null && !zeppStatus.isBlank()) {
+                out.append(" | ").append(sanitizeText(zeppStatus.trim()));
+            }
+            out.append('\n');
+        }
+        return out.toString();
+    }
+
     static String formatWidgetSnapshot(
             BrandConfig brand,
             boolean hasPrimaryCard,
@@ -200,6 +244,38 @@ final class WearDiagnostics {
             List<ActionRouter.DispatchHistoryEntry> dispatches,
             List<CarProximityEngine.TransitionEntry> transitions,
             List<GarageApp.UiEvent> events) {
+        return formatSanitizedDiagnosticBundle(
+                appVersion,
+                sdkInt,
+                deviceModel,
+                environmentSummary,
+                serviceRunning,
+                linkStatus,
+                canAuthorize,
+                authorizing,
+                "",
+                widgetSnapshot,
+                dispatches,
+                transitions,
+                events,
+                "");
+    }
+
+    static String formatSanitizedDiagnosticBundle(
+            String appVersion,
+            int sdkInt,
+            String deviceModel,
+            String environmentSummary,
+            boolean serviceRunning,
+            String linkStatus,
+            boolean canAuthorize,
+            boolean authorizing,
+            String wearPeerSection,
+            String widgetSnapshot,
+            List<ActionRouter.DispatchHistoryEntry> dispatches,
+            List<CarProximityEngine.TransitionEntry> transitions,
+            List<GarageApp.UiEvent> events,
+            String crashSection) {
         StringBuilder out = new StringBuilder();
         out.append("口袋车控脱敏诊断包\n");
         out.append("伴侣版本: ").append(appVersion).append('\n');
@@ -212,8 +288,18 @@ final class WearDiagnostics {
                 .append(" | 可授权: ").append(canAuthorize)
                 .append(" | 授权等待中: ").append(authorizing).append('\n');
 
+        if (wearPeerSection != null && !wearPeerSection.isEmpty()) {
+            out.append("--- 穿戴跨端连接与版本明细 ---\n");
+            out.append(wearPeerSection);
+        }
+
         out.append("--- 品牌与小组件脱敏快照 ---\n");
         out.append(widgetSnapshot == null || widgetSnapshot.isEmpty() ? "暂无\n" : widgetSnapshot);
+
+        if (crashSection != null && !crashSection.isEmpty()) {
+            out.append("--- 最近 7 天脱敏闪退留存 ---\n");
+            out.append(crashSection);
+        }
 
         SimpleDateFormat time = new SimpleDateFormat("HH:mm:ss", Locale.getDefault());
         out.append("--- 最近 ActionRouter 派发（最多 20 条） ---\n");

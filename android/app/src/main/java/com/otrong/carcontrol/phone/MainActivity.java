@@ -120,6 +120,7 @@ public final class MainActivity extends Activity {
     private Button cockpitModeOfficialBtn;
     private TextView cockpitAutoRevealTag;
     private Button lynkSample;
+    private TextView officialUpgradeBanner;
     private LinearLayout setupPanel;
     private TextView vehicleNameText;
     private TextView homeBrand;
@@ -686,6 +687,18 @@ public final class MainActivity extends Activity {
         pendingConfirmationBanner.setVisibility(View.GONE);
         add(screen, pendingConfirmationBanner, 8);
 
+        officialUpgradeBanner = text("", 13, INK, true);
+        officialUpgradeBanner.setPadding(dp(14), dp(10), dp(14), dp(10));
+        themeStyles.bind(officialUpgradeBanner, (view, palette) -> {
+            int bg = palette == ThemeStyles.DAY ? 0xffffe0b3 : 0xff492810;
+            int fg = palette == ThemeStyles.DAY ? 0xff8d4b13 : 0xffffbd69;
+            view.setBackground(rounded(bg, 12));
+            ((TextView) view).setTextColor(fg);
+        });
+        officialUpgradeBanner.setOnClickListener(view -> showOfficialUpgradeAlertDialog());
+        officialUpgradeBanner.setVisibility(View.GONE);
+        add(screen, officialUpgradeBanner, 8);
+
         lynkSample = button("查看领克卡片采样", this::showLynkSample);
         lynkSample.setVisibility(View.GONE);
         add(screen, lynkSample, 6);
@@ -895,6 +908,7 @@ public final class MainActivity extends Activity {
             voiceSection.updateMiHomeCopyPage(null, Map.of());
             phoneConfirmation.setVisibility(View.GONE);
             pendingConfirmationBanner.setVisibility(View.GONE);
+            if (officialUpgradeBanner != null) officialUpgradeBanner.setVisibility(View.GONE);
             boolean hasProvider = app.widgets != null && app.widgets.probe();
             String missingProviderHint = "请先安装并登录" + app.brand.appName + " App。";
             if (!hasProvider && app.brand.external() && app.brand.pack != null) {
@@ -937,6 +951,40 @@ public final class MainActivity extends Activity {
         if (!statusOverride.isEmpty()) {
             mappingStatus.setText(statusOverride);
         }
+        updateOfficialUpgradeBanner();
+    }
+
+    private void updateOfficialUpgradeBanner() {
+        if (officialUpgradeBanner == null) return;
+        OfficialAppUpgradeDetector.UpgradeAlert alert = app.activeOfficialUpgradeAlert();
+        if (alert == null || !alert.brandId().equals(app.brand.id)) {
+            officialUpgradeBanner.setVisibility(View.GONE);
+            return;
+        }
+        officialUpgradeBanner.setText(alert.bannerText());
+        officialUpgradeBanner.setVisibility(View.VISIBLE);
+    }
+
+    private void showOfficialUpgradeAlertDialog() {
+        OfficialAppUpgradeDetector.UpgradeAlert alert = app.activeOfficialUpgradeAlert();
+        if (alert == null) return;
+        dialogs.builder()
+                .setTitle("官方 App 升级兼容提示")
+                .setMessage(alert.logDetail()
+                        + "\n\n建议先点「打开官方 App」确认登录态并刷新桌面小组件；若卡片仍无法解析，可点「导出适配快照」协助快速适配新版布局。")
+                .setPositiveButton("导出适配快照", (d, w) -> {
+                    if (probeSandbox != null) probeSandbox.openActiveBrandSnapshot();
+                })
+                .setNeutralButton("打开" + alert.appName(), (d, w) -> {
+                    if (!OfficialAppUpgradeDetector.launchOfficialApp(this, app.brand.packageName)) {
+                        toast("未找到可打开的" + alert.appName());
+                    }
+                })
+                .setNegativeButton("不再提示此版本", (d, w) -> {
+                    app.dismissOfficialUpgradeAlert(alert);
+                    updateOfficialUpgradeBanner();
+                })
+                .show();
     }
 
     private void updateReadOnlyStatus() {
