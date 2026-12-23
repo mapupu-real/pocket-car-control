@@ -10,7 +10,9 @@ import android.content.SharedPreferences;
 import android.os.Build;
 
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /** Owner-confirmed card and vehicle address for single-car monitoring. */
@@ -28,6 +30,7 @@ final class GalaxyProximity {
     private static final String PREFER_NOTIFICATION = "galaxyProximity.preferNotification";
     private static final String WAKE_OFFICIAL = "galaxyProximity.sharedWakeOfficial";
     private static final String LEGACY_WAKE_OFFICIAL = "galaxyProximity.wakeOfficial";
+    static final String WAKE_OFFICIAL_USER_SET = "galaxyProximity.wakeOfficialUserSet";
     private static final String POCKET_UNLOCK = "galaxyProximity.pocketUnlock";
     private static final String MONITORING = "galaxyProximity.monitoring";
     private static final String NOTICE_DISMISSED = "galaxyProximity.noticeDismissed";
@@ -70,6 +73,8 @@ final class GalaxyProximity {
     private long nextReturnNoticeCheck;
     private long autoConfirmWaitSince = -1L;
     private KeyAddressObservation nameObservation;
+    private Set<String> disconnectedGattBaseline = Set.of();
+    private boolean hasDisconnectedGattBaseline;
     private long session;
     private long revision;
     private String status = "";
@@ -214,13 +219,28 @@ final class GalaxyProximity {
     }
 
     boolean officialWakeEnabled() {
-        return GalaxyUnlockProfiles.sharedOfficialWake(prefs, prefs, WAKE_OFFICIAL, LEGACY_WAKE_OFFICIAL);
+        return resolveOfficialWakeEnabled(prefs, savedDeviceName());
+    }
+
+    static boolean resolveOfficialWakeEnabled(SharedPreferences settings, String savedName) {
+        if (settings == null) return false;
+        if (settings.getBoolean(WAKE_OFFICIAL_USER_SET, false)) {
+            return settings.getBoolean(WAKE_OFFICIAL, false);
+        }
+        if (settings.getBoolean(WAKE_OFFICIAL, false)) {
+            return true;
+        }
+        if (GalaxyKeyPeer.isGenericGeelyAutoName(savedName)) {
+            return true;
+        }
+        return GalaxyUnlockProfiles.sharedOfficialWake(settings, settings, WAKE_OFFICIAL, LEGACY_WAKE_OFFICIAL);
     }
 
     void setOfficialWakeEnabled(boolean enabled) {
-        if (binding == null || officialWakeEnabled() == enabled) return;
-        prefs.edit().putBoolean(WAKE_OFFICIAL, enabled).apply();
-        recheckMonitoring();
+        if (binding == null) return;
+        boolean changed = officialWakeEnabled() != enabled || !prefs.getBoolean(WAKE_OFFICIAL_USER_SET, false);
+        prefs.edit().putBoolean(WAKE_OFFICIAL, enabled).putBoolean(WAKE_OFFICIAL_USER_SET, true).apply();
+        if (changed) recheckMonitoring();
     }
 
     boolean canUseOfficialNotifications() {
@@ -288,7 +308,8 @@ final class GalaxyProximity {
                 && matchesCardSignature(selected)
                 && hasUniqueConnectedVehicle(selected);
         boolean rotatedSameVehicle = addresses.contains(selected.address())
-                && GalaxyKeyPeer.Names.GALAXY.isFullName(savedDeviceName())
+                && GalaxyKeyPeer.hasRotatableGalaxyName(savedDeviceName())
+                && matchesCardSignature(selected)
                 && hasUniqueConnectedVehicle(selected);
         if (officialPeer || officialReadyUniqueVehicle || rotatedSameVehicle) rememberReturnPeer(selected.address());
         return officialPeer || officialReadyUniqueVehicle || rotatedSameVehicle;
@@ -336,6 +357,69 @@ final class GalaxyProximity {
     record AddressDecision(AddressCheck check, GalaxyKeyPeer activatedPeer, boolean independentlyReviewed,
                            KeyAddressObservation nextObservation, long nextWaitSince) {}
 
+    static Set<String> snapshotLeAddresses(CarKeyConnections snapshot) {
+        if (snapshot == null || snapshot.peers() == null || snapshot.peers().isEmpty()) return Set.of();
+        Set<String> out = new LinkedHashSet<>();
+        for (GalaxyKeyPeer peer : snapshot.peers()) {
+            if (peer != null && peer.lowEnergy() && GalaxyKeyAddresses.isValidAddress(peer.address())) {
+                out.add(peer.address());
+            }
+        }
+        return Set.copyOf(out);
+    }
+
+    static GalaxyKeyPeer uniqueNewLePeerFromBaseline(CarKeyConnections snapshot, Set<String> baseline,
+                                                     String excludedSelectedAddress) {
+        if (snapshot == null || snapshot.state() != CarKeyConnections.State.READY || snapshot.peers() == null) {
+            return null;
+        }
+        GalaxyKeyPeer unique = null;
+        Set<String> seen = new LinkedHashSet<>();
+        for (GalaxyKeyPeer peer : snapshot.peers()) {
+            if (peer == null || !peer.lowEnergy() || !GalaxyKeyAddresses.isValidAddress(peer.address())) continue;
+            if (excludedSelectedAddress != null && excludedSelectedAddress.equalsIgnoreCase(peer.address())) continue;
+            if (baseline != null && baseline.contains(peer.address())) continue;
+            if (seen.add(peer.address())) {
+                if (unique != null) return null;
+                unique = peer;
+            }
+        }
+        return unique;
+    }
+
+    private boolean updateGattBaselineAndCheckDelta(Binding selected, CarKeyConnections snapshot,
+                                                    String savedName, boolean officialReady) {
+        if (selected == null || snapshot == null) return false;
+        if (snapshot.state() != CarKeyConnections.State.READY
+                && snapshot.state() != CarKeyConnections.State.NO_GATT_CONNECTION) {
+            return false;
+        }
+        boolean selectedOnline = snapshot.includes(selected.address()) || hasConnectedKey(selected.address());
+        if (selectedOnline) {
+            disconnectedGattBaseline = Set.of();
+            hasDisconnectedGattBaseline = false;
+            return false;
+        }
+        CarKeyConnections.Candidate live = snapshot.candidate(GalaxyKeyPeer.Names.GALAXY);
+        if (live.state() == CarKeyConnections.State.MULTIPLE_VEHICLES) {
+            return false;
+        }
+        if (snapshot.state() == CarKeyConnections.State.NO_GATT_CONNECTION
+                || (live.peer() == null && !officialReady)) {
+            disconnectedGattBaseline = snapshotLeAddresses(snapshot);
+            hasDisconnectedGattBaseline = true;
+            return false;
+        }
+        if (!hasDisconnectedGattBaseline) return false;
+        if (live.peer() != null) {
+            return !disconnectedGattBaseline.contains(live.peer().address())
+                    && GalaxyKeyPeer.isGenericGeelyAutoName(live.peer().name())
+                    && (savedName == null || savedName.isBlank() || GalaxyKeyPeer.isGenericGeelyAutoName(savedName));
+        }
+        GalaxyKeyPeer uniqueNewLe = uniqueNewLePeerFromBaseline(snapshot, disconnectedGattBaseline, selected.address());
+        return officialReady && uniqueNewLe != null && !GalaxyKeyPeer.namesConflict(savedName, uniqueNewLe.name());
+    }
+
     /** A foreground review or an eligible monitoring tick can check actual system connections. */
     AddressCheck checkConnectedAddress(Binding selected, long now, boolean preferNotification,
                                        String advertisedNamedAddress) {
@@ -345,6 +429,9 @@ final class GalaxyProximity {
         boolean authorizedCard = matchesAuthorizedCard(selected);
         CarKeyConnections snapshot = authorizedCard ? connections.get() : null;
         boolean officialReady = app.voiceListenerConnected() && app.galaxyKeyNotifications.ready();
+        String savedName = savedDeviceName();
+        boolean gattDeltaNewPeer = updateGattBaselineAndCheckDelta(selected, snapshot, savedName, officialReady);
+        Set<String> baselineSnapshot = hasDisconnectedGattBaseline ? disconnectedGattBaseline : null;
         long wallNow = System.currentTimeMillis();
         AddressDecision decision = evaluateConnectedAddress(
                 selected,
@@ -352,7 +439,7 @@ final class GalaxyProximity {
                 authorizedCard ? cardSignatureState(selected) : SignatureState.CHANGED,
                 snapshot,
                 addresses,
-                savedDeviceName(),
+                savedName,
                 now,
                 advertisedNamedAddress == null ? "" : advertisedNamedAddress,
                 addr -> app.voiceListenerConnected() && app.galaxyKeyNotifications.identifies(addr, wallNow),
@@ -361,7 +448,9 @@ final class GalaxyProximity {
                 () -> hasSystemBond(selected.address()),
                 this::hasConnectedKey,
                 previousName,
-                previousWaitSince);
+                previousWaitSince,
+                gattDeltaNewPeer,
+                baselineSnapshot);
         nameObservation = decision.nextObservation();
         autoConfirmWaitSince = decision.nextWaitSince();
         if (decision.activatedPeer() != null) {
@@ -386,6 +475,31 @@ final class GalaxyProximity {
             java.util.function.Predicate<String> hasConnectedKey,
             KeyAddressObservation previousName,
             long previousWaitSince) {
+        return evaluateConnectedAddress(
+                selected, authorizedCard, cardSignature, snapshot, confirmedAddresses,
+                savedName, now, advertisedNamedAddress, officialConfirmsAddress, officialKeyReady,
+                phoneVisible, hasSystemBondOnSelected, hasConnectedKey, previousName, previousWaitSince,
+                false, null);
+    }
+
+    static AddressDecision evaluateConnectedAddress(
+            Binding selected,
+            boolean authorizedCard,
+            SignatureState cardSignature,
+            CarKeyConnections snapshot,
+            GalaxyKeyAddresses confirmedAddresses,
+            String savedName,
+            long now,
+            String advertisedNamedAddress,
+            java.util.function.Predicate<String> officialConfirmsAddress,
+            boolean officialKeyReady,
+            boolean phoneVisible,
+            java.util.function.BooleanSupplier hasSystemBondOnSelected,
+            java.util.function.Predicate<String> hasConnectedKey,
+            KeyAddressObservation previousName,
+            long previousWaitSince,
+            boolean gattDeltaNewAutoPeer,
+            Set<String> disconnectedGattBaseline) {
         if (!authorizedCard || selected == null) {
             return new AddressDecision(new AddressCheck("车辆授权已变化，请重新核对绑定"), null, false, null, -1L);
         }
@@ -409,6 +523,14 @@ final class GalaxyProximity {
         String advertised = advertisedNamedAddress == null ? "" : advertisedNamedAddress;
         peer = resolveConnectedAdvertisedPeer(snapshot, peer, selected.address(), savedName,
                 advertised, hasConnectedKey);
+        if (peer == null && officialKeyReady && disconnectedGattBaseline != null) {
+            GalaxyKeyPeer deltaLe = uniqueNewLePeerFromBaseline(snapshot, disconnectedGattBaseline, selected.address());
+            if (deltaLe != null && !GalaxyKeyPeer.namesConflict(savedName, deltaLe.name())) {
+                String fallbackName = !deltaLe.name().isEmpty() ? deltaLe.name()
+                        : (savedName == null ? "" : savedName.trim());
+                peer = new GalaxyKeyPeer(deltaLe.address(), fallbackName, true);
+            }
+        }
         if (peer == null) {
             String waitDetail = snapshot.state() == CarKeyConnections.State.NO_GATT_CONNECTION
                     ? "等待绑定车机重新连接" : "等待绑定车机连接";
@@ -426,10 +548,13 @@ final class GalaxyProximity {
         boolean knownAddress = confirmedAddresses != null
                 && confirmedAddresses.canRestore(peer, savedName, officialConfirms);
         boolean sameName = peer.matchesFullVehicleName(savedName);
-        // Once the official Galaxy App connects to the car's single BLE peripheral slot, the car stops
-        // BLE advertising ("扫描暂无回调"), and Galaxy's persistent key notification omits EXTRA_DEVICE.
-        // Do not deadlock verified addresses, exact same-named vehicle keys, or official-key-ready unique connections.
-        boolean canAutoRestore = knownAddress || officialConfirms || sameName || officialKeyReady;
+        boolean compatibleGenericAuto = GalaxyKeyPeer.isGenericGeelyAutoName(peer.name())
+                && (savedName == null || savedName.isBlank() || GalaxyKeyPeer.isGenericGeelyAutoName(savedName));
+        boolean verifiedGenericAutoRotation = compatibleGenericAuto
+                && !hasSystemBondOnSelected.getAsBoolean()
+                && (matchesVehicleBeacon || gattDeltaNewAutoPeer);
+        boolean canAutoRestore = knownAddress || officialConfirms || sameName || officialKeyReady
+                || verifiedGenericAutoRotation;
         if (!canAutoRestore) {
             if (!matchesVehicleBeacon) {
                 long waitSince = (previousWaitSince < 0L || now < previousWaitSince) ? now : previousWaitSince;
@@ -467,7 +592,9 @@ final class GalaxyProximity {
         if (!knownAddress && !officialConfirms) {
             KeyAddressObservation sampled = KeyAddressObservation.sample(previousName, peer.address(), now);
             if (!sampled.stable(now)) {
-                String recheckDetail = sameName ? "正在复核同名车机的连接" : "正在结合官方钥匙复核车机连接";
+                String recheckDetail = sameName ? "正在复核同名车机的连接"
+                        : officialKeyReady ? "正在结合官方钥匙复核车机连接"
+                        : "正在复核同车新蓝牙地址连接";
                 return new AddressDecision(
                         new AddressCheck(recheckDetail, GalaxyKeyAcl.GattState.ABSENT, "", true),
                         null, false, sampled, -1L);
@@ -475,11 +602,12 @@ final class GalaxyProximity {
         }
         String updatedDetail = (knownAddress || officialConfirms) ? "已切换到核实的同车地址"
                 : sameName ? "已按同名车机更新地址"
-                : "已结合官方钥匙就绪更新车机地址";
+                : officialKeyReady ? "已结合官方钥匙就绪更新车机地址"
+                : "已按同车蓝牙连接更新地址";
         return new AddressDecision(
                 new AddressCheck(updatedDetail, GalaxyKeyAcl.GattState.PRESENT),
                 peer,
-                officialConfirms || officialKeyReady,
+                officialConfirms || officialKeyReady || verifiedGenericAutoRotation,
                 null,
                 -1L);
     }
@@ -492,17 +620,25 @@ final class GalaxyProximity {
                 || selectedAddress.equalsIgnoreCase(advertisedNamedAddress)) {
             return recognized;
         }
-        if (!GalaxyKeyPeer.Names.GALAXY.isFullName(savedName)) return recognized;
+        if (!GalaxyKeyPeer.hasRotatableGalaxyName(savedName)) return recognized;
+        String promotedName = savedName.trim();
         if (recognized != null) {
             if (!recognized.address().equalsIgnoreCase(advertisedNamedAddress)
-                    || recognized.matchesFullVehicleName(savedName)
-                    || GalaxyKeyPeer.namesConflict(savedName, recognized.name())) {
+                    || recognized.matchesFullVehicleName(promotedName)
+                    || GalaxyKeyPeer.namesConflict(promotedName, recognized.name())) {
                 return recognized;
             }
-            return new GalaxyKeyPeer(recognized.address(), savedName, true);
+            if (GalaxyKeyPeer.isGenericGeelyAutoName(promotedName)
+                    && GalaxyKeyPeer.isGenericGeelyAutoName(recognized.name())) {
+                return recognized;
+            }
+            return new GalaxyKeyPeer(recognized.address(), promotedName, true);
         }
-        if (!snapshot.includes(advertisedNamedAddress) && !hasConnectedKey.test(advertisedNamedAddress)) return null;
-        return new GalaxyKeyPeer(advertisedNamedAddress, savedName, true);
+        if ((snapshot == null || !snapshot.includes(advertisedNamedAddress))
+                && !hasConnectedKey.test(advertisedNamedAddress)) {
+            return null;
+        }
+        return new GalaxyKeyPeer(advertisedNamedAddress, promotedName, true);
     }
 
     @SuppressLint("MissingPermission")
@@ -522,6 +658,8 @@ final class GalaxyProximity {
     private void activateAddress(GalaxyKeyPeer peer, boolean independentlyReviewed) {
         clearAddressObservation();
         autoConfirmWaitSince = -1L;
+        disconnectedGattBaseline = Set.of();
+        hasDisconnectedGattBaseline = false;
         nextReturnNoticeCheck = 0L;
         signal = null;
         addresses = new GalaxyKeyAddresses(peer.address(), addresses.encode());
@@ -586,10 +724,12 @@ final class GalaxyProximity {
         addresses = new GalaxyKeyAddresses(address, "");
         reviewedReturnPeers = addresses;
         status = "";
+        boolean defaultWake = GalaxyKeyPeer.isGenericGeelyAutoName(candidate.peer().name());
         prefs.edit().putInt(CARD, card.id).putString(SIGNATURE, signature).putString(DEVICE, address)
                 .putString(DEVICE_NAME, candidate.peer().name()).putString(CONFIRMED_ADDRESSES, addresses.encode())
                 .putString(REVIEWED_RETURN_PEERS, reviewedReturnPeers.encode())
-                .putBoolean(UNLOCK, false).putBoolean(LOCK, false).putBoolean(WAKE_OFFICIAL, false)
+                .putBoolean(UNLOCK, false).putBoolean(LOCK, false).putBoolean(WAKE_OFFICIAL, defaultWake)
+                .remove(WAKE_OFFICIAL_USER_SET)
                 .putBoolean(NEAR_QUICK_NOTICE, false).remove(NOTICE_DISMISSED)
                 .remove(POCKET_UNLOCK).apply();
         unlockProfiles().clearPocketUnlock();
@@ -634,7 +774,9 @@ final class GalaxyProximity {
                 .putString(CAR_AUDIO_ADDRESS, mapped.carAudioAddress())
                 .putString(CAR_AUDIO_NAME, mapped.carAudioName());
         if (!sameVehicle) {
-            editor.putBoolean(UNLOCK, false).putBoolean(LOCK, false).putBoolean(WAKE_OFFICIAL, false)
+            boolean defaultWake = GalaxyKeyPeer.isGenericGeelyAutoName(mapped.deviceName());
+            editor.putBoolean(UNLOCK, false).putBoolean(LOCK, false).putBoolean(WAKE_OFFICIAL, defaultWake)
+                    .remove(WAKE_OFFICIAL_USER_SET)
                     .putBoolean(NEAR_QUICK_NOTICE, false).remove(NOTICE_DISMISSED)
                     .remove(POCKET_UNLOCK);
         }
@@ -823,7 +965,7 @@ final class GalaxyProximity {
         new GalaxyWashMode(prefs).clear();
         prefs.edit().remove(CARD).remove(SIGNATURE).remove(DEVICE).remove(DEVICE_NAME).remove(CONFIRMED_ADDRESSES).remove(REVIEWED_RETURN_PEERS)
                 .remove(CAR_AUDIO_ADDRESS).remove(CAR_AUDIO_NAME)
-                .remove(UNLOCK).remove(LOCK).remove(WAKE_OFFICIAL).remove(LEGACY_WAKE_OFFICIAL)
+                .remove(UNLOCK).remove(LOCK).remove(WAKE_OFFICIAL).remove(LEGACY_WAKE_OFFICIAL).remove(WAKE_OFFICIAL_USER_SET)
                 .remove(NEAR_QUICK_NOTICE).remove(NOTICE_DISMISSED)
                 .remove(GalaxyUnlockProfiles.LEGACY_DEFAULT_WAKE).remove(POCKET_UNLOCK).remove(MONITORING).apply();
         (profiles == null ? new GalaxyUnlockProfiles(prefs) : profiles).clearPocketUnlock();

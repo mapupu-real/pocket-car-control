@@ -83,6 +83,20 @@ final class ReconnectVisit {
         return moved;
     }
 
+    /** Captures an active or offline departure across automatic RPA MAC rotation before engine reset. */
+    AddressChange snapshotForMigration(String newAddress) {
+        if (newAddress == null || newAddress.isEmpty()) return null;
+        var base = offline != null ? offline : far;
+        if (base == null) return null;
+        boolean same = base.address().equalsIgnoreCase(newAddress);
+        int nextRotations = same ? base.rotationCount() : base.rotationCount() + 1;
+        if (nextRotations > MAX_ADDRESS_ROTATIONS) return null;
+        return new AddressChange(
+                new Departure(newAddress, base.plan(), base.selectionRevision(), nextRotations),
+                same ? requestStartedAt : -1L,
+                same ? transientGaps : 0);
+    }
+
     void restore(AddressChange change, long selectionRevision) {
         clear();
         if (change == null || change.departure().selectionRevision() != selectionRevision) return;

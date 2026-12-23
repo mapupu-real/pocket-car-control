@@ -149,6 +149,15 @@ final class GenericKeyBroadcast {
                 if (at <= 0L || at > callbackElapsed) at = callbackElapsed;
                 if (timestamp > 0L && !scanTimestamps.newTimestamp(seenAddress, timestamp)) return;
 
+                if (liveProfile.isGenericGeelyAutoRule() && !liveProfile.isKnownKeyAddress(seenAddress)) {
+                    if (result.getRssi() >= GalaxyKeyWakePolicy.GENERIC_AUTO_WAKE_DBM && result.getRssi() < 0) {
+                        accepted(at);
+                        key.onUnverifiedGenericAutoDiscovery(run, result, callbackElapsed);
+                    }
+                    return;
+                }
+
+                key.maybeWakeOfficialGeelyApp(run, result, false, callbackElapsed);
                 key.maybeLearnBroadcastObservation(run, seenAddress, parsed.firstServiceUuid(), parsed.firstManufacturerId());
                 samples.accept(new CarTransport.Sample(seenAddress, result.getRssi(), at, callbackElapsed, "ble_scan"));
             }

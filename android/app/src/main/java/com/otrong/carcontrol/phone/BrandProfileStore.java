@@ -65,6 +65,7 @@ final class BrandProfileStore {
             new PrefKey("galaxyProximity.preferNotification", KeyType.BOOLEAN),
             new PrefKey("galaxyProximity.sharedWakeOfficial", KeyType.BOOLEAN),
             new PrefKey("galaxyProximity.wakeOfficial", KeyType.BOOLEAN),
+            new PrefKey(GalaxyProximity.WAKE_OFFICIAL_USER_SET, KeyType.BOOLEAN),
             new PrefKey("galaxyProximity.pocketUnlock", KeyType.INT),
             new PrefKey("galaxyProximity.noticeDismissed", KeyType.BOOLEAN),
             new PrefKey("galaxyProximity.nearQuickNotice", KeyType.BOOLEAN),

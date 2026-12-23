@@ -209,8 +209,15 @@ final class BleCarTransport implements CarTransport {
 
     static List<ScanFilter> scanFilters(String address, String reconnectName) {
         var bound = new ScanFilter.Builder().setDeviceAddress(address).build();
-        return reconnectName.isEmpty() ? List.of(bound)
-                : List.of(bound, new ScanFilter.Builder().setDeviceName(reconnectName).build());
+        if (reconnectName == null || reconnectName.isBlank()) return List.of(bound);
+        String trimmed = reconnectName.trim();
+        if (GalaxyKeyPeer.isGenericGeelyAutoName(trimmed)) {
+            return List.of(
+                    bound,
+                    new ScanFilter.Builder().setDeviceName("GeelyAuto").build(),
+                    new ScanFilter.Builder().setDeviceName("Geely_Auto").build());
+        }
+        return List.of(bound, new ScanFilter.Builder().setDeviceName(trimmed).build());
     }
 
     /**
@@ -223,14 +230,17 @@ final class BleCarTransport implements CarTransport {
         String trimmedName = reconnectName.trim();
         List<ScanFilter> filters = new ArrayList<>();
         filters.add(bound);
+        if (GalaxyKeyPeer.isGenericGeelyAutoName(trimmedName)) {
+            // Starwish / Panda alternate between Geely_Auto (BLE advertisement) and GeelyAuto (GATT).
+            // Always keep both spellings active even under hardware filter fallback (only 3 rules total).
+            filters.add(new ScanFilter.Builder().setDeviceName("GeelyAuto").build());
+            filters.add(new ScanFilter.Builder().setDeviceName("Geely_Auto").build());
+            return List.copyOf(filters);
+        }
         filters.add(new ScanFilter.Builder().setDeviceName(trimmedName).build());
         if (!extendedFilters) return List.copyOf(filters);
-        if (!"GeelyAuto".equalsIgnoreCase(trimmedName)) {
-            filters.add(new ScanFilter.Builder().setDeviceName("GeelyAuto").build());
-        }
-        if (!"Geely_Auto".equalsIgnoreCase(trimmedName)) {
-            filters.add(new ScanFilter.Builder().setDeviceName("Geely_Auto").build());
-        }
+        filters.add(new ScanFilter.Builder().setDeviceName("GeelyAuto").build());
+        filters.add(new ScanFilter.Builder().setDeviceName("Geely_Auto").build());
         byte[] data = galaxyManufacturerTailData(trimmedName);
         if (data != null) {
             byte[] mask = galaxyManufacturerTailMask();
@@ -323,7 +333,7 @@ final class BleCarTransport implements CarTransport {
             try {
                 scanner.stopScan(old);
             } catch (SecurityException | IllegalStateException unavailable) {
-                // Revocation and Bluetooth shutdown also end the scan in the system.
+                // Revoking permissions or turning off Bluetooth ends the scan too.
             }
         }
         scanner = null;

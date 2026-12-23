@@ -4,6 +4,8 @@ package com.otrong.carcontrol.phone;
 final class GalaxyKeyWakePolicy {
     static final int NORMAL_WAKE_DBM = -95;
     static final int LONG_ABSENCE_WAKE_DBM = -102;
+    /** Rejects far-field neighbor Geely_Auto / GeelyAuto interference lacking VIN tail bytes. */
+    static final int GENERIC_AUTO_WAKE_DBM = -85;
     static final long LONG_ABSENCE_MS = 5 * 60 * 1000L;
     static final long MIN_RETRY_GAP_MS = 5_000L;
     static final long FAILURE_COOLDOWN_MS = 60_000L;
@@ -38,6 +40,14 @@ final class GalaxyKeyWakePolicy {
                                       long lastWakeAttemptAtMs, long nowMs) {
         if (officialConnected || aclConnected) return false;
         if (rssi <= -127 || rssi >= 0 || rssi < wakeThresholdDbm(lastVehicleActivityAtMs, nowMs)) return false;
+        return lastWakeAttemptAtMs <= 0L || nowMs < lastWakeAttemptAtMs
+                || nowMs - lastWakeAttemptAtMs >= MIN_RETRY_GAP_MS;
+    }
+
+    static boolean shouldWakeOnGenericAutoBeacon(boolean officialConnected, boolean aclConnected,
+                                                 int rssi, long lastWakeAttemptAtMs, long nowMs) {
+        if (officialConnected || aclConnected) return false;
+        if (rssi < GENERIC_AUTO_WAKE_DBM || rssi >= 0) return false;
         return lastWakeAttemptAtMs <= 0L || nowMs < lastWakeAttemptAtMs
                 || nowMs - lastWakeAttemptAtMs >= MIN_RETRY_GAP_MS;
     }

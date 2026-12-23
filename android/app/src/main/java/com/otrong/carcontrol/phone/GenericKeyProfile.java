@@ -126,6 +126,14 @@ record GenericKeyProfile(
         return matchMode != MatchMode.ADDRESS_ONLY && keyName.length() >= 2;
     }
 
+    /**
+     * Starwish / Panda models share {@code Geely_Auto} / {@code GeelyAuto} across all cars without
+     * a VIN suffix, so unverified new-MAC advertisements are discovery hints only until GATT connects.
+     */
+    boolean isGenericGeelyAutoRule() {
+        return matchMode == MatchMode.EXACT_NAME && GalaxyKeyPeer.isGenericGeelyAutoName(keyName);
+    }
+
     boolean hasCarAudio() {
         return !carAudioAddress.isEmpty();
     }
@@ -156,7 +164,9 @@ record GenericKeyProfile(
         String clean = sanitizeLabel(candidateName);
         if (clean.isEmpty()) return false;
         return switch (matchMode) {
-            case EXACT_NAME -> clean.equalsIgnoreCase(keyName);
+            case EXACT_NAME -> clean.equalsIgnoreCase(keyName)
+                    || (GalaxyKeyPeer.isGenericGeelyAutoName(keyName)
+                            && GalaxyKeyPeer.isGenericGeelyAutoName(clean));
             case NAME_PREFIX -> clean.length() >= keyName.length()
                     && clean.regionMatches(true, 0, keyName, 0, keyName.length());
             case ADDRESS_ONLY -> false;
@@ -185,10 +195,11 @@ record GenericKeyProfile(
 
     GenericKeyProfile withLearnedObservation(String seenAddress, String seenServiceUuid, int seenManufacturerId) {
         String normAddr = normalizeMac(seenAddress);
-        String nextPrimary = address.isEmpty() ? normAddr : address;
+        String nextPrimary = (!normAddr.isEmpty() && (address.isEmpty() || (hasNameRule() && !isGenericGeelyAutoRule())))
+                ? normAddr : address;
         Set<String> merged = new LinkedHashSet<>();
-        if (!normAddr.isEmpty()) merged.add(normAddr);
         if (!nextPrimary.isEmpty()) merged.add(nextPrimary);
+        if (!normAddr.isEmpty()) merged.add(normAddr);
         merged.addAll(knownKeyAddresses());
         List<String> capped = new ArrayList<>(merged);
         if (capped.size() > MAX_CONFIRMED_ADDRESSES) {
@@ -203,6 +214,28 @@ record GenericKeyProfile(
                 matchMode,
                 nextUuid,
                 nextMfg,
+                String.join(",", capped),
+                carAudioAddress,
+                carAudioName);
+    }
+
+    /** Promotes a verified live GATT connection address to the primary active address across MAC rotations. */
+    GenericKeyProfile withVerifiedConnectedAddress(String connectedAddress) {
+        String normAddr = normalizeMac(connectedAddress);
+        if (normAddr.isEmpty()) return this;
+        Set<String> merged = new LinkedHashSet<>();
+        merged.add(normAddr);
+        merged.addAll(knownKeyAddresses());
+        List<String> capped = new ArrayList<>(merged);
+        if (capped.size() > MAX_CONFIRMED_ADDRESSES) {
+            capped = capped.subList(0, MAX_CONFIRMED_ADDRESSES);
+        }
+        return new GenericKeyProfile(
+                normAddr,
+                keyName,
+                matchMode,
+                serviceUuid,
+                manufacturerId,
                 String.join(",", capped),
                 carAudioAddress,
                 carAudioName);

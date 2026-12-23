@@ -1,5 +1,6 @@
 package com.otrong.carcontrol.phone;
 
+import android.bluetooth.le.ScanResult;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -7,7 +8,10 @@ import android.os.Build;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
 import java.util.Objects;
 
 /**
@@ -66,6 +70,9 @@ final class GenericKeyAutomation {
     private final GarageApp app;
     private final SharedPreferences prefs;
     private final BleCarTransport transport = new BleCarTransport();
+    private final GalaxyKeyWakePolicy.Backoff officialWakeBackoff = new GalaxyKeyWakePolicy.Backoff();
+    private long lastOfficialWakeAtMs;
+    private long lastVehicleBeaconAtMs;
     private GalaxyUnlockProfiles unlockProfiles;
     private Run run;
     private long nextId;
@@ -191,20 +198,87 @@ final class GenericKeyAutomation {
         }
     }
 
+    static String selectUniqueConnectedMatchingPeer(GenericKeyProfile current,
+                                                    CarKeyConnections snapshot,
+                                                    Predicate<String> isAddressConnected) {
+        if (current == null || !current.isValid()) return "";
+        for (String addr : current.knownKeyAddresses()) {
+            if ((snapshot != null && snapshot.includes(addr))
+                    || (isAddressConnected != null && isAddressConnected.test(addr))) {
+                return addr;
+            }
+        }
+        if (!current.hasNameRule() || snapshot == null || snapshot.state() != CarKeyConnections.State.READY
+                || snapshot.peers() == null) {
+            return "";
+        }
+        String uniqueMatch = "";
+        Set<String> seen = new LinkedHashSet<>();
+        for (GalaxyKeyPeer peer : snapshot.peers()) {
+            if (peer == null || !peer.lowEnergy() || peer.name().isEmpty()) continue;
+            if (!GenericKeyProfile.isValidMac(peer.address()) || !current.matchesName(peer.name())) continue;
+            String norm = GenericKeyProfile.normalizeMac(peer.address());
+            if (seen.add(norm)) {
+                if (!uniqueMatch.isEmpty()) return "";
+                uniqueMatch = norm;
+            }
+        }
+        return uniqueMatch;
+    }
+
     boolean isGattKeyConnected() {
         GenericKeyProfile current = profile();
         for (String addr : current.knownKeyAddresses()) {
             if (transport.isConnected(app, addr)) return true;
         }
-        return false;
+        if (!current.hasNameRule()) return false;
+        return !selectUniqueConnectedMatchingPeer(current, CarKeyConnections.read(app), null).isEmpty();
     }
 
     String connectedGattKeyAddress() {
         GenericKeyProfile current = profile();
-        for (String addr : current.knownKeyAddresses()) {
-            if (transport.isConnected(app, addr)) return addr;
+        CarKeyConnections snapshot = current.hasNameRule() ? CarKeyConnections.read(app) : null;
+        String matched = selectUniqueConnectedMatchingPeer(
+                current, snapshot, addr -> transport.isConnected(app, addr));
+        if (!matched.isEmpty() && run != null && !matched.equalsIgnoreCase(current.address())) {
+            GenericKeyProfile promoted = current.withVerifiedConnectedAddress(matched);
+            if (!promoted.equals(current)) {
+                SharedPreferences.Editor editor = prefs.edit();
+                writeProfile(editor, promoted);
+                editor.apply();
+            }
         }
-        return "";
+        return matched;
+    }
+
+    void maybeWakeOfficialGeelyApp(Run activeRun, ScanResult result, boolean genericAutoHintOnly, long nowElapsedMs) {
+        if (!current(activeRun) || result == null || app.brand != BrandConfig.GEELY) return;
+        if (app.washMode != null && app.washMode.blocked()) return;
+        if (!unlock() || cardState() != CardState.READY || isGattKeyConnected()) return;
+        int rssi = result.getRssi();
+        boolean shouldWake = genericAutoHintOnly
+                ? GalaxyKeyWakePolicy.shouldWakeOnGenericAutoBeacon(
+                        false, false, rssi, lastOfficialWakeAtMs, nowElapsedMs)
+                : GalaxyKeyWakePolicy.shouldWakeOnBeacon(
+                        false, false, rssi, lastVehicleBeaconAtMs, lastOfficialWakeAtMs, nowElapsedMs);
+        if (!genericAutoHintOnly || rssi >= GalaxyKeyWakePolicy.GENERIC_AUTO_WAKE_DBM) {
+            lastVehicleBeaconAtMs = nowElapsedMs;
+        }
+        if (!shouldWake || !officialWakeBackoff.ready(nowElapsedMs)) return;
+        lastOfficialWakeAtMs = nowElapsedMs;
+        String pkg = BrandConfig.GEELY.packageName;
+        if (!officialWakeBackoff.canAttempt(GalaxyKeyBridge.officialAppAvailable(app, pkg), nowElapsedMs)) {
+            officialWakeBackoff.record(nowElapsedMs, GalaxyKeyWakePolicy.Result.UNAVAILABLE);
+            return;
+        }
+        var attempt = GalaxyKeyBridge.wakeOfficialService(app, pkg, profile().keyName(), result);
+        officialWakeBackoff.record(nowElapsedMs, attempt.result());
+    }
+
+    void onUnverifiedGenericAutoDiscovery(Run activeRun, ScanResult result, long nowElapsedMs) {
+        if (!current(activeRun)) return;
+        maybeWakeOfficialGeelyApp(activeRun, result, true, nowElapsedMs);
+        if (monitorObserver != null) monitorObserver.run();
     }
 
     SharedPreferences planPreferences() {
@@ -509,6 +583,12 @@ final class GenericKeyAutomation {
         signal = null;
         scanState = GalaxyProximity.ScanState.STOPPED;
         status = message;
+        officialWakeBackoff.reset();
+        lastOfficialWakeAtMs = 0L;
+        lastVehicleBeaconAtMs = 0L;
+        if (app.brand == BrandConfig.GEELY) {
+            GalaxyKeyBridge.unbindKeepAlive(app);
+        }
         GalaxyLiveIsland.cancel(app);
         app.updateWidgetListening();
         app.changed();
