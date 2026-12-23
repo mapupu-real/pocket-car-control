@@ -46,6 +46,7 @@ public class MqttGatewayService extends Service {
     private boolean stopping;
     private boolean retryScheduled;
     private int retryAttempt;
+    private boolean connectFailureReported;
     private final Runnable retry = () -> {
         retryScheduled = false;
         if (!stopping) connect();
@@ -77,7 +78,7 @@ public class MqttGatewayService extends Service {
         }
         stopping = false;
         // Give the old client a moment to leave the broker before the same client id reconnects.
-        if (intent.getBooleanExtra(EXTRA_RECONNECT, false) && client != null) {
+        if (intent != null && intent.getBooleanExtra(EXTRA_RECONNECT, false) && client != null) {
             shutdownClientAsync();
             updateNotification();
             main.postDelayed(this::connect, 1_200L);
@@ -121,6 +122,7 @@ public class MqttGatewayService extends Service {
             return; // Connecting or waiting for automatic reconnect.
         }
         String uri = "tcp://" + values.host() + ":" + values.port();
+        connectFailureReported = false;
         try {
             MqttAsyncClient created = new MqttAsyncClient(uri, gateway.clientId(), new MemoryPersistence());
             MqttConnectOptions options = new MqttConnectOptions();
@@ -150,7 +152,8 @@ public class MqttGatewayService extends Service {
             });
             client = created;
             gateway.onConnecting(values.host() + ":" + values.port());
-            created.connect(options).setActionCallback(new IMqttActionListener() {
+            IMqttToken connectToken = created.connect(options);
+            connectToken.setActionCallback(new IMqttActionListener() {
                 @Override public void onSuccess(IMqttToken token) {
                     main.post(() -> {
                         retryAttempt = 0;
@@ -159,9 +162,18 @@ public class MqttGatewayService extends Service {
                 }
 
                 @Override public void onFailure(IMqttToken token, Throwable exception) {
-                    main.post(() -> onConnectFailed(exception));
+                    main.post(() -> { if (client == created) onConnectFailed(exception); });
                 }
             });
+            // The initial connect can fail before the callback is attached; poll the token once
+            // instead of staying "connecting" forever.
+            main.postDelayed(() -> {
+                if (stopping || client != created) return;
+                if (created.isConnected()) return;
+                if (!connectToken.isComplete() && connectToken.getException() == null) return;
+                Throwable cause = connectToken.getException();
+                onConnectFailed(cause != null ? cause : new MqttException(MqttException.REASON_CODE_CLIENT_TIMEOUT));
+            }, 10_000L);
         } catch (MqttException | RuntimeException failed) {
             onConnectFailed(failed);
         }
@@ -185,16 +197,23 @@ public class MqttGatewayService extends Service {
     }
 
     private void onConnectFailed(Throwable error) {
-        if (stopping || gateway == null) return;
-        Log.w(TAG, "connect failed", error);
+        if (stopping || gateway == null || connectFailureReported) return;
+        connectFailureReported = true;
+        Log.w(TAG, "connect failed: " + describe(error));
         MqttAsyncClient failed = client;
         client = null;
         if (failed != null) {
             try { failed.close(true); } catch (Exception ignored) { }
         }
-        gateway.onConnectionLost("连接失败，稍后重试");
+        gateway.onConnectionLost("连接失败，稍后重试：" + describe(error));
+        gateway.reportConnectFailure(describe(error));
         updateNotification();
         scheduleRetry();
+    }
+
+    private static String describe(Throwable error) {
+        if (error instanceof MqttException) return "MQTT 错误码 " + ((MqttException) error).getReasonCode();
+        return error == null ? "未知错误" : error.getClass().getSimpleName();
     }
 
     private void scheduleRetry() {

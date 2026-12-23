@@ -163,6 +163,10 @@ final class MqttGateway {
         app.runOnMain(app::changed);
     }
 
+    void reportConnectFailure(String detail) {
+        app.runOnMain(() -> app.appendEvent("MQTT 连接失败", detail, true));
+    }
+
     void onDisabled() {
         status = Status.DISABLED;
         statusDetail = "";
