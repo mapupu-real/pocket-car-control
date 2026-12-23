@@ -12,6 +12,7 @@ import android.text.InputFilter;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -48,6 +49,7 @@ final class SettingsPageController {
         void setLedgerEnabled(boolean enabled);
         void updateLedgerSpacing();
         void onHomeFeatureToggled(HomeFeature feature, boolean checked);
+        void onHomeLayoutModeChanged(HomeLayoutMode.Mode mode);
         void bindWidget();
         void openWidgetConfiguration();
         void confirmRebindWidget();
@@ -79,6 +81,9 @@ final class SettingsPageController {
     private TextView phoneThemeSetting;
     private TextView launcherIconSetting;
     private Switch nativeCockpitSwitch;
+    private Button threeTabModeBtn;
+    private Button classicModeBtn;
+    private TextView layoutModeHintView;
     private Switch hideFromRecentsSwitch;
     private TextView batteryStatus;
     private TextView lockGuideStatus;
@@ -163,11 +168,12 @@ final class SettingsPageController {
                 () -> host.openLauncherIcons(this::refreshLauncherIconTitle));
 
         LinearLayout homeDisplayGroup = ui.addSettingsGroup(fields, "首页功能展示", 12);
-        ui.add(homeDisplayGroup, buildNativeCockpitDisplaySetting(), 5);
+        ui.add(homeDisplayGroup, buildHomeLayoutModeSetting(), 8);
+        ui.add(homeDisplayGroup, buildNativeCockpitDisplaySetting(), 8);
         ui.add(homeDisplayGroup, buildLedgerDisplaySetting(), 8);
         ui.addSettingsRow(homeDisplayGroup, "虚拟演示座驾", "免绑卡沙盒体验原生座舱、四类车况与控车反馈",
                 () -> DemoCockpitController.showPreviewDialog(activity, app, dialogs, ui, null));
-        ui.add(homeDisplayGroup, ui.text("按住右侧把手拖动下方功能排序", 13, PhoneUiKit.MUTED, false), 8);
+        ui.add(homeDisplayGroup, ui.text("经典直屏模式下的功能勾选与拖拽排序", 13, PhoneUiKit.MUTED, false), 10);
         homeFeatureSettings = new ReorderableRows(activity, scroll, this::moveHomeFeature);
         ui.add(homeDisplayGroup, homeFeatureSettings, 6);
         for (HomeFeature feature : homeFeatureOrder) {
@@ -221,6 +227,48 @@ final class SettingsPageController {
         ui.addSettingsRow(about, "意见反馈与日志上报", "反馈控车异常（自动带当前组件快照）或申请新车适配",
                 this::showFeedbackDialog);
         return page;
+    }
+
+    private View buildHomeLayoutModeSetting() {
+        LinearLayout card = ui.column();
+        card.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(11));
+        ui.bindSurface(card, PhoneUiKit.CONTROL, 15);
+        ui.add(card, ui.text("首页布局模式", 15, PhoneUiKit.INK, true), 0);
+        layoutModeHintView = ui.text("", 12, PhoneUiKit.MUTED, false);
+        ui.add(card, layoutModeHintView, 3);
+
+        LinearLayout segRow = ui.row();
+        threeTabModeBtn = ui.button("三栏 · 座舱/无感/穿戴", () -> selectLayoutMode(HomeLayoutMode.Mode.THREE_TAB));
+        classicModeBtn = ui.button("经典直屏 · 一屏直滚", () -> selectLayoutMode(HomeLayoutMode.Mode.CLASSIC));
+        threeTabModeBtn.setTextSize(12.5f);
+        classicModeBtn.setTextSize(12.5f);
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, -2, 1f);
+        lp1.setMarginEnd(ui.dp(6));
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, -2, 1f);
+        segRow.addView(threeTabModeBtn, lp1);
+        segRow.addView(classicModeBtn, lp2);
+        ui.add(card, segRow, 9);
+        refreshLayoutModeButtons();
+        return card;
+    }
+
+    private void selectLayoutMode(HomeLayoutMode.Mode mode) {
+        if (HomeLayoutMode.fromPreferences(homeDisplay) == mode) return;
+        HomeLayoutMode.saveMode(homeDisplay, mode);
+        refreshLayoutModeButtons();
+        host.onHomeLayoutModeChanged(mode);
+    }
+
+    void refreshLayoutModeButtons() {
+        HomeLayoutMode.Mode active = HomeLayoutMode.fromPreferences(homeDisplay);
+        boolean threeTab = active == HomeLayoutMode.Mode.THREE_TAB;
+        if (threeTabModeBtn != null) threeTabModeBtn.setActivated(threeTab);
+        if (classicModeBtn != null) classicModeBtn.setActivated(!threeTab);
+        if (layoutModeHintView != null) {
+            layoutModeHintView.setText(threeTab
+                    ? "当前为方案 B 底部悬浮三栏（穿戴栏下方同屏附带运行日志）；可随时切回经典直屏"
+                    : "当前为传统单页纵向直滚模式（隐藏底部三栏，完全按下方自定义勾选与顺序展示）");
+        }
     }
 
     private View buildNativeCockpitDisplaySetting() {
@@ -337,6 +385,7 @@ final class SettingsPageController {
     }
 
     void updateSettingsSummary() {
+        refreshLayoutModeButtons();
         host.showBrandIcon(brandSetting, app.brand, 20);
         if (smartAlertsSetting != null && app.smartAlerts() != null) {
             smartAlertsSetting.setText(app.smartAlerts().settingsSubtitle());

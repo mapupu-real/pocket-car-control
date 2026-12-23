@@ -8,14 +8,17 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.AbsListView;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -25,12 +28,37 @@ public final class ThemeDialogs {
             0xff10161b, 0xff1c2930, 0xff2c3d46, 0xff203d38,
             0xffeff6f7, 0xffb8c9ce, 0xff9ae8ce, 0xff40515b);
 
+    private static final ThemeStyles.Palette MIUIX_CLASSIC_DARK = new ThemeStyles.Palette(
+            0xff0a0c11, 0xff181b24, 0xff242937, 0xff1b3057,
+            0xfff3f5f9, 0xff8f98a8, 0xff4d94ff, 0xff2d3344);
+
+    private static final ThemeStyles.Palette MIUIX_DAY = new ThemeStyles.Palette(
+            0xfff5f6fa, 0xfffcfdff, 0xffeff2f7, 0xffdce9ff,
+            0xff11141c, 0xff646e80, 0xff256ff0, 0xffdce2ec);
+
+    private static final ThemeStyles.Palette MIUIX_NIGHT = new ThemeStyles.Palette(
+            0xff0a0f1c, 0xff171d2b, 0xff222b40, 0xff1d3661,
+            0xfff4f7fc, 0xff9ba8be, 0xff599cff, 0xff303c54);
+
     private final Context owner;
     private final ThemeStyles styles;
+    private boolean miuixBottomSheetEnabled;
 
     public ThemeDialogs(Context owner, ThemeStyles styles) {
         this.owner = owner;
         this.styles = styles;
+    }
+
+    /**
+     * Enables Xiaomi HyperOS / MIUIX 28dp floating bottom-sheet dialog presentation on phone
+     * while leaving wearable callers 100% unchanged when unset.
+     */
+    public void setMiuixBottomSheetEnabled(boolean enabled) {
+        this.miuixBottomSheetEnabled = enabled;
+    }
+
+    public boolean isMiuixBottomSheetEnabled() {
+        return miuixBottomSheetEnabled;
     }
 
     public Context context() {
@@ -41,7 +69,7 @@ public final class ThemeDialogs {
         return new AlertDialog.Builder(context()) {
             @Override public AlertDialog.Builder setTitle(CharSequence title) {
                 super.setTitle(title);
-                return setCustomTitle(heading(getContext(), title));
+                return setCustomTitle(buildTitleView(getContext(), title));
             }
 
             @Override public AlertDialog show() {
@@ -50,6 +78,34 @@ public final class ThemeDialogs {
                 return dialog;
             }
         };
+    }
+
+    private View buildTitleView(Context context, CharSequence title) {
+        if (!miuixBottomSheetEnabled) {
+            return heading(context, title);
+        }
+        ThemeStyles.Palette colors = palette();
+        LinearLayout container = new LinearLayout(context);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(dp(22), dp(10), dp(22), dp(10));
+
+        View handle = new View(context);
+        handle.setBackground(rounded(colors == MIUIX_DAY ? 0x2611141C : 0x38FFFFFF, 99));
+        handle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(38), dp(4));
+        handleLp.gravity = Gravity.CENTER_HORIZONTAL;
+        handleLp.bottomMargin = dp(12);
+        container.addView(handle, handleLp);
+
+        TextView heading = new TextView(context);
+        heading.setText(title);
+        heading.setTextColor(colors.ink());
+        heading.setTextSize(19.5f);
+        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        heading.setAccessibilityHeading(true);
+        container.addView(heading, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return container;
     }
 
     TextView heading(Context context, CharSequence title) {
@@ -65,24 +121,47 @@ public final class ThemeDialogs {
 
     public void decorate(AlertDialog dialog) {
         ThemeStyles.Palette colors = palette();
-        int surface = colors == ThemeStyles.DAY ? 0xfff6fafd
-                : colors == ThemeStyles.NIGHT ? 0xff1e2c40 : colors.surface();
+        int surface = miuixBottomSheetEnabled
+                ? colors.surface()
+                : (colors == ThemeStyles.DAY ? 0xfff6fafd
+                        : colors == ThemeStyles.NIGHT ? 0xff1e2c40 : colors.surface());
         var window = dialog.getWindow();
         if (window != null) {
-            window.setBackgroundDrawable(rounded(surface, 24));
-            window.setDimAmount(0.55f);
             int screenWidth = owner.getResources().getConfiguration().screenWidthDp;
-            window.setLayout(dp(Math.min(420, Math.max(1, screenWidth - 36))), ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (miuixBottomSheetEnabled) {
+                GradientDrawable sheetBg = rounded(surface, 28);
+                sheetBg.setStroke(Math.max(1, dp(1)),
+                        colors == MIUIX_DAY ? 0x1411141C : 0x20FFFFFF);
+                window.setBackgroundDrawable(sheetBg);
+                window.setDimAmount(0.48f);
+                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                if (screenWidth > 0 && screenWidth < 600) {
+                    window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+                    WindowManager.LayoutParams attrs = window.getAttributes();
+                    attrs.y = dp(10);
+                    window.setAttributes(attrs);
+                    window.setWindowAnimations(android.R.style.Animation_InputMethod);
+                    window.setLayout(dp(Math.max(1, screenWidth - 20)), ViewGroup.LayoutParams.WRAP_CONTENT);
+                } else {
+                    window.setLayout(dp(Math.min(440, Math.max(1, screenWidth - 36))),
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+                }
+            } else {
+                window.setBackgroundDrawable(rounded(surface, 24));
+                window.setDimAmount(0.55f);
+                window.setLayout(dp(Math.min(420, Math.max(1, screenWidth - 36))),
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+            }
         }
         TextView message = dialog.findViewById(android.R.id.message);
         if (message != null) {
-            message.setTextSize(15);
+            message.setTextSize(miuixBottomSheetEnabled ? 14.5f : 15f);
             message.setTextColor(colors.muted());
             message.setLineSpacing(dp(4), 1f);
         }
         ListView list = dialog.getListView();
         if (list != null) {
-            list.setDivider(new ColorDrawable((colors.border() & 0x00ffffff) | 0x44000000));
+            list.setDivider(new ColorDrawable((colors.border() & 0x00ffffff) | 0x33000000));
             list.setDividerHeight(dp(1));
         }
         styleAction(dialog.getButton(AlertDialog.BUTTON_POSITIVE), true, false);
@@ -144,9 +223,9 @@ public final class ThemeDialogs {
         ThemeStyles.Palette colors = palette();
         input.setTextColor(colors.ink());
         input.setHintTextColor(colors.muted());
-        input.setBackground(rounded(colors.control(), 14));
+        input.setBackground(rounded(colors.control(), miuixBottomSheetEnabled ? 15 : 14));
         input.setTextSize(16);
-        input.setMinHeight(dp(52));
+        input.setMinHeight(dp(50));
         input.setPadding(dp(14), dp(11), dp(14), dp(11));
     }
 
@@ -158,7 +237,7 @@ public final class ThemeDialogs {
         button.setMinHeight(dp(49));
         button.setMinimumHeight(dp(49));
         button.setStateListAnimator(null);
-        button.setBackground(ripple(colors.control(), colors.accent(), 12));
+        button.setBackground(ripple(colors.control(), colors.accent(), miuixBottomSheetEnabled ? 15 : 12));
         button.setPadding(dp(14), dp(10), dp(14), dp(10));
     }
 
@@ -166,7 +245,9 @@ public final class ThemeDialogs {
         if (button == null || button.getVisibility() != Button.VISIBLE) return;
         ThemeStyles.Palette colors = palette();
         int fill = primary ? colors.accent() : quiet ? Color.TRANSPARENT : colors.control();
-        int ink = primary ? colors == ThemeStyles.DAY ? Color.WHITE : colors.background() : colors.ink();
+        int ink = primary
+                ? (miuixBottomSheetEnabled || colors == ThemeStyles.DAY ? Color.WHITE : colors.background())
+                : colors.ink();
         button.setTextColor(ink);
         button.setAllCaps(false);
         button.setTextSize(14);
@@ -176,10 +257,11 @@ public final class ThemeDialogs {
         button.setMinHeight(dp(44));
         button.setMinimumHeight(dp(44));
         button.setStateListAnimator(null);
-        button.setBackground(ripple(fill, primary ? ink : colors.accent(), 12));
-        button.setPadding(dp(11), dp(6), dp(11), dp(6));
+        int radius = miuixBottomSheetEnabled ? 14 : 12;
+        button.setBackground(ripple(fill, primary ? ink : colors.accent(), radius));
+        button.setPadding(dp(13), dp(6), dp(13), dp(6));
         if (button.getLayoutParams() instanceof ViewGroup.MarginLayoutParams margins) {
-            margins.setMarginStart(dp(5));
+            margins.setMarginStart(dp(6));
             button.setLayoutParams(margins);
         }
     }
@@ -197,8 +279,13 @@ public final class ThemeDialogs {
     }
 
     public ThemeStyles.Palette palette() {
-        ThemeStyles.Palette palette = styles.currentPalette();
-        return palette == null ? CLASSIC : palette;
+        ThemeStyles.Palette current = styles.currentPalette();
+        if (!miuixBottomSheetEnabled) {
+            return current == null ? CLASSIC : current;
+        }
+        if (current == ThemeStyles.DAY) return MIUIX_DAY;
+        if (current == ThemeStyles.NIGHT) return MIUIX_NIGHT;
+        return MIUIX_CLASSIC_DARK;
     }
 
     private int dp(int value) {

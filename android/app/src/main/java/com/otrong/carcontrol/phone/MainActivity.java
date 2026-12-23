@@ -25,6 +25,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -105,7 +106,13 @@ public final class MainActivity extends Activity {
     private BluetoothKeyPanelController bluetoothKeySection;
     private OnboardingChecklistController onboardingSection;
     private SettingsPageController settingsController;
-    private ScrollView homeScroll;
+    private KeepAliveScrollView homeScroll;
+    private ScrollView featureTabScroll;
+    private LinearLayout classicFeaturesHost;
+    private LinearLayout featureTabScreen;
+    private MiuixNavigationBar miuixNavBar;
+    private HomeLayoutMode.Mode homeLayoutMode = HomeLayoutMode.Mode.THREE_TAB;
+    private HomeLayoutMode.Tab activeHomeTab = HomeLayoutMode.Tab.COCKPIT;
     private SharedPreferences homeDisplay;
     private SharedPreferences noticePrefs;
     private LinearLayout homeFeatures;
@@ -163,7 +170,10 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         app = (GarageApp) getApplication();
+        dialogs.setMiuixBottomSheetEnabled(true);
         homeDisplay = getSharedPreferences("home_display", MODE_PRIVATE);
+        homeLayoutMode = HomeLayoutMode.fromPreferences(homeDisplay);
+        activeHomeTab = HomeLayoutMode.activeTabFromPreferences(homeDisplay);
         noticePrefs = getSharedPreferences(AppNotices.PREFS_NAME, MODE_PRIVATE);
         if (state != null) {
             pendingBind = state.getInt(BIND_ID, NO_WIDGET);
@@ -227,7 +237,12 @@ public final class MainActivity extends Activity {
             @Override public boolean isResumed() { return resumed; }
             @Override public boolean isWidgetBindPending() { return pendingBind != NO_WIDGET; }
             @Override public boolean showsKeyFeature() {
-                return settingsController.showsHomeFeature(HomeFeature.BLUETOOTH_KEY);
+                return HomeLayoutMode.showsFeaturePanel(
+                        homeLayoutMode,
+                        activeHomeTab,
+                        HomeFeature.BLUETOOTH_KEY,
+                        settingsController.showsHomeFeature(HomeFeature.BLUETOOTH_KEY),
+                        app.brand.readOnly());
             }
             @Override public boolean canConnectBluetooth() { return wearableSection.canConnectBluetooth(); }
             @Override public void bindWidget() { MainActivity.this.bindWidget(); }
@@ -256,6 +271,9 @@ public final class MainActivity extends Activity {
                 if (feature == HomeFeature.BLUETOOTH_KEY) bluetoothKeySection.setVisitingFromNotification(false);
                 updateHomeFeature(feature);
             }
+            @Override public void onHomeLayoutModeChanged(HomeLayoutMode.Mode mode) {
+                setHomeLayoutMode(mode);
+            }
             @Override public void bindWidget() { MainActivity.this.bindWidget(); }
             @Override public void openWidgetConfiguration() { MainActivity.this.openWidgetConfiguration(); }
             @Override public void confirmRebindWidget() { MainActivity.this.confirmRebindWidget(); }
@@ -265,6 +283,7 @@ public final class MainActivity extends Activity {
             @Override public void showNotificationKeepAliveGuide() { runtimeLogs.showNotificationKeepAliveGuide(); }
             @Override public void reopenOnboardingChecklist() {
                 setSettingsOpen(false);
+                selectHomeTab(HomeLayoutMode.Tab.COCKPIT, true);
                 if (onboardingSection != null) {
                     onboardingSection.reopenFromSettings();
                     updateScreen();
@@ -323,6 +342,11 @@ public final class MainActivity extends Activity {
                     }
                     @Override public void openKeepAliveGuide() { runtimeLogs.showBatteryGuide(); }
                     @Override public void scrollToWearableOrVoice() {
+                        if (homeLayoutMode == HomeLayoutMode.Mode.THREE_TAB) {
+                            selectHomeTab(HomeLayoutMode.tabForDeepLink(
+                                    HomeLayoutMode.DeepLinkTarget.ONBOARDING_WEAR_STEP), true);
+                            return;
+                        }
                         if (!settingsController.showsHomeFeature(HomeFeature.WEARABLE)) {
                             homeDisplay.edit().putBoolean(HomeFeature.WEARABLE.key, true).apply();
                             updateHomeFeature(HomeFeature.WEARABLE);
@@ -457,12 +481,16 @@ public final class MainActivity extends Activity {
             entry.setAction(null);
             if (app.brand == BrandConfig.GALAXY || app.brand == BrandConfig.LYNKCO || app.genericKey.supportedForCurrentBrand()) {
                 bluetoothKeySection.setVisitingFromNotification(true);
-                updateHomeFeature(HomeFeature.BLUETOOTH_KEY);
                 if (brandCenter != null && brandCenter.pageOpen() && !app.needsBrandSelection()) {
                     brandCenter.close();
                 }
                 if (ledger.pageOpen()) setLedgerOpen(false);
                 setSettingsOpen(false);
+                if (homeLayoutMode == HomeLayoutMode.Mode.THREE_TAB) {
+                    selectHomeTab(HomeLayoutMode.tabForDeepLink(
+                            HomeLayoutMode.DeepLinkTarget.BLUETOOTH_KEY_NOTIFICATION), false);
+                }
+                updateHomeFeature(HomeFeature.BLUETOOTH_KEY);
                 LinearLayout keyPanel = bluetoothKeySection.panelView();
                 if (keyPanel != null) {
                     keyPanel.post(() -> keyPanel.requestRectangleOnScreen(
@@ -501,7 +529,10 @@ public final class MainActivity extends Activity {
         }
         if (ledger.pageOpen()) setLedgerOpen(false);
         setSettingsOpen(false);
-        if (!settingsController.showsHomeFeature(HomeFeature.WEARABLE)) {
+        if (homeLayoutMode == HomeLayoutMode.Mode.THREE_TAB) {
+            selectHomeTab(HomeLayoutMode.tabForDeepLink(
+                    HomeLayoutMode.DeepLinkTarget.WEAR_INSTALLER_RETURN), true);
+        } else if (!settingsController.showsHomeFeature(HomeFeature.WEARABLE)) {
             homeDisplay.edit().putBoolean(HomeFeature.WEARABLE.key, true).apply();
         }
         updateHomeFeature(HomeFeature.WEARABLE);
@@ -560,7 +591,9 @@ public final class MainActivity extends Activity {
             else super.onBackPressed();
         } else if (ledger.pageOpen()) setLedgerOpen(false);
         else if (settingsOpen) setSettingsOpen(false);
-        else super.onBackPressed();
+        else if (HomeLayoutMode.shouldInterceptBackToCockpit(homeLayoutMode, activeHomeTab, false)) {
+            selectHomeTab(HomeLayoutMode.Tab.COCKPIT, true);
+        } else super.onBackPressed();
     }
 
     private View buildScreen() {
@@ -578,13 +611,72 @@ public final class MainActivity extends Activity {
         navigationShade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         homeRoot.addView(navigationShade, new FrameLayout.LayoutParams(-1, 0, Gravity.BOTTOM));
 
-        ScrollView scroll = new ScrollView(this);
+        int horizontal = dp(GalaxyWidgets.screenPaddingDp(this));
+
+        // Pinned MIUIX Header Bar across Classic & Scheme B 3-tab views
+        LinearLayout vehicleHeader = row();
+        vehicleHeader.setPadding(horizontal, dp(10), horizontal, dp(6));
+        vehicleNameText = photoText(app.vehicleName(), 21, INK, true);
+        vehicleNameText.setSingleLine(true);
+        vehicleNameText.setEllipsize(TextUtils.TruncateAt.END);
+        vehicleNameText.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        vehicleHeader.addView(vehicleNameText, new LinearLayout.LayoutParams(0, dp(44), 1));
+        String brandLabel = app.brand == BrandConfig.GEELY ? "吉利" : app.brand.name;
+        homeBrand = photoText(brandLabel, 13, INK, true);
+        homeBrand.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        homeBrand.setSingleLine(true);
+        homeBrand.setPaddingRelative(dp(11), 0, dp(9), 0);
+        homeBrand.setContentDescription("车辆品牌：" + app.brand.name + "，点击切换");
+        homeBrand.setFocusable(true);
+        Drawable brandChevron = getDrawable(R.drawable.ic_chevron_down);
+        if (brandChevron != null) {
+            Drawable trailing = brandChevron.mutate();
+            trailing.setBounds(0, 0, dp(13), dp(13));
+            homeBrand.setCompoundDrawablesRelative(null, null, trailing, null);
+            themeStyles.bind(homeBrand, (view, palette) ->
+                    trailing.setTint(palette == null ? PhoneUiKit.foreground(MUTED, null) : 0xfff3f8fc));
+        }
+        themeStyles.bind(homeBrand, (view, palette) -> {
+            int fill = palette != null ? 0x26FFFFFF : PhoneUiKit.surfaceColor(PhoneUiKit.PANEL, null);
+            int stroke = palette != null ? 0x24FFFFFF : PhoneUiKit.panelStrokeColor(null);
+            view.setBackground(ui.squircle(fill, stroke, 20));
+        });
+        MiuixUiPrimitives.attachSpringPress(homeBrand);
+        homeBrand.setOnClickListener(view -> chooseBrand());
+        LinearLayout.LayoutParams brandBounds = new LinearLayout.LayoutParams(-2, dp(38));
+        brandBounds.setMarginStart(dp(6));
+        vehicleHeader.addView(homeBrand, brandBounds);
+
+        addHeaderIcon(vehicleHeader, R.drawable.ic_settings, "设置", () -> setSettingsOpen(true), true);
+        layout.addView(vehicleHeader, new LinearLayout.LayoutParams(-1, -2));
+
+        FrameLayout contentDeck = new FrameLayout(this);
+        layout.addView(contentDeck, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        KeepAliveScrollView scroll = new KeepAliveScrollView(this);
         homeScroll = scroll;
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
-        layout.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        contentDeck.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+
+        featureTabScroll = new ScrollView(this);
+        featureTabScroll.setFillViewport(true);
+        featureTabScroll.setVerticalScrollBarEnabled(false);
+        featureTabScroll.setVisibility(View.GONE);
+        featureTabScreen = column();
+        featureTabScroll.addView(featureTabScreen, new ScrollView.LayoutParams(-1, -2));
+        contentDeck.addView(featureTabScroll, new FrameLayout.LayoutParams(-1, -1));
+
         LinearLayout screen = column();
-        int horizontal = dp(GalaxyWidgets.screenPaddingDp(this));
+        scroll.addView(screen, new ScrollView.LayoutParams(-1, -2));
+
+        miuixNavBar = new MiuixNavigationBar(this, ui, tab -> selectHomeTab(tab, true));
+        FrameLayout.LayoutParams navBarBounds = new FrameLayout.LayoutParams(-1, dp(58), Gravity.BOTTOM);
+        navBarBounds.setMarginStart(horizontal);
+        navBarBounds.setMarginEnd(horizontal);
+        navBarBounds.bottomMargin = dp(10);
+        homeRoot.addView(miuixNavBar, navBarBounds);
+
         View ledgerButton = ledger.floatingButton();
         int ledgerButtonSize = dp(LedgerScreen.FAB_SIZE_DP);
         FrameLayout.LayoutParams ledgerButtonBounds = new FrameLayout.LayoutParams(ledgerButtonSize, ledgerButtonSize,
@@ -592,13 +684,27 @@ public final class MainActivity extends Activity {
         ledgerButtonBounds.setMarginEnd(horizontal);
         ledgerButtonBounds.bottomMargin = dp(14);
         homeRoot.addView(ledgerButton, ledgerButtonBounds);
+
         Runnable updateLedgerSpacing = () -> {
             int navigation = navigationShade.getLayoutParams().height;
-            screen.setPadding(horizontal, dp(14), horizontal,
-                    dp(settingsController.showsHomeLedger() ? 84 : 24) + navigation);
+            int navExtra = dp(HomeLayoutMode.extraBottomScrollPaddingDp(homeLayoutMode));
+            int cockpitBottom = dp(settingsController.showsHomeLedger() ? 84 : 24) + navExtra + navigation;
+            screen.setPadding(horizontal, dp(6), horizontal, cockpitBottom);
+            featureTabScreen.setPadding(horizontal, dp(6), horizontal, dp(24) + navExtra + navigation);
+
+            int fabExtra = dp(HomeLayoutMode.extraLedgerFabBottomMarginDp(homeLayoutMode));
+            int desiredFabBottom = dp(14) + fabExtra + navigation;
+            if (ledgerButtonBounds.bottomMargin != desiredFabBottom) {
+                ledgerButtonBounds.bottomMargin = desiredFabBottom;
+                ledgerButton.setLayoutParams(ledgerButtonBounds);
+            }
+            boolean showFab = HomeLayoutMode.showsLedgerFloatingButton(
+                    homeLayoutMode, activeHomeTab, settingsController.showsHomeLedger());
+            ledgerButton.setVisibility(showFab ? View.VISIBLE : View.GONE);
         };
         ledgerSpacing = updateLedgerSpacing;
         updateLedgerSpacing.run();
+
         if (Build.VERSION.SDK_INT >= 30) {
             layout.setOnApplyWindowInsetsListener((view, insets) -> {
                 Insets bounds = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -608,48 +714,27 @@ public final class MainActivity extends Activity {
                     shade.height = bounds.bottom;
                     navigationShade.setLayoutParams(shade);
                 }
+                int sideStart = horizontal + bounds.left;
+                int sideEnd = horizontal + bounds.right;
+                int navBottom = dp(10) + bounds.bottom;
+                if (navBarBounds.leftMargin != sideStart
+                        || navBarBounds.rightMargin != sideEnd
+                        || navBarBounds.bottomMargin != navBottom) {
+                    navBarBounds.leftMargin = sideStart;
+                    navBarBounds.rightMargin = sideEnd;
+                    navBarBounds.bottomMargin = navBottom;
+                    miuixNavBar.setLayoutParams(navBarBounds);
+                }
                 int endInset = layout.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? bounds.left : bounds.right;
                 int end = horizontal + endInset;
-                int bottom = dp(14) + bounds.bottom;
-                if (ledgerButtonBounds.getMarginEnd() != end || ledgerButtonBounds.bottomMargin != bottom) {
+                if (ledgerButtonBounds.getMarginEnd() != end) {
                     ledgerButtonBounds.setMarginEnd(end);
-                    ledgerButtonBounds.bottomMargin = bottom;
                     ledgerButton.setLayoutParams(ledgerButtonBounds);
                 }
                 updateLedgerSpacing.run();
                 return insets;
             });
         }
-        scroll.addView(screen, new ScrollView.LayoutParams(-1, -2));
-        LinearLayout vehicleHeader = row();
-        vehicleNameText = photoText(app.vehicleName(), 19, INK, true);
-        vehicleNameText.setSingleLine(true);
-        vehicleNameText.setEllipsize(TextUtils.TruncateAt.END);
-        vehicleNameText.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        vehicleHeader.addView(vehicleNameText, new LinearLayout.LayoutParams(0, dp(48), 1));
-        String brandLabel = app.brand == BrandConfig.GEELY ? "吉利" : app.brand.name;
-        homeBrand = photoText(brandLabel, 14, MUTED, false);
-        homeBrand.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        homeBrand.setSingleLine(true);
-        homeBrand.setPaddingRelative(dp(10), 0, dp(8), 0);
-        homeBrand.setContentDescription("车辆品牌：" + app.brand.name + "，点击切换");
-        homeBrand.setFocusable(true);
-        Drawable brandChevron = getDrawable(R.drawable.ic_chevron_down);
-        if (brandChevron != null) {
-            Drawable trailing = brandChevron.mutate();
-            trailing.setBounds(0, 0, dp(14), dp(14));
-            homeBrand.setCompoundDrawablesRelative(null, null, trailing, null);
-            themeStyles.bind(homeBrand, (view, palette) ->
-                    trailing.setTint(palette == null ? MUTED : 0xfff3f8fc));
-        }
-        themeStyles.bind(homeBrand, (view, palette) -> ui.applyButtonBackground(view, palette, true));
-        homeBrand.setOnClickListener(view -> chooseBrand());
-        LinearLayout.LayoutParams brandBounds = new LinearLayout.LayoutParams(-2, dp(48));
-        brandBounds.setMarginStart(dp(6));
-        vehicleHeader.addView(homeBrand, brandBounds);
-
-        addHeaderIcon(vehicleHeader, R.drawable.ic_settings, "设置", () -> setSettingsOpen(true), true);
-        add(screen, vehicleHeader, 0);
 
         if (onboardingSection != null) {
             add(screen, onboardingSection.buildCard(), 10);
@@ -770,8 +855,10 @@ public final class MainActivity extends Activity {
         add(controlPanel, rebindWidget, 8);
         add(screen, controlPanel, 14);
 
+        classicFeaturesHost = column();
+        add(screen, classicFeaturesHost, 0);
+
         homeFeatures = column();
-        add(screen, homeFeatures, 0);
         addHomeFeature(HomeFeature.BLUETOOTH_KEY, bluetoothKeySection.buildBluetoothKeyPanel());
         addHomeFeature(HomeFeature.QUICK_TILES, quickTilesSection.buildPanel());
         addHomeFeature(HomeFeature.VOICE, voiceSection.buildVoicePanel());
@@ -781,8 +868,82 @@ public final class MainActivity extends Activity {
             add(homeFeatures, homeFeaturePanels.get(feature), 12);
         }
         settingsController.bindHomeFeatures(homeFeatures, homeFeaturePanels);
+        applyHomeLayoutAndTab(false);
 
         return homeRoot;
+    }
+
+    private void setHomeLayoutMode(HomeLayoutMode.Mode nextMode) {
+        HomeLayoutMode.Mode target = nextMode == null ? HomeLayoutMode.Mode.THREE_TAB : nextMode;
+        if (this.homeLayoutMode == target) return;
+        this.homeLayoutMode = target;
+        HomeLayoutMode.saveMode(homeDisplay, target);
+        applyHomeLayoutAndTab(true);
+        updatePageBackCallback();
+    }
+
+    private void selectHomeTab(HomeLayoutMode.Tab tab, boolean resetScroll) {
+        HomeLayoutMode.Tab target = tab == null ? HomeLayoutMode.Tab.COCKPIT : tab;
+        this.activeHomeTab = target;
+        HomeLayoutMode.saveActiveTab(homeDisplay, target);
+        if (target != HomeLayoutMode.Tab.SEAMLESS) {
+            bluetoothKeySection.setVisitingFromNotification(false);
+        }
+        applyHomeLayoutAndTab(resetScroll);
+        updatePageBackCallback();
+    }
+
+    private void applyHomeLayoutAndTab(boolean resetScroll) {
+        if (miuixNavBar != null) {
+            miuixNavBar.setVisibility(HomeLayoutMode.showsBottomNavBar(homeLayoutMode)
+                    ? View.VISIBLE : View.GONE);
+            miuixNavBar.setSelectedTab(activeHomeTab);
+        }
+
+        ViewGroup desiredParent = homeLayoutMode == HomeLayoutMode.Mode.CLASSIC
+                ? classicFeaturesHost
+                : featureTabScreen;
+        if (homeFeatures != null && desiredParent != null && homeFeatures.getParent() != desiredParent) {
+            if (homeFeatures.getParent() instanceof ViewGroup oldParent) {
+                oldParent.removeView(homeFeatures);
+            }
+            desiredParent.addView(homeFeatures, new LinearLayout.LayoutParams(-1, -2));
+        }
+
+        List<HomeFeature> order = homeLayoutMode == HomeLayoutMode.Mode.CLASSIC
+                ? settingsController.homeFeatureOrder()
+                : HomeLayoutMode.threeTabContainerOrder();
+        if (homeFeatures != null) {
+            for (HomeFeature item : order) {
+                View panel = homeFeaturePanels.get(item);
+                if (panel != null && panel.getParent() == homeFeatures) {
+                    homeFeatures.bringChildToFront(panel);
+                }
+            }
+        }
+
+        boolean ghostCockpit = HomeLayoutMode.shouldGhostKeepAliveCockpitScroll(
+                homeLayoutMode, activeHomeTab);
+        if (homeScroll != null) {
+            homeScroll.setGhostKeepAlive(ghostCockpit);
+            if (resetScroll && !ghostCockpit) {
+                homeScroll.scrollTo(0, 0);
+            }
+        }
+        if (featureTabScroll != null) {
+            boolean showOverlay = HomeLayoutMode.showsFeatureTabOverlay(homeLayoutMode, activeHomeTab);
+            featureTabScroll.setVisibility(showOverlay ? View.VISIBLE : View.GONE);
+            if (resetScroll && showOverlay) {
+                featureTabScroll.scrollTo(0, 0);
+            }
+        }
+
+        for (HomeFeature feature : HomeFeature.values()) {
+            updateHomeFeature(feature);
+        }
+        if (ledgerSpacing != null) {
+            ledgerSpacing.run();
+        }
     }
 
     private void addHomeFeature(HomeFeature feature, View card) {
@@ -797,9 +958,51 @@ public final class MainActivity extends Activity {
         }
         View panel = homeFeaturePanels.get(feature);
         if (panel == null) return;
-        boolean controlFeature = feature == HomeFeature.QUICK_TILES || feature == HomeFeature.VOICE;
-        panel.setVisibility(settingsController.showsHomeFeature(feature)
-                && !(app.brand.readOnly() && controlFeature) ? View.VISIBLE : View.GONE);
+        boolean visible = HomeLayoutMode.showsFeaturePanel(
+                homeLayoutMode,
+                activeHomeTab,
+                feature,
+                settingsController.showsHomeFeature(feature),
+                app.brand.readOnly());
+        panel.setVisibility(visible ? View.VISIBLE : View.GONE);
+    }
+
+    /**
+     * ScrollView hosting {@code cockpitStage} and {@code KeepAliveWidgetContainer}.
+     * Never transitions to {@code View.GONE} or {@code View.INVISIBLE} when another tab is active,
+     * preserving live {@code AppWidgetHostView} layout bounds and {@code RemoteViews} updates.
+     */
+    private static final class KeepAliveScrollView extends ScrollView {
+        private boolean ghostKeepAlive;
+
+        KeepAliveScrollView(android.content.Context context) {
+            super(context);
+        }
+
+        void setGhostKeepAlive(boolean ghost) {
+            if (this.ghostKeepAlive == ghost) return;
+            this.ghostKeepAlive = ghost;
+            setAlpha(ghost ? 0f : 1f);
+            setImportantForAccessibility(ghost
+                    ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+            setDescendantFocusability(ghost
+                    ? ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    : ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            if (ghost) {
+                clearFocus();
+            }
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent ev) {
+            return !ghostKeepAlive && super.dispatchTouchEvent(ev);
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            return ghostKeepAlive || super.onInterceptTouchEvent(ev);
+        }
     }
 
     private void setSettingsOpen(boolean open) {
@@ -845,7 +1048,10 @@ public final class MainActivity extends Activity {
     private void updatePageBackCallback() {
         if (Build.VERSION.SDK_INT < 33) return;
         boolean canCloseBrand = brandCenter != null && brandCenter.pageOpen() && !app.needsBrandSelection();
-        boolean nestedPage = canCloseBrand || ledger.pageOpen() || settingsOpen;
+        boolean subpageOpen = canCloseBrand || ledger.pageOpen() || settingsOpen;
+        boolean canBackToCockpit = HomeLayoutMode.shouldInterceptBackToCockpit(
+                homeLayoutMode, activeHomeTab, subpageOpen);
+        boolean nestedPage = subpageOpen || canBackToCockpit;
         if (nestedPage && pageBackCallback == null) {
             OnBackInvokedCallback callback = () -> {
                 if (brandCenter != null && brandCenter.pageOpen() && !app.needsBrandSelection()) {
@@ -854,6 +1060,8 @@ public final class MainActivity extends Activity {
                     setLedgerOpen(false);
                 } else if (settingsOpen) {
                     setSettingsOpen(false);
+                } else if (HomeLayoutMode.shouldInterceptBackToCockpit(homeLayoutMode, activeHomeTab, false)) {
+                    selectHomeTab(HomeLayoutMode.Tab.COCKPIT, true);
                 }
             };
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
@@ -1404,6 +1612,7 @@ public final class MainActivity extends Activity {
         if (brandCenter != null && brandCenter.pageOpen()) brandCenter.close();
         if (ledger.pageOpen()) setLedgerOpen(false);
         setSettingsOpen(false);
+        selectHomeTab(HomeLayoutMode.Tab.COCKPIT, false);
 
         Map<CarAction, BrandAdapter.Control> live = app.widgets.resolve();
         BrandAdapter.Control ctrl = live.get(action);
