@@ -40,9 +40,12 @@ if ($resolvedStudio) {
 }
 
 $testNode = if ($nodeCmd) { $nodeCmd.Source } else { $nodeBin }
+& $testNode (Join-Path $PSScriptRoot 'sync-wear-session-core.mjs') --check
+if ($LASTEXITCODE -ne 0) { throw '蓝河共享会话核心未同步，请先运行 node scripts/sync-wear-session-core.mjs。' }
+
 Push-Location $watchDir
 try {
-    & $testNode --test 'test/runtime-guards.test.mjs' 'test/frames-and-vectors.test.mjs' 'test/ble-server.test.mjs' 'test/garage-controller.test.mjs'
+    & $testNode --test 'test/runtime-guards.test.mjs' 'test/frames-and-vectors.test.mjs' 'test/ble-server.test.mjs' 'test/garage-controller.test.mjs' 'test/protocol-contract.test.mjs'
     if ($LASTEXITCODE -ne 0) { throw '蓝河手表端单元测试未通过。' }
 } finally {
     Pop-Location

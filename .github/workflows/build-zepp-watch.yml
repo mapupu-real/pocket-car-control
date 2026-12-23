@@ -4,11 +4,15 @@ on:
   pull_request:
     paths:
       - 'zepp/**'
+      - 'protocol/**'
+      - 'scripts/sync-wear-session-core.mjs'
       - 'scripts/build-zepp-watch.mjs'
       - '.github/workflows/build-zepp-watch.yml'
   push:
     paths:
       - 'zepp/**'
+      - 'protocol/**'
+      - 'scripts/sync-wear-session-core.mjs'
       - 'scripts/build-zepp-watch.mjs'
       - '.github/workflows/build-zepp-watch.yml'
 permissions:

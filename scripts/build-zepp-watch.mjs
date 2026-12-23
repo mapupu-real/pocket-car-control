@@ -26,6 +26,8 @@ if (nodeMajor < 22) {
   process.exit(1)
 }
 
+execSync('node scripts/sync-wear-session-core.mjs --check', { cwd: repoRoot, stdio: 'inherit' })
+
 if (!fs.existsSync(path.join(zeppDir, 'node_modules', '@zeppos', 'zeus-cli'))) {
   console.log('[zepp] Installing @zeppos/zeus-cli dependencies...')
   execSync('npm install --no-audit --no-fund --no-package-lock', { cwd: zeppDir, stdio: 'inherit' })

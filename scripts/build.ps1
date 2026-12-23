@@ -11,13 +11,16 @@ $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 & (Join-Path $PSScriptRoot 'prepare.ps1')
 
+& node (Join-Path $PSScriptRoot 'sync-wear-session-core.mjs') --check
+if ($LASTEXITCODE -ne 0) { throw 'Wearable shared session core drift check failed.' }
+
 $variantLower = $Variant.ToLowerInvariant()
 Push-Location (Join-Path $project 'android')
 try {
     if ($Variant -eq 'Release') {
         & .\gradlew.bat :app:assembleRelease :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintRelease :watch:assembleRelease :watch:testDebugUnitTest :watch:testReleaseUnitTest :watch:lintRelease
     } else {
-        & .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :watch:assembleDebug :watch:testDebugUnitTest :watch:lintDebug
+        & .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :watch:assembleDebug :app:testDebugUnitTest :watch:lintDebug
     }
     if ($LASTEXITCODE -ne 0) { throw 'Android build or tests failed.' }
 } finally {
@@ -40,7 +43,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Vela build failed.' }
     & npm.cmd run build:lite
     if ($LASTEXITCODE -ne 0) { throw 'Vela lite build failed.' }
-    & node --test test/garage.test.cjs test/garage-lite.test.cjs test/lynkco-regression.test.cjs
+    & node --test test/garage.test.cjs test/garage-lite.test.cjs test/lynkco-regression.test.cjs test/protocol-contract.test.cjs
     if ($LASTEXITCODE -ne 0) { throw 'Vela protocol or control tests failed.' }
 } finally {
     Pop-Location
@@ -50,8 +53,19 @@ $vivoWatchDir = Join-Path $project 'vivo\watch'
 if (Test-Path -LiteralPath (Join-Path $vivoWatchDir 'package.json')) {
     Push-Location $vivoWatchDir
     try {
-        & node --test test/runtime-guards.test.mjs test/frames-and-vectors.test.mjs test/ble-server.test.mjs test/garage-controller.test.mjs
+        & node --test test/runtime-guards.test.mjs test/frames-and-vectors.test.mjs test/ble-server.test.mjs test/garage-controller.test.mjs test/protocol-contract.test.mjs
         if ($LASTEXITCODE -ne 0) { throw 'BlueOS watch protocol or UI controller tests failed.' }
+    } finally {
+        Pop-Location
+    }
+}
+
+$zeppDir = Join-Path $project 'zepp'
+if (Test-Path -LiteralPath (Join-Path $zeppDir 'package.json')) {
+    Push-Location $zeppDir
+    try {
+        & node --test test/side-bridge.test.mjs test/zepp-garage-controller.test.mjs test/protocol-contract.test.mjs
+        if ($LASTEXITCODE -ne 0) { throw 'Zepp OS watch protocol or UI controller tests failed.' }
     } finally {
         Pop-Location
     }
