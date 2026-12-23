@@ -103,17 +103,19 @@ public final class NetaBrandPackTest {
                 bars -> null, now, zone, true));
 
         // Voice commands
-        assertTrue(MiHomeVoice.supports(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.LOCK));
-        assertTrue(MiHomeVoice.supports(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.UNLOCK));
-        assertTrue(MiHomeVoice.supports(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.LOCK_TOGGLE));
-        assertTrue(MiHomeVoice.supports(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.CLIMATE));
-        assertTrue(MiHomeVoice.supports(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.CLIMATE_OPEN));
-        assertTrue(MiHomeVoice.supports(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.CLIMATE_CLOSE));
-        assertTrue(MiHomeVoice.supports(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.TRUNK));
-        assertTrue(MiHomeVoice.supports(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.TRUNK_OPEN));
-        assertTrue(MiHomeVoice.supports(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.TRUNK_CLOSE));
-        assertTrue(MiHomeVoice.supports(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.FIND));
-        assertFalse(MiHomeVoice.supports(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.ENGINE));
-        assertFalse(MiHomeVoice.supports(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.SUNROOF));
+        assertTrue(MiHomeVoice.supported(BrandConfig.NETA_NAMESPACE));
+        assertEquals(11, MiHomeVoice.commands(BrandConfig.NETA_NAMESPACE).length);
+        assertTrue(MiHomeVoice.enabled(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.LOCK));
+        assertTrue(MiHomeVoice.enabled(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.UNLOCK));
+        assertTrue(MiHomeVoice.enabled(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.LOCK_TOGGLE));
+        assertTrue(MiHomeVoice.enabled(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.CLIMATE));
+        assertTrue(MiHomeVoice.enabled(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.CLIMATE_OPEN));
+        assertTrue(MiHomeVoice.enabled(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.CLIMATE_CLOSE));
+        assertTrue(MiHomeVoice.enabled(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.TRUNK));
+        assertTrue(MiHomeVoice.enabled(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.TRUNK_OPEN));
+        assertTrue(MiHomeVoice.enabled(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.TRUNK_CLOSE));
+        assertTrue(MiHomeVoice.enabled(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.FIND));
+        assertFalse(MiHomeVoice.enabled(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.ENGINE));
+        assertFalse(MiHomeVoice.enabled(BrandConfig.NETA_NAMESPACE, MiHomeVoice.Command.SUNROOF));
     }
 }
