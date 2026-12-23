@@ -558,6 +558,12 @@ final class BrandCenterUi {
             TextView desc = makeText("内置品牌可直接启用；在线适配包无需预装官方 App，一键下载即可保存。", 13, Tone.MUTED, false);
             desc.setLineSpacing(dp(2), 1f);
             add(hero, desc, 4);
+            TextView unlistedEntry = makeText("没找到你的车型品牌？采集小组件快照申请新车适配 ›", 13, Tone.ACCENT, true);
+            unlistedEntry.setPadding(0, dp(6), 0, dp(2));
+            unlistedEntry.setOnClickListener(v -> {
+                if (!tracker.hasActiveTask()) activity.openNewBrandAdaptationFlow();
+            });
+            add(hero, unlistedEntry, 4);
             add(pageBody, hero, 0);
             return;
         }
@@ -1093,17 +1099,20 @@ final class BrandCenterUi {
         probeCard.setPadding(dp(14), dp(13), dp(14), dp(13));
         LinearLayout probeRow = row();
         LinearLayout probeCopy = column();
-        add(probeCopy, makeText("未收录品牌探测沙盒", 15, Tone.INK, true), 0);
-        add(probeCopy, makeText("只读挂载任意车企官方小组件，导出零隐私 .pccsnap.json 结构快照", 12, Tone.MUTED, false), 3);
+        add(probeCopy, makeText("未收录品牌快照申请适配", 15, Tone.INK, true), 0);
+        add(probeCopy, makeText("免提取 APK · 只读挂载车企官方小组件采集零隐私快照并一键提交适配", 12, Tone.MUTED, false), 3);
         LinearLayout.LayoutParams probeCopyParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         probeCopyParams.setMarginEnd(dp(10));
         probeRow.addView(probeCopy, probeCopyParams);
 
-        Button probeBtn = makeButton("探测沙盒", ButtonKind.NORMAL, !busy, activity::openProbeSandbox);
+        Button probeBtn = makeButton("申请适配", ButtonKind.NORMAL, !busy, activity::openNewBrandAdaptationFlow);
         styleCompactAction(probeBtn);
         probeRow.addView(probeBtn);
         add(probeCard, probeRow, 0);
+        if (!busy) {
+            makeClickableCard(probeCard, 18, activity::openNewBrandAdaptationFlow);
+        }
         add(pageBody, probeCard, 8);
     }
 

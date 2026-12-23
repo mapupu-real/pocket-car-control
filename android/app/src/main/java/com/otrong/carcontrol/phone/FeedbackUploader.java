@@ -28,9 +28,10 @@ import javax.net.ssl.HttpsURLConnection;
 /**
  * Pure-Java client for the {@code feedback.otrong.com} Cloudflare anti-abuse feedback gateway.
  *
- * <p>Performs stateless SHA-256 Proof-of-Work solving, Gzip + Base64 log compression, local
- * cooldown/24h rate limiting, transient retry, and lossless clipboard fallback formatting so
- * typed owner feedback is never lost even when offline or throttled.
+ * <p>Performs stateless SHA-256 Proof-of-Work solving, Gzip + Base64 log compression, category-aware
+ * widget snapshot planning ({@code ACTIVE_BRAND} live snapshot for control anomalies and
+ * {@code PROBE_SANDBOX} unlisted brand flow for new car adaptation), local cooldown/24h rate limiting,
+ * transient retry, and lossless clipboard/file fallback formatting.
  */
 final class FeedbackUploader {
     static final String DEFAULT_BASE_URL = "https://feedback.otrong.com";
@@ -55,6 +56,10 @@ final class FeedbackUploader {
     private static final int READ_TIMEOUT_MS = 15_000;
     private static final int MAX_RESPONSE_BYTES = 32 * 1024;
 
+    private static final String AUTO_UNLISTED_PREFIX = "申请适配未收录品牌小组件：";
+    private static final String LEGACY_PREFILL_PREFIX = "请求适配/核对组件：";
+    private static final String AUTO_CONTROL_PREFIX = "控车异常组件快照上报：";
+
     private FeedbackUploader() {}
 
     enum Category {
@@ -70,6 +75,44 @@ final class FeedbackUploader {
         Category(String wireKey, String label) {
             this.wireKey = wireKey;
             this.label = label;
+        }
+    }
+
+    record SnapshotBrief(
+            String source,
+            String brandId,
+            String appLabel,
+            String packageName,
+            String officialVersionName,
+            int frameCount,
+            int approxKb,
+            boolean redirectedToOfficialApp
+    ) {
+        boolean isProbeSandbox() {
+            return "PROBE_SANDBOX".equalsIgnoreCase(source) || "UNLISTED".equalsIgnoreCase(brandId);
+        }
+
+        String displayTargetName() {
+            if (appLabel != null && !appLabel.isBlank()) return appLabel.trim();
+            if (packageName != null && !packageName.isBlank()) return packageName.trim();
+            if (brandId != null && !brandId.isBlank() && !"UNLISTED".equalsIgnoreCase(brandId)) {
+                return brandId.trim();
+            }
+            return "小组件";
+        }
+    }
+
+    record BrandIdentity(String brandId, String brandName) {}
+
+    record CategorySnapshotPlan(
+            String snapshotJson,
+            SnapshotBrief brief,
+            boolean defaultChecked,
+            boolean showUnlistedProbeFlow,
+            String checkboxLabel
+    ) {
+        boolean hasSnapshot() {
+            return snapshotJson != null && !snapshotJson.isEmpty() && brief != null;
         }
     }
 
@@ -118,13 +161,231 @@ final class FeedbackUploader {
 
     record ChallengeTicket(String challenge, int difficulty) {}
 
+    static SnapshotBrief inspectSnapshot(String snapshotJson) {
+        if (snapshotJson == null || snapshotJson.isBlank()) return null;
+        String trimmed = snapshotJson.trim();
+        byte[] utf8 = trimmed.getBytes(StandardCharsets.UTF_8);
+        if (utf8.length > MAX_SNAP_UTF8_BYTES) return null;
+        try {
+            JSONObject root = new JSONObject(trimmed);
+            if (!WidgetSnapshotDumper.SCHEMA.equals(root.optString("schema", ""))) {
+                return null;
+            }
+            boolean redirected = root.optBoolean("redirectedToOfficialApp", false);
+            JSONObject target = root.optJSONObject("target");
+            String source = target == null ? "" : target.optString("source", "").trim();
+            String brandId = target == null ? "" : target.optString("brandId", "").trim();
+            String appLabel = target == null ? "" : target.optString("appLabel", "").trim();
+            String pkg = target == null ? "" : target.optString("packageName", "").trim();
+            String ver = target == null ? "" : target.optString("officialVersionName", "").trim();
+            JSONArray frames = root.optJSONArray("frames");
+            int frameCount = frames == null ? 0 : frames.length();
+            int approxKb = Math.max(1, (utf8.length + 1023) / 1024);
+            return new SnapshotBrief(source, brandId, appLabel, pkg, ver, frameCount, approxKb, redirected);
+        } catch (JSONException invalid) {
+            return null;
+        }
+    }
+
+    /**
+     * Resolves which widget snapshot (and default checkbox / unlisted-brand guide state) applies to
+     * the currently selected feedback category:
+     * <ul>
+     *   <li>{@link Category#CONTROL}: attaches and pre-checks the currently bound active-brand widget snapshot.</li>
+     *   <li>{@link Category#BRAND_ADAPT}: enters the unlisted-brand probe sandbox flow, attaching and
+     *       pre-checking the probe snapshot once sampled.</li>
+     *   <li>Other categories: offers an optional unchecked snapshot checkbox if one is available.</li>
+     * </ul>
+     */
+    static CategorySnapshotPlan resolveCategorySnapshot(Category category,
+                                                        String explicitSnapshotJson,
+                                                        boolean explicitPrecheck,
+                                                        String activeBrandSnapshotJson,
+                                                        String probeSandboxSnapshotJson,
+                                                        String activeBrandDisplayName) {
+        Category cat = category == null ? Category.CONTROL : category;
+        String expTrim = explicitSnapshotJson == null ? "" : explicitSnapshotJson.trim();
+        String actTrim = activeBrandSnapshotJson == null ? "" : activeBrandSnapshotJson.trim();
+        String prbTrim = probeSandboxSnapshotJson == null ? "" : probeSandboxSnapshotJson.trim();
+
+        SnapshotBrief expBrief = inspectSnapshot(expTrim);
+        SnapshotBrief actBrief = inspectSnapshot(actTrim);
+        SnapshotBrief prbBrief = inspectSnapshot(prbTrim);
+
+        if (cat == Category.CONTROL) {
+            String chosenJson = "";
+            SnapshotBrief chosenBrief = null;
+            if (expBrief != null && !expBrief.isProbeSandbox()) {
+                chosenJson = expTrim;
+                chosenBrief = expBrief;
+            } else if (actBrief != null) {
+                chosenJson = actTrim;
+                chosenBrief = actBrief;
+            }
+            if (chosenBrief == null) {
+                return new CategorySnapshotPlan("", null, false, false, "");
+            }
+            String brandLabel = (activeBrandDisplayName != null && !activeBrandDisplayName.isBlank())
+                    ? activeBrandDisplayName.trim()
+                    : chosenBrief.displayTargetName();
+            String frameTag = chosenBrief.frameCount() > 1
+                    ? (" · " + chosenBrief.frameCount() + " 帧对比")
+                    : "";
+            String label = "附带当前组件快照 (" + brandLabel + frameTag
+                    + " · 约 " + chosenBrief.approxKb() + " KB)";
+            return new CategorySnapshotPlan(chosenJson, chosenBrief, true, false, label);
+        }
+
+        if (cat == Category.BRAND_ADAPT) {
+            String chosenJson = "";
+            SnapshotBrief chosenBrief = null;
+            if (expBrief != null && expBrief.isProbeSandbox()) {
+                chosenJson = expTrim;
+                chosenBrief = expBrief;
+            } else if (prbBrief != null) {
+                chosenJson = prbTrim;
+                chosenBrief = prbBrief;
+            } else if (expBrief != null) {
+                chosenJson = expTrim;
+                chosenBrief = expBrief;
+            }
+            if (chosenBrief == null) {
+                return new CategorySnapshotPlan("", null, false, true, "");
+            }
+            String frameTag = chosenBrief.frameCount() > 0
+                    ? (" · " + chosenBrief.frameCount() + " 帧")
+                    : "";
+            String prefix = chosenBrief.isProbeSandbox()
+                    ? "附带未收录品牌组件快照 ("
+                    : "附带组件适配快照 (";
+            String label = prefix + chosenBrief.displayTargetName() + frameTag
+                    + " · 约 " + chosenBrief.approxKb() + " KB)";
+            return new CategorySnapshotPlan(chosenJson, chosenBrief, true, true, label);
+        }
+
+        String chosenJson = "";
+        SnapshotBrief chosenBrief = null;
+        boolean precheck = false;
+        if (expBrief != null) {
+            chosenJson = expTrim;
+            chosenBrief = expBrief;
+            precheck = explicitPrecheck;
+        } else if (actBrief != null) {
+            chosenJson = actTrim;
+            chosenBrief = actBrief;
+        } else if (prbBrief != null) {
+            chosenJson = prbTrim;
+            chosenBrief = prbBrief;
+        }
+        if (chosenBrief == null) {
+            return new CategorySnapshotPlan("", null, false, false, "");
+        }
+        String label = "附带小组件结构快照 (" + chosenBrief.displayTargetName()
+                + " · 约 " + chosenBrief.approxKb() + " KB)";
+        return new CategorySnapshotPlan(chosenJson, chosenBrief, precheck, false, label);
+    }
+
+    static BrandIdentity resolveBrandIdentity(boolean needsBrandSelection,
+                                              BrandConfig activeBrand,
+                                              Category category,
+                                              String attachedSnapshotJson) {
+        Category cat = category == null ? Category.OTHER : category;
+        SnapshotBrief snap = inspectSnapshot(attachedSnapshotJson);
+        if (snap != null) {
+            if (snap.isProbeSandbox()) {
+                String target = !snap.appLabel().isEmpty() ? snap.appLabel() : snap.packageName();
+                String name = target.isEmpty() ? "未收录品牌" : ("未收录 · " + target);
+                return new BrandIdentity("UNLISTED", safeTrim(name, 48));
+            }
+            if (!snap.brandId().isEmpty()) {
+                if (!needsBrandSelection && activeBrand != null
+                        && snap.brandId().equalsIgnoreCase(activeBrand.id)) {
+                    return new BrandIdentity(activeBrand.id, activeBrand.name);
+                }
+                String name = !snap.appLabel().isEmpty() ? snap.appLabel() : snap.brandId();
+                return new BrandIdentity(safeTrim(snap.brandId(), 40), safeTrim(name, 48));
+            }
+        }
+        if (cat == Category.BRAND_ADAPT) {
+            return new BrandIdentity("UNLISTED", "未收录品牌");
+        }
+        if (needsBrandSelection || activeBrand == null) {
+            return new BrandIdentity("UNSELECTED", "未选品牌");
+        }
+        return new BrandIdentity(activeBrand.id, activeBrand.name);
+    }
+
+    static String summaryHintForCategory(Category category) {
+        if (category == Category.CONTROL) {
+            return "请描述控车异常现象（如点击某按钮无响应、跳未登录或状态未刷新，至少 4 个字）";
+        }
+        if (category == Category.BRAND_ADAPT) {
+            return "请填写申请适配的汽车品牌、车型与车企官方 App 名称（至少 4 个字）";
+        }
+        return "请描述遇到的现象、车型或复现步骤（至少 4 个字）";
+    }
+
+    static String buildUnlistedAdaptPrefill(SnapshotBrief brief, String existingDraft) {
+        String userNotes = stripAutoGeneratedHeader(existingDraft);
+        if (brief == null) return userNotes;
+        String title = !brief.appLabel().isEmpty() ? brief.appLabel() : brief.packageName();
+        StringBuilder header = new StringBuilder(AUTO_UNLISTED_PREFIX);
+        header.append(title.isEmpty() ? "待适配应用" : title);
+        if (!brief.officialVersionName().isEmpty()) {
+            header.append(" (v").append(brief.officialVersionName()).append(')');
+        }
+        if (!brief.packageName().isEmpty() && !brief.packageName().equals(title)) {
+            header.append(" [").append(brief.packageName()).append(']');
+        }
+        header.append("，点击动作跳官方 App 前台：")
+                .append(brief.redirectedToOfficialApp() ? "是" : "否")
+                .append("。");
+        if (userNotes.isEmpty()) return header.toString();
+        return header.append('\n').append(userNotes).toString();
+    }
+
+    static String buildControlSnapshotPrefill(SnapshotBrief brief, String brandDisplayName, String existingDraft) {
+        String userNotes = stripAutoGeneratedHeader(existingDraft);
+        if (!userNotes.isEmpty()) return userNotes;
+        if (brief == null) return "";
+        String title = (brandDisplayName != null && !brandDisplayName.isBlank())
+                ? brandDisplayName.trim()
+                : brief.displayTargetName();
+        StringBuilder header = new StringBuilder(AUTO_CONTROL_PREFIX);
+        header.append(title);
+        if (!brief.officialVersionName().isEmpty()) {
+            header.append(" (v").append(brief.officialVersionName()).append(')');
+        }
+        if (brief.frameCount() > 0) {
+            header.append("，已采集 ").append(brief.frameCount()).append(" 帧组件快照");
+        }
+        header.append("。现象说明：");
+        return header.toString();
+    }
+
+    private static String stripAutoGeneratedHeader(String draft) {
+        if (draft == null || draft.isBlank()) return "";
+        String normalized = draft.replace("\r\n", "\n").trim();
+        int newline = normalized.indexOf('\n');
+        String firstLine = (newline >= 0 ? normalized.substring(0, newline) : normalized).trim();
+        if (firstLine.startsWith(AUTO_UNLISTED_PREFIX)
+                || firstLine.startsWith(LEGACY_PREFILL_PREFIX)
+                || (firstLine.startsWith(AUTO_CONTROL_PREFIX) && firstLine.endsWith("现象说明："))) {
+            return newline >= 0 ? normalized.substring(newline + 1).trim() : "";
+        }
+        return normalized;
+    }
+
     static Payload buildFromApp(GarageApp app,
                                 Category category,
                                 String summary,
                                 String contact,
                                 boolean attachDiagnostics,
                                 String snapshotJson) {
-        BrandConfig brand = app == null || app.brand == null ? BrandConfig.GALAXY : app.brand;
+        boolean needsBrandSelection = app != null && app.needsBrandSelection();
+        BrandConfig activeBrand = app == null ? null : app.brand;
+        String cleanSnap = snapshotJson == null ? "" : snapshotJson.trim();
+        BrandIdentity identity = resolveBrandIdentity(needsBrandSelection, activeBrand, category, cleanSnap);
         WearDeviceMode mode = app == null || app.wearDeviceMode() == null
                 ? WearDeviceMode.AUTO : app.wearDeviceMode();
         String wearVer = app == null ? "" : app.installedWearVersion();
@@ -137,8 +398,8 @@ final class FeedbackUploader {
         String diag = attachDiagnostics && app != null ? app.exportDiagnostics() : "";
         return new Payload(
                 category,
-                brand.id,
-                brand.name,
+                identity.brandId(),
+                identity.brandName(),
                 mode.id,
                 appVer,
                 wearVer,
@@ -146,7 +407,7 @@ final class FeedbackUploader {
                 summary,
                 contact,
                 diag,
-                snapshotJson == null ? "" : snapshotJson
+                cleanSnap
         );
     }
 
@@ -443,6 +704,12 @@ final class FeedbackUploader {
         sb.append("机型：").append(payload.deviceModel()).append('\n');
         if (!payload.contact().isEmpty()) {
             sb.append("联系：").append(payload.contact()).append('\n');
+        }
+        SnapshotBrief snapBrief = inspectSnapshot(payload.snapshotJson());
+        if (snapBrief != null) {
+            sb.append("组件快照：已采集 ").append(snapBrief.displayTargetName())
+                    .append(" (").append(snapBrief.frameCount()).append(" 帧 · 约 ")
+                    .append(snapBrief.approxKb()).append(" KB，可在弹窗导出 .pccsnap.json 文件)\n");
         }
         if (failureReason != null && !failureReason.isBlank()) {
             sb.append("离线原因：").append(failureReason.trim()).append('\n');

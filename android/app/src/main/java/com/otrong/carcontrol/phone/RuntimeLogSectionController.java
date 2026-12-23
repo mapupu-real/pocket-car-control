@@ -39,6 +39,7 @@ final class RuntimeLogSectionController {
     private final GarageApp app;
     private final ThemeDialogs dialogs;
     private final PhoneUiKit ui;
+    private final WidgetProbeSandbox probeSandbox;
     private final int exportRequestCode;
     private final BooleanSupplier isResumed;
     private final Consumer<String> toast;
@@ -52,11 +53,13 @@ final class RuntimeLogSectionController {
     private String renderedLogs = "";
 
     RuntimeLogSectionController(Activity activity, GarageApp app, ThemeDialogs dialogs, PhoneUiKit ui,
-                                int exportRequestCode, BooleanSupplier isResumed, Consumer<String> toast) {
+                                WidgetProbeSandbox probeSandbox, int exportRequestCode,
+                                BooleanSupplier isResumed, Consumer<String> toast) {
         this.activity = activity;
         this.app = app;
         this.dialogs = dialogs;
         this.ui = ui;
+        this.probeSandbox = probeSandbox;
         this.exportRequestCode = exportRequestCode;
         this.isResumed = isResumed;
         this.toast = toast;
@@ -82,8 +85,13 @@ final class RuntimeLogSectionController {
         logHeader.addView(weakWifiAction);
         TextView feedbackLogs = ui.text("反馈", 13, PhoneUiKit.MINT, true);
         feedbackLogs.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
-        feedbackLogs.setOnClickListener(view -> FeedbackDialog.show(
-                activity, app, dialogs, "", FeedbackUploader.Category.CONTROL, "", false));
+        feedbackLogs.setOnClickListener(view -> {
+            if (probeSandbox != null) {
+                probeSandbox.openFeedback(FeedbackUploader.Category.CONTROL, "");
+            } else {
+                FeedbackDialog.show(activity, app, dialogs, "", FeedbackUploader.Category.CONTROL, "", false);
+            }
+        });
         logHeader.addView(feedbackLogs);
         TextView exportLogs = ui.text("导出", 13, PhoneUiKit.MINT, false);
         exportLogs.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));

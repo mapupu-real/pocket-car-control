@@ -218,7 +218,7 @@ final class SettingsPageController {
                 host::checkForUpdates);
         ui.addSettingsRow(about, AppNotices.SUPPORT_ROW_TITLE, AppNotices.SUPPORT_ROW_SUBTITLE,
                 this::showSupportDialog);
-        ui.addSettingsRow(about, "意见反馈与日志上报", "提交问题、建议或一键上传脱敏诊断包",
+        ui.addSettingsRow(about, "意见反馈与日志上报", "反馈控车异常（自动带当前组件快照）或申请新车适配",
                 this::showFeedbackDialog);
         return page;
     }
@@ -451,13 +451,15 @@ final class SettingsPageController {
         String activeLabel = hasActiveBrand
                 ? "导出" + app.brand.name + "当前小组件快照"
                 : "导出当前品牌小组件快照（需先绑定）";
+        String adaptFlowLabel = "申请新车适配（未收录品牌快照流程）";
         String sandboxLabel = probeSandbox.hasActiveProbeWidget()
-                ? "未收录品牌探测沙盒（进行中）"
+                ? "未收录品牌探测沙盒（进行中 · 本地导出）"
                 : "未收录品牌探测沙盒（只读挂载采样）";
         dialogs.builder()
                 .setTitle("适配快照与探测沙盒")
-                .setItems(new String[]{activeLabel, sandboxLabel}, (dialog, which) -> {
+                .setItems(new String[]{activeLabel, adaptFlowLabel, sandboxLabel}, (dialog, which) -> {
                     if (which == 0) probeSandbox.openActiveBrandSnapshot();
+                    else if (which == 1) probeSandbox.openFeedback(FeedbackUploader.Category.BRAND_ADAPT, "");
                     else probeSandbox.openProbeSandbox();
                 })
                 .setNegativeButton("取消", null)
@@ -491,7 +493,10 @@ final class SettingsPageController {
     }
 
     private void showFeedbackDialog() {
-        String snap = probeSandbox == null ? "" : probeSandbox.latestCapturedSnapshotJson();
-        FeedbackDialog.show(activity, app, dialogs, snap, FeedbackUploader.Category.CONTROL, "", false);
+        if (probeSandbox != null) {
+            probeSandbox.openFeedback(FeedbackUploader.Category.CONTROL, "");
+        } else {
+            FeedbackDialog.show(activity, app, dialogs, "", FeedbackUploader.Category.CONTROL, "", false);
+        }
     }
 }

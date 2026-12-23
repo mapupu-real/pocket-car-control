@@ -9,7 +9,6 @@ import android.appwidget.AppWidgetProviderInfo;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -17,7 +16,6 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
-import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Typeface;
@@ -33,7 +31,6 @@ import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
@@ -52,6 +49,9 @@ import android.widget.TextView;
 import com.otrong.carcontrol.appearance.ThemeDialogs;
 import com.otrong.carcontrol.appearance.ThemeStyles;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -67,7 +67,8 @@ import java.util.Set;
 /**
  * Read-only diagnostic snapshot workstation for the currently bound official widget as well as an
  * isolated {@link AppWidgetHost} sandbox ({@code PROBE_HOST_ID}) that lets owners of unlisted car
- * brands sample desensitized {@code .pccsnap.json} structure bundles without installing an APK unpacker.
+ * brands sample desensitized {@code .pccsnap.json} structure bundles and return directly into the
+ * {@link FeedbackDialog} workflow without installing an APK unpacker.
  */
 final class WidgetProbeSandbox {
     static final int PROBE_HOST_ID = 0x2f505242;
@@ -79,6 +80,13 @@ final class WidgetProbeSandbox {
     private static final String PREF_PROBE_WIDGET_ID = "probeSandboxWidgetId";
     private static final DateTimeFormatter FILE_STAMP =
             DateTimeFormatter.ofPattern("uuuuMMdd-HHmmss", Locale.ROOT);
+    private static final long AUTO_CAPTURE_DEBOUNCE_MS = WidgetSnapshotDumper.DEFAULT_AUTO_CAPTURE_DEBOUNCE_MS;
+
+    private record FeedbackReturnContext(
+            FeedbackUploader.Category category,
+            String draftSummary,
+            String draftContact
+    ) {}
 
     private final MainActivity activity;
     private final GarageApp app;
@@ -89,17 +97,19 @@ final class WidgetProbeSandbox {
     private final AppWidgetHost probeHost;
     private final WidgetConfigurationPolicy.ConfigureSession configureSession =
             new WidgetConfigurationPolicy.ConfigureSession();
+    private final FeedbackDialog.Host feedbackHostBridge;
 
     private int pendingProbeBindId = AppWidgetManager.INVALID_APPWIDGET_ID;
     private int probeWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
     private ProbeHostedView probeView;
     private boolean probeListening;
 
-    private static final long AUTO_CAPTURE_DEBOUNCE_MS = WidgetSnapshotDumper.DEFAULT_AUTO_CAPTURE_DEBOUNCE_MS;
-
-    private WidgetSnapshotDumper.Session activeSession;
-    private WidgetSnapshotDumper.FrameSnapshot latestLiveFrame;
+    private WidgetSnapshotDumper.Session activeBrandSession;
+    private WidgetSnapshotDumper.Session probeSandboxSession;
+    private WidgetSnapshotDumper.FrameSnapshot latestActiveLiveFrame;
+    private WidgetSnapshotDumper.FrameSnapshot latestProbeLiveFrame;
     private boolean activeWorkstationSandboxMode = true;
+    private FeedbackReturnContext pendingFeedbackReturn;
     private Runnable pendingAutoCapture;
     private String pendingExportPayload = "";
     private AlertDialog pickerDialog;
@@ -167,7 +177,140 @@ final class WidgetProbeSandbox {
                 }
             }
         };
+        this.feedbackHostBridge = new FeedbackDialog.Host() {
+            @Override public String activeBrandSnapshotJson() {
+                return captureActiveBrandSnapshotJson();
+            }
+
+            @Override public String probeSandboxSnapshotJson() {
+                return captureProbeSandboxSnapshotJson();
+            }
+
+            @Override public void launchUnlistedProbeFlow(String draftSummary,
+                                                          String draftContact,
+                                                          boolean forcePicker) {
+                openUnlistedProbeForFeedback(draftSummary, draftContact, forcePicker);
+            }
+
+            @Override public void launchActiveBrandMultiFrameFlow(String draftSummary, String draftContact) {
+                openActiveBrandMultiFrameForFeedback(draftSummary, draftContact);
+            }
+
+            @Override public void exportSnapshotFile(String snapshotJson, String slugHint) {
+                exportRawSnapshotJson(snapshotJson, slugHint);
+            }
+        };
         restoreSavedProbeIfValid();
+    }
+
+    FeedbackDialog.Host feedbackHost() {
+        return feedbackHostBridge;
+    }
+
+    /**
+     * Opens the unified feedback dialog with live current-widget snapshot support and unlisted
+     * brand probe sandbox workflow integration.
+     */
+    void openFeedback(FeedbackUploader.Category initialCategory, String initialSummary) {
+        pendingFeedbackReturn = null;
+        FeedbackUploader.Category cat = initialCategory == null
+                ? FeedbackUploader.Category.CONTROL
+                : initialCategory;
+        FeedbackDialog.show(activity, app, dialogs, feedbackHostBridge,
+                "", cat, initialSummary == null ? "" : initialSummary, "", true);
+    }
+
+    /**
+     * Launches the guided unlisted-brand probe sandbox workflow that returns directly to
+     * {@link FeedbackDialog} under {@link FeedbackUploader.Category#BRAND_ADAPT}.
+     */
+    void openUnlistedProbeForFeedback(String draftSummary, String draftContact, boolean forcePicker) {
+        pendingFeedbackReturn = new FeedbackReturnContext(
+                FeedbackUploader.Category.BRAND_ADAPT,
+                draftSummary == null ? "" : draftSummary,
+                draftContact == null ? "" : draftContact);
+        restoreSavedProbeIfValid();
+        if (!forcePicker && hasActiveProbeWidget()) {
+            ensureProbeSessionInitialized();
+            showWorkstationDialog(true);
+        } else {
+            showProviderPicker();
+        }
+    }
+
+    /**
+     * Launches the multi-frame snapshot workstation for the currently bound active brand widget and
+     * returns directly to {@link FeedbackDialog} under {@link FeedbackUploader.Category#CONTROL}.
+     */
+    void openActiveBrandMultiFrameForFeedback(String draftSummary, String draftContact) {
+        if (app.needsBrandSelection() || app.widgets == null || app.widgets.primary() == null) {
+            openFeedback(FeedbackUploader.Category.CONTROL, draftSummary);
+            return;
+        }
+        pendingFeedbackReturn = new FeedbackReturnContext(
+                FeedbackUploader.Category.CONTROL,
+                draftSummary == null ? "" : draftSummary,
+                draftContact == null ? "" : draftContact);
+        openActiveBrandSnapshotInternal();
+    }
+
+    /**
+     * Captures a sanitized {@code .pccsnap.json} snapshot of the currently bound active-brand
+     * official widget (reusing an existing multi-frame {@code ACTIVE_BRAND} session when available).
+     */
+    String captureActiveBrandSnapshotJson() {
+        if (app == null || app.needsBrandSelection() || app.widgets == null) return "";
+        GalaxyWidgets.Card card = app.widgets.primary();
+        if (card == null) return "";
+
+        if (activeBrandSession != null
+                && app.brand.packageName.equals(activeBrandSession.target().packageName())) {
+            if (activeBrandSession.frameA() == null || activeBrandSession.isSkeletonFallback()) {
+                WidgetSnapshotDumper.FrameSnapshot fresh =
+                        app.widgets.captureSnapshotFrame(card, "frame_a", activeBrandSession.sessionSalt());
+                if (fresh != null) {
+                    latestActiveLiveFrame = fresh;
+                    activeBrandSession.autoIngestFrame(fresh, SystemClock.elapsedRealtime());
+                }
+            }
+            if (activeBrandSession.capturedFrameCount() > 0) {
+                return activeBrandSession.toJsonString(0);
+            }
+        }
+
+        AppWidgetProviderInfo info = app.widgets.cardProviderInfo(card);
+        WidgetSnapshotDumper.EnvMeta env = app.widgets.captureSnapshotEnv();
+        WidgetSnapshotDumper.TargetMeta target = WidgetSnapshotDumper.inspectTargetMeta(
+                activity, "ACTIVE_BRAND", app.brand.id, app.brand.packageName, app.brand.provider, info);
+        WidgetSnapshotDumper.Session ephemeral = new WidgetSnapshotDumper.Session(env, target);
+        WidgetSnapshotDumper.FrameSnapshot frame =
+                app.widgets.captureSnapshotFrame(card, "frame_a", ephemeral.sessionSalt());
+        if (frame == null) return "";
+        ephemeral.setFrameA(frame);
+        return ephemeral.toJsonString(0);
+    }
+
+    /**
+     * Returns the latest sanitized {@code .pccsnap.json} snapshot from the unlisted-brand probe
+     * sandbox if an unlisted widget is currently mounted or has been sampled in this session.
+     */
+    String captureProbeSandboxSnapshotJson() {
+        restoreSavedProbeIfValid();
+        if (hasActiveProbeWidget()) {
+            ensureProbeSessionInitialized();
+            if (probeSandboxSession != null
+                    && (probeSandboxSession.frameA() == null || probeSandboxSession.isSkeletonFallback())) {
+                WidgetSnapshotDumper.FrameSnapshot fresh = sampleCurrentFrame(true, "frame_a");
+                if (fresh != null) {
+                    latestProbeLiveFrame = fresh;
+                    probeSandboxSession.autoIngestFrame(fresh, SystemClock.elapsedRealtime());
+                }
+            }
+        }
+        if (probeSandboxSession != null && probeSandboxSession.capturedFrameCount() > 0) {
+            return probeSandboxSession.toJsonString(0);
+        }
+        return "";
     }
 
     boolean hasActiveProbeWidget() {
@@ -206,6 +349,7 @@ final class WidgetProbeSandbox {
             } else {
                 probeHost.deleteAppWidgetId(candidateId);
                 activity.toast("已取消沙盒小组件绑定");
+                restorePendingFeedbackOnCancel();
             }
             return true;
         }
@@ -236,6 +380,11 @@ final class WidgetProbeSandbox {
      * Opens the snapshot workstation directly for the active brand's bound official widget.
      */
     void openActiveBrandSnapshot() {
+        pendingFeedbackReturn = null;
+        openActiveBrandSnapshotInternal();
+    }
+
+    private void openActiveBrandSnapshotInternal() {
         if (app.needsBrandSelection() || app.widgets == null) {
             openProbeSandbox();
             return;
@@ -257,17 +406,22 @@ final class WidgetProbeSandbox {
         WidgetSnapshotDumper.TargetMeta target = WidgetSnapshotDumper.inspectTargetMeta(
                 activity, "ACTIVE_BRAND", app.brand.id, app.brand.packageName, app.brand.provider, info);
 
-        if (activeSession == null
-                || !"ACTIVE_BRAND".equals(activeSession.target().source())
-                || !app.brand.packageName.equals(activeSession.target().packageName())) {
-            activeSession = new WidgetSnapshotDumper.Session(env, target);
+        if (activeBrandSession == null
+                || !app.brand.packageName.equals(activeBrandSession.target().packageName())) {
+            activeBrandSession = new WidgetSnapshotDumper.Session(env, target);
             WidgetSnapshotDumper.FrameSnapshot first =
-                    app.widgets.captureSnapshotFrame(card, "frame_a", activeSession.sessionSalt());
-            if (first != null) activeSession.setFrameA(first);
-        } else if (activeSession.frameA() == null) {
+                    app.widgets.captureSnapshotFrame(card, "frame_a", activeBrandSession.sessionSalt());
+            if (first != null) {
+                latestActiveLiveFrame = first;
+                activeBrandSession.setFrameA(first);
+            }
+        } else if (activeBrandSession.frameA() == null) {
             WidgetSnapshotDumper.FrameSnapshot first =
-                    app.widgets.captureSnapshotFrame(card, "frame_a", activeSession.sessionSalt());
-            if (first != null) activeSession.setFrameA(first);
+                    app.widgets.captureSnapshotFrame(card, "frame_a", activeBrandSession.sessionSalt());
+            if (first != null) {
+                latestActiveLiveFrame = first;
+                activeBrandSession.setFrameA(first);
+            }
         }
 
         showWorkstationDialog(false);
@@ -277,6 +431,7 @@ final class WidgetProbeSandbox {
      * Opens the isolated read-only widget probe sandbox for unlisted / unadapted vehicle apps.
      */
     void openProbeSandbox() {
+        pendingFeedbackReturn = null;
         restoreSavedProbeIfValid();
         if (hasActiveProbeWidget()) {
             ensureProbeSessionInitialized();
@@ -284,6 +439,30 @@ final class WidgetProbeSandbox {
         } else {
             showProviderPicker();
         }
+    }
+
+    private WidgetSnapshotDumper.Session sessionFor(boolean sandboxMode) {
+        return sandboxMode ? probeSandboxSession : activeBrandSession;
+    }
+
+    private WidgetSnapshotDumper.FrameSnapshot latestLiveFor(boolean sandboxMode) {
+        return sandboxMode ? latestProbeLiveFrame : latestActiveLiveFrame;
+    }
+
+    private void setLatestLiveFor(boolean sandboxMode, WidgetSnapshotDumper.FrameSnapshot frame) {
+        if (sandboxMode) {
+            latestProbeLiveFrame = frame;
+        } else {
+            latestActiveLiveFrame = frame;
+        }
+    }
+
+    private void restorePendingFeedbackOnCancel() {
+        FeedbackReturnContext ctx = pendingFeedbackReturn;
+        if (ctx == null) return;
+        pendingFeedbackReturn = null;
+        FeedbackDialog.show(activity, app, dialogs, feedbackHostBridge,
+                "", ctx.category(), ctx.draftSummary(), ctx.draftContact(), true);
     }
 
     private void restoreSavedProbeIfValid() {
@@ -360,10 +539,8 @@ final class WidgetProbeSandbox {
         }
         probeWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
         probeView = null;
-        latestLiveFrame = null;
-        if (activeSession != null && "PROBE_SANDBOX".equals(activeSession.target().source())) {
-            activeSession = null;
-        }
+        latestProbeLiveFrame = null;
+        probeSandboxSession = null;
         prefs.edit().remove(PREF_PROBE_WIDGET_ID).apply();
     }
 
@@ -372,9 +549,11 @@ final class WidgetProbeSandbox {
         List<ProviderEntry> allProviders = loadInstalledProviders();
         if (allProviders.isEmpty()) {
             activity.toast("未在系统中枚举到可绑定的桌面小组件");
+            restorePendingFeedbackOnCancel();
             return;
         }
 
+        boolean inFeedbackFlow = pendingFeedbackReturn != null;
         ThemeStyles.Palette palette = dialogs.palette();
         Context ctx = dialogs.context();
 
@@ -383,9 +562,11 @@ final class WidgetProbeSandbox {
         container.setPadding(dp(20), dp(4), dp(20), dp(8));
 
         TextView intro = new TextView(ctx);
-        intro.setText("选择车企官方 4×2 车控小组件进入只读探测沙盒（先在官方 App 登录并绑车）。沙盒不开启任何自动车控或穿戴联动。");
+        intro.setText(inFeedbackFlow
+                ? "第 1/2 步：选择车企官方 4×2 车控小组件（请先在官方 App 登录并绑车）。绑定后会自动采集零隐私结构快照并返回反馈窗口。"
+                : "选择车企官方 4×2 车控小组件进入只读探测沙盒（先在官方 App 登录并绑车）。沙盒不开启任何自动车控或穿戴联动。");
         intro.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        intro.setTextColor(palette.muted());
+        intro.setTextColor(inFeedbackFlow ? palette.accent() : palette.muted());
         intro.setLineSpacing(dp(2), 1f);
         container.addView(intro);
 
@@ -440,9 +621,12 @@ final class WidgetProbeSandbox {
             }
         };
         listView.setAdapter(adapter);
+
+        final boolean[] choosingItem = new boolean[]{false};
         listView.setOnItemClickListener((parent, view, position, id) -> {
             if (position < 0 || position >= filtered.size()) return;
             ProviderEntry chosen = filtered.get(position);
+            choosingItem[0] = true;
             if (pickerDialog != null) pickerDialog.dismiss();
             startProbeBind(chosen.info());
         });
@@ -466,10 +650,15 @@ final class WidgetProbeSandbox {
         });
 
         pickerDialog = dialogs.builder()
-                .setTitle("未收录品牌探测沙盒")
+                .setTitle(inFeedbackFlow ? "选择未收录品牌小组件" : "未收录品牌探测沙盒")
                 .setView(container)
-                .setNegativeButton("取消", null)
+                .setNegativeButton(inFeedbackFlow ? "返回反馈" : "取消", (d, w) -> {
+                    if (!choosingItem[0]) restorePendingFeedbackOnCancel();
+                })
                 .show();
+        pickerDialog.setOnCancelListener(d -> {
+            if (!choosingItem[0]) restorePendingFeedbackOnCancel();
+        });
         ThemeDialogs.bindRotaryScroll(pickerDialog, listView);
     }
 
@@ -549,6 +738,7 @@ final class WidgetProbeSandbox {
             probeHost.deleteAppWidgetId(id);
             stopProbeListening();
             activity.toast("系统未能打开小组件绑定授权页");
+            restorePendingFeedbackOnCancel();
         }
     }
 
@@ -558,6 +748,7 @@ final class WidgetProbeSandbox {
             probeHost.deleteAppWidgetId(id);
             stopProbeListening();
             activity.toast("沙盒小组件绑定未完成");
+            restorePendingFeedbackOnCancel();
             return;
         }
         attachProbeView(id, info, true);
@@ -627,38 +818,38 @@ final class WidgetProbeSandbox {
         AppWidgetProviderInfo info = manager.getAppWidgetInfo(probeWidgetId);
         String pkg = info != null && info.provider != null ? info.provider.getPackageName() : "";
         String provider = info != null && info.provider != null ? info.provider.getClassName() : "";
-        if (activeSession == null
-                || !"PROBE_SANDBOX".equals(activeSession.target().source())
-                || !pkg.equals(activeSession.target().packageName())
-                || !provider.equals(activeSession.target().provider())) {
+        if (probeSandboxSession == null
+                || !pkg.equals(probeSandboxSession.target().packageName())
+                || !provider.equals(probeSandboxSession.target().provider())) {
             WidgetSnapshotDumper.EnvMeta env =
                     WidgetSnapshotDumper.captureEnv(activity, probeWidthDp(), PROBE_HEIGHT_DP);
             WidgetSnapshotDumper.TargetMeta target = WidgetSnapshotDumper.inspectTargetMeta(
                     activity, "PROBE_SANDBOX", "UNLISTED", pkg, provider, info);
-            activeSession = new WidgetSnapshotDumper.Session(env, target);
-            latestLiveFrame = null;
+            probeSandboxSession = new WidgetSnapshotDumper.Session(env, target);
+            latestProbeLiveFrame = null;
             autoCaptureNow(true);
         }
     }
 
     private WidgetSnapshotDumper.FrameSnapshot sampleCurrentFrame(boolean sandboxMode, String label) {
-        if (activeSession == null) return null;
+        WidgetSnapshotDumper.Session session = sessionFor(sandboxMode);
+        if (session == null) return null;
         if (sandboxMode) {
             if (probeView == null) return null;
             layoutProbeView();
             boolean night = (activity.getResources().getConfiguration().uiMode
                     & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
             return WidgetSnapshotDumper.captureViewFrame(
-                    probeView, label, probeView.layout, probeView.revision, night, activeSession.sessionSalt());
+                    probeView, label, probeView.layout, probeView.revision, night, session.sessionSalt());
         }
         if (app.widgets == null) return null;
         GalaxyWidgets.Card card = app.widgets.primary();
         if (card == null) return null;
-        return app.widgets.captureSnapshotFrame(card, label, activeSession.sessionSalt());
+        return app.widgets.captureSnapshotFrame(card, label, session.sessionSalt());
     }
 
     private void scheduleAutoCapture(boolean sandboxMode) {
-        if (activeSession == null || sandboxMode != activeWorkstationSandboxMode) return;
+        if (sessionFor(sandboxMode) == null || sandboxMode != activeWorkstationSandboxMode) return;
         cancelPendingAutoCapture();
         pendingAutoCapture = () -> {
             pendingAutoCapture = null;
@@ -685,21 +876,55 @@ final class WidgetProbeSandbox {
     }
 
     private WidgetSnapshotDumper.AutoCaptureResult autoCaptureNow(boolean sandboxMode) {
-        if (activeSession == null) return null;
+        WidgetSnapshotDumper.Session session = sessionFor(sandboxMode);
+        if (session == null) return null;
         WidgetSnapshotDumper.FrameSnapshot captured = sampleCurrentFrame(sandboxMode, "frame_a");
         if (captured == null) return null;
-        latestLiveFrame = captured;
-        return activeSession.autoIngestFrame(captured, SystemClock.elapsedRealtime());
+        setLatestLiveFor(sandboxMode, captured);
+        return session.autoIngestFrame(captured, SystemClock.elapsedRealtime());
+    }
+
+    private void completeWorkstationToFeedback(boolean sandboxMode) {
+        WidgetSnapshotDumper.Session session = sessionFor(sandboxMode);
+        if (session == null) return;
+        ensureFallbackFrameBeforeExport(sandboxMode);
+        String snapJson = session.toJsonString(0);
+        FeedbackUploader.SnapshotBrief brief = FeedbackUploader.inspectSnapshot(snapJson);
+
+        FeedbackReturnContext returnCtx = pendingFeedbackReturn;
+        pendingFeedbackReturn = null;
+
+        FeedbackUploader.Category targetCat = returnCtx != null
+                ? returnCtx.category()
+                : (sandboxMode
+                        ? FeedbackUploader.Category.BRAND_ADAPT
+                        : FeedbackUploader.Category.CONTROL);
+        String existingDraft = returnCtx != null ? returnCtx.draftSummary() : "";
+        String existingContact = returnCtx != null ? returnCtx.draftContact() : "";
+
+        String mergedSummary;
+        if (targetCat == FeedbackUploader.Category.BRAND_ADAPT) {
+            mergedSummary = FeedbackUploader.buildUnlistedAdaptPrefill(brief, existingDraft);
+        } else {
+            String activeName = (!app.needsBrandSelection() && app.brand != null) ? app.brand.name : "";
+            mergedSummary = FeedbackUploader.buildControlSnapshotPrefill(brief, activeName, existingDraft);
+        }
+
+        dismissDialogs();
+        FeedbackDialog.show(activity, app, dialogs, feedbackHostBridge,
+                snapJson, targetCat, mergedSummary, existingContact, true);
     }
 
     private void showWorkstationDialog(boolean sandboxMode) {
         dismissDialogs();
-        if (activeSession == null) return;
+        WidgetSnapshotDumper.Session session = sessionFor(sandboxMode);
+        if (session == null) return;
         activeWorkstationSandboxMode = sandboxMode;
         if (sandboxMode) {
             startProbeListening();
         }
 
+        boolean inFeedbackFlow = pendingFeedbackReturn != null;
         ThemeStyles.Palette palette = dialogs.palette();
         Context ctx = dialogs.context();
 
@@ -732,7 +957,7 @@ final class WidgetProbeSandbox {
         body.addView(guidanceBanner, guidanceLp);
 
         TextView safetyNotice = new TextView(ctx);
-        safetyNotice.setText("零隐私脱敏承诺：车牌、车架号(VIN)、手机号、昵称、定位地址与车型大图均已在本地抹除。下方为即将导出的完整 JSON 明文，请审阅确认后再复制或导出。");
+        safetyNotice.setText("零隐私脱敏承诺：车牌、车架号(VIN)、手机号、昵称、定位地址与车型大图均已在本地抹除。下方为即将上报/导出的完整 JSON 明文。");
         safetyNotice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         safetyNotice.setTextColor(palette.muted());
         safetyNotice.setLineSpacing(dp(2), 1f);
@@ -743,7 +968,7 @@ final class WidgetProbeSandbox {
 
         if (sandboxMode && probeView != null) {
             TextView liveLabel = new TextView(ctx);
-            liveLabel.setText("只读沙盒实时组件预览（可点刷新，不触发自动车控/穿戴联动）");
+            liveLabel.setText("只读沙盒实时组件预览（可点刷新/按钮触发多帧对比，不开启自动车控）");
             liveLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             liveLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             liveLabel.setTextColor(palette.accent());
@@ -796,7 +1021,7 @@ final class WidgetProbeSandbox {
         redirectCheck.setText("点击后跳转了官方 App 前台");
         redirectCheck.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         redirectCheck.setTextColor(palette.ink());
-        redirectCheck.setChecked(activeSession.redirectedToOfficialApp());
+        redirectCheck.setChecked(session.redirectedToOfficialApp());
         LinearLayout.LayoutParams redirectLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         redirectLp.topMargin = dp(6);
@@ -828,84 +1053,110 @@ final class WidgetProbeSandbox {
         body.addView(jsonPreview, previewLp);
 
         Runnable syncUi = () -> {
-            if (activeSession == null) return;
-            WidgetSnapshotDumper.FrameSnapshot live = latestLiveFrame != null
-                    ? latestLiveFrame
-                    : (activeSession.frameC() != null ? activeSession.frameC()
-                    : (activeSession.frameB() != null ? activeSession.frameB() : activeSession.frameA()));
+            WidgetSnapshotDumper.Session cur = sessionFor(sandboxMode);
+            if (cur == null) return;
+            WidgetSnapshotDumper.FrameSnapshot latestLive = latestLiveFor(sandboxMode);
+            WidgetSnapshotDumper.FrameSnapshot live = latestLive != null
+                    ? latestLive
+                    : (cur.frameC() != null ? cur.frameC()
+                    : (cur.frameB() != null ? cur.frameB() : cur.frameA()));
             liveStatusBar.setText(WidgetSnapshotDumper.statusBarText(live));
             guidanceBanner.setText(WidgetSnapshotDumper.guidanceMessage(
-                    live, activeSession.capturedFrameCount(), activeSession.isFrameALocked()));
+                    live, cur.capturedFrameCount(), cur.isFrameALocked()));
 
-            WidgetSnapshotDumper.TargetMeta target = activeSession.target();
+            WidgetSnapshotDumper.TargetMeta target = cur.target();
             String certShort = target.certificateSha256().length() >= 12
                     ? target.certificateSha256().substring(0, 12) + "…" : "未读取";
             String layoutNow = live != null && !live.rootLayout().isEmpty()
                     ? live.rootLayout() : target.initialLayout();
-            metaSummary.setText("目标包：" + target.packageName()
+            String labelPrefix = target.appLabel().isEmpty() ? "" : (target.appLabel() + " · ");
+            metaSummary.setText("目标应用：" + labelPrefix + target.packageName()
                     + " (" + (target.officialVersionName().isEmpty() ? "?" : target.officialVersionName())
                     + " / " + target.officialVersionCode() + ")\n"
                     + "证书 SHA-256：" + certShort
                     + " · 布局：" + (layoutNow.isEmpty() ? "待渲染" : layoutNow));
-            frameSummary.setText(activeSession.summaryLine());
-            jsonPreview.setText(activeSession.toJsonString(2));
+            frameSummary.setText(cur.summaryLine());
+            jsonPreview.setText(cur.toJsonString(2));
         };
         refreshWorkstationUi = syncUi;
 
         redirectCheck.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (activeSession != null) {
-                activeSession.setRedirectedToOfficialApp(isChecked);
+            WidgetSnapshotDumper.Session cur = sessionFor(sandboxMode);
+            if (cur != null) {
+                cur.setRedirectedToOfficialApp(isChecked);
                 syncUi.run();
             }
         });
 
         addChipButton(actionRow, palette, "重新自动抓帧", 0, () -> {
-            if (activeSession == null) return;
-            activeSession.resetCapturedFrames();
+            WidgetSnapshotDumper.Session cur = sessionFor(sandboxMode);
+            if (cur == null) return;
+            cur.resetCapturedFrames();
             autoCaptureNow(sandboxMode);
             syncUi.run();
             activity.toast("已重置抓帧记录，继续自动监听组件变化");
         });
         addChipButton(actionRow, palette, "复制 JSON", 8, () -> {
-            if (activeSession == null) return;
+            WidgetSnapshotDumper.Session cur = sessionFor(sandboxMode);
+            if (cur == null) return;
             ensureFallbackFrameBeforeExport(sandboxMode);
-            copySnapshotToClipboard(activeSession.toJsonString(2));
+            copySnapshotToClipboard(cur.toJsonString(2));
         });
-        addChipButton(actionRow, palette, "一键上报", 8, () -> {
-            if (activeSession == null) return;
-            ensureFallbackFrameBeforeExport(sandboxMode);
-            WidgetSnapshotDumper.TargetMeta t = activeSession.target();
-            String prefill = t.packageName().isEmpty()
-                    ? ""
-                    : "请求适配/核对组件：" + t.packageName()
-                            + (t.officialVersionName().isEmpty() ? "" : " (v" + t.officialVersionName() + ")")
-                            + "，点击动作是否需跳前台：" + (activeSession.redirectedToOfficialApp() ? "是" : "否") + "。";
-            FeedbackDialog.show(activity, app, dialogs, activeSession.toJsonString(0),
-                    FeedbackUploader.Category.BRAND_ADAPT, prefill, true);
-        });
+        if (inFeedbackFlow) {
+            addChipButton(actionRow, palette, "导出文件", 8, () -> exportSnapshotFile(sandboxMode));
+        } else {
+            addChipButton(actionRow, palette, sandboxMode ? "一键上报适配" : "一键反馈异常", 8,
+                    () -> completeWorkstationToFeedback(sandboxMode));
+        }
 
+        final boolean[] navigatingWithinFlow = new boolean[]{false};
         if (sandboxMode && probeWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
             AppWidgetProviderInfo info = manager.getAppWidgetInfo(probeWidgetId);
             if (info != null && info.configure != null) {
                 addChipButton(actionRow, palette, "官方配置页", 8, () -> launchProbeConfigure(info));
             }
-            addChipButton(actionRow, palette, "换其他组件", 8, this::showProviderPicker);
+            addChipButton(actionRow, palette, "换其他组件", 8, () -> {
+                navigatingWithinFlow[0] = true;
+                showProviderPicker();
+            });
         }
 
         syncUi.run();
 
+        String dialogTitle = sandboxMode
+                ? (inFeedbackFlow ? "第 2/2 步 · 采集未收录品牌快照" : "未收录品牌探测沙盒")
+                : app.brand.name + "适配诊断快照";
+
         AlertDialog.Builder builder = dialogs.builder()
-                .setTitle(sandboxMode ? "未收录品牌探测沙盒" : app.brand.name + "适配诊断快照")
-                .setView(scroll)
-                .setPositiveButton("导出文件", (d, w) -> exportSnapshotFile())
-                .setNegativeButton("关闭", null);
+                .setTitle(dialogTitle)
+                .setView(scroll);
+        if (inFeedbackFlow) {
+            builder.setPositiveButton("带快照去提交", (d, w) -> {
+                navigatingWithinFlow[0] = true;
+                completeWorkstationToFeedback(sandboxMode);
+            });
+            builder.setNegativeButton("返回反馈", (d, w) -> {
+                navigatingWithinFlow[0] = true;
+                restorePendingFeedbackOnCancel();
+            });
+        } else {
+            builder.setPositiveButton("导出文件", (d, w) -> exportSnapshotFile(sandboxMode));
+            builder.setNegativeButton("关闭", null);
+        }
         if (sandboxMode) {
             builder.setNeutralButton("释放沙盒", (d, w) -> {
+                navigatingWithinFlow[0] = true;
                 releaseProbeWidget();
                 activity.toast("已释放沙盒小组件绑定");
+                restorePendingFeedbackOnCancel();
             });
         }
         workstationDialog = builder.show();
+        workstationDialog.setOnCancelListener(d -> {
+            if (!navigatingWithinFlow[0]) {
+                restorePendingFeedbackOnCancel();
+            }
+        });
         workstationDialog.setOnDismissListener(d -> {
             if (probeView != null && probeView.getParent() instanceof ViewGroup parent) {
                 parent.removeView(probeView);
@@ -955,26 +1206,38 @@ final class WidgetProbeSandbox {
     }
 
     private void ensureFallbackFrameBeforeExport(boolean sandboxMode) {
-        if (activeSession == null) return;
-        if (activeSession.frameA() == null || activeSession.isSkeletonFallback()) {
+        WidgetSnapshotDumper.Session session = sessionFor(sandboxMode);
+        if (session == null) return;
+        if (session.frameA() == null || session.isSkeletonFallback()) {
             WidgetSnapshotDumper.FrameSnapshot latest = sampleCurrentFrame(sandboxMode, "frame_a");
             if (latest != null) {
-                latestLiveFrame = latest;
-                activeSession.autoIngestFrame(latest, SystemClock.elapsedRealtime());
+                setLatestLiveFor(sandboxMode, latest);
+                session.autoIngestFrame(latest, SystemClock.elapsedRealtime());
             }
         }
-        if (activeSession.isSkeletonFallback()) {
-            activity.toast("当前仍停在初始帧，已作为骨架帧导出（不拦截）");
+        if (session.isSkeletonFallback()) {
+            activity.toast("当前仍停在初始帧，已作为骨架帧附带（不拦截）");
         }
     }
 
-    private void exportSnapshotFile() {
-        if (activeSession == null) return;
-        ensureFallbackFrameBeforeExport(activeWorkstationSandboxMode);
-        String payload = activeSession.toJsonString(2);
-        pendingExportPayload = payload;
-        String pkg = activeSession.target().packageName();
-        String slug = pkg.isEmpty() ? "widget" : pkg.replaceAll("[^A-Za-z0-9._\\-]", "_");
+    private void exportSnapshotFile(boolean sandboxMode) {
+        WidgetSnapshotDumper.Session session = sessionFor(sandboxMode);
+        if (session == null) return;
+        ensureFallbackFrameBeforeExport(sandboxMode);
+        exportRawSnapshotJson(session.toJsonString(2), session.target().packageName());
+    }
+
+    void exportRawSnapshotJson(String jsonText, String slugHint) {
+        if (jsonText == null || jsonText.isBlank()) return;
+        String formatted = jsonText;
+        try {
+            formatted = new JSONObject(jsonText).toString(2);
+        } catch (JSONException ignored) {
+            // Keep provided text.
+        }
+        pendingExportPayload = formatted;
+        String rawSlug = slugHint == null ? "" : slugHint.trim();
+        String slug = rawSlug.isEmpty() ? "widget" : rawSlug.replaceAll("[^A-Za-z0-9._\\-]", "_");
         String fileName = "pcc-snapshot-" + slug + "-" + FILE_STAMP.format(LocalDateTime.now()) + ".pccsnap.json";
         Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
@@ -983,7 +1246,7 @@ final class WidgetProbeSandbox {
         try {
             activity.startActivityForResult(create, EXPORT_SNAPSHOT_REQUEST);
         } catch (ActivityNotFoundException unavailable) {
-            copySnapshotToClipboard(payload);
+            copySnapshotToClipboard(formatted);
             activity.toast("当前系统不支持文件选择器，已将快照复制到剪贴板");
         }
     }
@@ -1034,7 +1297,12 @@ final class WidgetProbeSandbox {
     }
 
     String latestCapturedSnapshotJson() {
-        if (activeSession == null || activeSession.capturedFrameCount() == 0) return "";
-        return activeSession.toJsonString(0);
+        if (probeSandboxSession != null && probeSandboxSession.capturedFrameCount() > 0) {
+            return probeSandboxSession.toJsonString(0);
+        }
+        if (activeBrandSession != null && activeBrandSession.capturedFrameCount() > 0) {
+            return activeBrandSession.toJsonString(0);
+        }
+        return "";
     }
 }
