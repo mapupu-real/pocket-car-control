@@ -20,7 +20,12 @@ final class BleGateway {
     private BluetoothGattServer server;
     private BluetoothLeAdvertiser advertiser;
     private final AdvertiseCallback ads = new AdvertiseCallback() {
-        @Override public void onStartFailure(int error) { main.post(BleGateway.this::stop); }
+        @Override public void onStartFailure(int error) {
+            main.post(() -> {
+                if (server == null || error == AdvertiseCallback.ADVERTISE_FAILED_ALREADY_STARTED) return;
+                stop();
+            });
+        }
     };
     BleGateway(Context context, BleCoordinator gateway) { this.context=context; this.gateway=gateway; }
     boolean running() { return server != null; }
@@ -39,6 +44,14 @@ final class BleGateway {
             session.pipe.addDescriptor(new BluetoothGattDescriptor(CCC,BluetoothGattDescriptor.PERMISSION_WRITE_ENCRYPTED));
             svc.addCharacteristic(session.pipe);
             if (server==null || !server.addService(svc)) stop();
+        } catch (RuntimeException ex) { stop(); }
+    }
+    private void advertise() {
+        if (server == null || advertiser == null) return;
+        try {
+            advertiser.startAdvertising(new AdvertiseSettings.Builder().setConnectable(true).build(),
+                new AdvertiseData.Builder().addServiceUuid(new ParcelUuid(SERVICE)).build(),
+                new AdvertiseData.Builder().addServiceData(new ParcelUuid(SERVICE),"E5-GW".getBytes(java.nio.charset.StandardCharsets.US_ASCII)).build(),ads);
         } catch (RuntimeException ex) { stop(); }
     }
     void stop() {
@@ -60,22 +73,22 @@ final class BleGateway {
         @Override public void onServiceAdded(int status,BluetoothGattService svc) {
             post(() -> {
                 if (status!=GATT_SUCCESS) { stop(); return; }
-                advertiser.startAdvertising(new AdvertiseSettings.Builder().setConnectable(true).build(),
-                    new AdvertiseData.Builder().addServiceUuid(new ParcelUuid(SERVICE)).build(),
-                    new AdvertiseData.Builder().addServiceData(new ParcelUuid(SERVICE),"E5-GW".getBytes(java.nio.charset.StandardCharsets.US_ASCII)).build(),ads);
+                advertise();
             });
         }
         @Override public void onConnectionStateChange(BluetoothDevice d,int status,int state) {
-            post(() -> peers.remove(d));
+            post(() -> {
+                peers.remove(d);
+                advertise();
+            });
         }
         @Override public void onDescriptorWriteRequest(BluetoothDevice d,int req,BluetoothGattDescriptor desc,
                 boolean prepared,boolean response,int offset,byte[] value) {
             post(() -> {
                 peers.remove(d);
-                boolean ok=CCC.equals(desc.getUuid()) && !prepared && response && offset==0
-                    && d.getBondState()==BluetoothDevice.BOND_BONDED;
-                if (ok && Arrays.equals(value,BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)) peers.put(d,new BleFrames());
-                else ok &= Arrays.equals(value,BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE);
+                boolean ok=BleGatewayPolicy.descriptorWrite(CCC.equals(desc.getUuid()),prepared,response,offset,value,
+                    d.getBondState()==BluetoothDevice.BOND_BONDED);
+                if (ok && BleGatewayPolicy.enablesNotifications(value)) peers.put(d,new BleFrames());
                 if (response) owner.sendResponse(d,req,ok?GATT_SUCCESS:GATT_FAILURE,0,null);
             });
         }
@@ -83,7 +96,8 @@ final class BleGateway {
                 boolean prepared,boolean response,int offset,byte[] value) {
             post(() -> {
                 BleFrames frames=peers.get(d);
-                boolean valid=frames!=null && PIPE.equals(ch.getUuid()) && !prepared && response && offset==0;
+                boolean valid=BleGatewayPolicy.pipeWrite(frames!=null,PIPE.equals(ch.getUuid()),prepared,response,offset,
+                    d.getBondState()==BluetoothDevice.BOND_BONDED);
                 String command=null;
                 if (valid) {
                     try { command=frames.append(value,d.getBondState()==BluetoothDevice.BOND_BONDED,SystemClock.elapsedRealtime()); }
@@ -92,7 +106,7 @@ final class BleGateway {
                 if (!valid) peers.remove(d);
                 if (response) owner.sendResponse(d,req,valid?GATT_SUCCESS:GATT_FAILURE,0,null);
                 if (valid && command!=null) gateway.receiveBle(command,json -> post(() -> {
-                    if (peers.get(d)!=frames || d.getBondState()!=BluetoothDevice.BOND_BONDED) return;
+                    if (peers.get(d)!=frames || !BleGatewayPolicy.notifyTarget(true,d.getBondState()==BluetoothDevice.BOND_BONDED)) return;
                     frames.enqueue(json); send(d,frames);
                 }));
             });
@@ -106,7 +120,9 @@ final class BleGateway {
             });
         }
         @SuppressWarnings("deprecation") void send(BluetoothDevice d,BleFrames f) {
-            if (f.sending || f.queue.isEmpty() || d.getBondState()!=BluetoothDevice.BOND_BONDED) return;
+            if (peers.get(d)!=f) return;
+            if (!BleGatewayPolicy.notifyTarget(true,d.getBondState()==BluetoothDevice.BOND_BONDED)) { peers.remove(d); return; }
+            if (f.sending || f.queue.isEmpty()) return;
             byte[] bytes=f.queue.remove();
             if (Build.VERSION.SDK_INT>=33) f.sending=owner.notifyCharacteristicChanged(d,pipe,false,bytes)==BluetoothStatusCodes.SUCCESS;
             else { pipe.setValue(bytes); f.sending=owner.notifyCharacteristicChanged(d,pipe,false); }
