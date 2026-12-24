@@ -107,7 +107,13 @@ final class BleGateway {
                 if (response) owner.sendResponse(d,req,valid?GATT_SUCCESS:GATT_FAILURE,0,null);
                 if (valid && command!=null) gateway.receiveBle(command,json -> post(() -> {
                     if (peers.get(d)!=frames || !BleGatewayPolicy.notifyTarget(true,d.getBondState()==BluetoothDevice.BOND_BONDED)) return;
-                    frames.enqueue(json); send(d,frames);
+                    try {
+                        var obj = new org.json.JSONObject(json);
+                        String id = obj.optString("requestId", obj.optString("id"));
+                        BleFrames.trace(id, "notify_queue");
+                        frames.enqueue(json, id);
+                        send(d,frames);
+                    } catch (org.json.JSONException ignored) { /* invalid local frame */ }
                 }));
             });
         }
@@ -115,6 +121,7 @@ final class BleGateway {
             post(() -> {
                 BleFrames f=peers.get(d);
                 if (f==null) return;
+                BleFrames.trace(f.sentId, status==GATT_SUCCESS ? "notify_done" : "notify_failed");
                 if (status!=GATT_SUCCESS) { peers.remove(d); return; }
                 f.sending=false; send(d,f);
             });
@@ -123,10 +130,10 @@ final class BleGateway {
             if (peers.get(d)!=f) return;
             if (!BleGatewayPolicy.notifyTarget(true,d.getBondState()==BluetoothDevice.BOND_BONDED)) { peers.remove(d); return; }
             if (f.sending || f.queue.isEmpty()) return;
-            byte[] bytes=f.queue.remove();
+            byte[] bytes=f.nextChunk();
             if (Build.VERSION.SDK_INT>=33) f.sending=owner.notifyCharacteristicChanged(d,pipe,false,bytes)==BluetoothStatusCodes.SUCCESS;
             else { pipe.setValue(bytes); f.sending=owner.notifyCharacteristicChanged(d,pipe,false); }
-            if (!f.sending) peers.remove(d);
+            if (!f.sending) { BleFrames.trace(f.sentId, "notify_rejected"); peers.remove(d); }
         }
     }
 }

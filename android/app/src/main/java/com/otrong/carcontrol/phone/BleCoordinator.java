@@ -56,19 +56,30 @@ final class BleCoordinator {
             if (generation != session) return;
             boolean accepted = BleCommandProcessor.STATUS_DISPATCHED.equals(outcome.status());
             if (accepted && "REFRESH".equals(outcome.action()) && current.getAsBoolean()) {
-                host.flushDirtyReadings();
-                long requestedAt = System.currentTimeMillis();
-                long previous = host.read().updatedAt();
-                String old = state(host, outcome.id(), true);
-                reads.request(finish -> {
-                    host.refreshForBle((result, note) -> main.post(() -> finish.accept("refreshed".equals(result)
-                            && host.revision(card) > baseline && host.hasValidReading(card.id)
-                            && BleReadback.freshMinute(previous, host.read().updatedAt(), requestedAt, System.currentTimeMillis()))));
-                    host.supportWearRefresh(current);
-                }, fresh -> {
+                String id = outcome.id();
+                BleFrames.trace(id, "refresh_rx");
+                reply.accept(state(host, id, true));
+                main.post(() -> {
                     if (!current.getAsBoolean()) return;
-                    android.util.Log.d("BleWidget", "reply fresh=" + fresh + " revision=" + host.revision(card));
-                    reply.accept(fresh ? state(host, outcome.id(), false) : old);
+                    host.flushDirtyReadings();
+                    long requestedAt = System.currentTimeMillis();
+                    long previous = host.read().updatedAt();
+                    long revision = host.revision(card);
+                    reads.request(finish -> {
+                        BleFrames.trace(id, "widget_start");
+                        host.refreshForBle((result, note) -> main.post(() -> {
+                            if (!current.getAsBoolean()) return;
+                            boolean changed = host.revision(card) > revision;
+                            BleFrames.trace(id, changed ? "views_changed" : "no_revision");
+                            finish.accept("refreshed".equals(result) && changed && host.hasValidReading(card.id)
+                                    && BleReadback.freshMinute(previous, host.read().updatedAt(), requestedAt, System.currentTimeMillis()));
+                        }));
+                        host.supportWearRefresh(current);
+                    }, fresh -> {
+                        if (!current.getAsBoolean()) return;
+                        BleFrames.trace(id, fresh ? "fresh" : "no_fresh");
+                        if (fresh) reply.accept(state(host, id, false));
+                    });
                 });
                 return;
             }

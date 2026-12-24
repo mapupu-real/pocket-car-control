@@ -14,4 +14,11 @@ public class BleFramesTest {
     @Test(expected=IllegalArgumentException.class) public void stale() {
         BleFrames f=new BleFrames(); f.append(new byte[]{91},true,0); f.append(new byte[]{93,10},true,3001);
     }
+    @org.junit.Test public void receiptBoundaries() {
+        BleFrames f = new BleFrames();
+        f.enqueue("x".repeat(20), "a"); f.enqueue("test", "b");
+        f.nextChunk(); org.junit.Assert.assertNull(f.sentId);
+        f.nextChunk(); org.junit.Assert.assertEquals("a", f.sentId);
+        f.nextChunk(); org.junit.Assert.assertEquals("b", f.sentId);
+    }
 }
